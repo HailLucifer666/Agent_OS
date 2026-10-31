@@ -96,15 +96,30 @@ describe('sanitize-error: no REST route answers with a raw err.message any more'
   // returning: the fix is not a mechanism a route has to opt into, it is a call
   // a route has to remember to make. Log calls keep the raw message on purpose —
   // the server's own log is the place the full path belongs.
-  it('every routes/*.js sends sanitized text to the client', () => {
-    const dir = nodePath.join(__dirname, '..', 'server', 'routes');
+  //
+  // The sweep's set is "every file under server/ that can answer a client",
+  // not "the files the fix touched": the first sweep covered only routes/*.js,
+  // and the two inline catches in index.js (/api/status, /api/voice/transcribe)
+  // kept answering with raw err.message for weeks behind it. A line may still
+  // pass a raw message through when it carries an `expose-gated` marker —
+  // reserved for the central error handler's 4xx branch, which only relays
+  // messages http-errors has flagged client-safe (BUG-133).
+  const sweepTargets = [
+    nodePath.join(__dirname, '..', 'server', 'index.js'),
+    nodePath.join(__dirname, '..', 'server', 'routes'),
+  ];
+  it('every client-facing error answer in server/ is sanitized', () => {
     const offenders = [];
-    for (const file of nodeFs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
-      const src = nodeFs.readFileSync(nodePath.join(dir, file), 'utf8');
+    const files = sweepTargets.flatMap((t) => nodeFs.statSync(t).isDirectory()
+      ? nodeFs.readdirSync(t).filter((f) => f.endsWith('.js')).map((f) => nodePath.join(t, f))
+      : [t]);
+    for (const file of files) {
+      const src = nodeFs.readFileSync(file, 'utf8');
       src.split(/\r?\n/).forEach((line, i) => {
         if (!/\berr(?:or)?\.message\b/.test(line)) return;
         if (/\blog\.(?:warn|error|info|debug)\(/.test(line)) return;   // server-side log, keep it raw
-        if (/\bres\.|\bjson\(|\bsend\(/.test(line)) offenders.push(`${file}:${i + 1}: ${line.trim()}`);
+        if (/expose-gated/.test(line)) return;                          // BUG-133 contract, see above
+        if (/\bres\.|\bjson\(|\bsend\(/.test(line)) offenders.push(`${nodePath.basename(nodePath.dirname(file))}/${nodePath.basename(file)}:${i + 1}: ${line.trim()}`);
       });
     }
     assert.deepEqual(offenders, [],
