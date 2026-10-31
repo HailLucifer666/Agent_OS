@@ -185,13 +185,17 @@ function createLeash(deps) {
   // BUG-119 already accepted for the browser tools, applied one step further.
   //
   // The mechanism, and why it is contained. check() receives a connectionId from
-  // exactly two call sites, both with a human at the other end:
+  // exactly three call sites, each an operator's own live connection:
   //
   //   voice/voice-agent.js:495        { connectionId }                human
   //   voice/live-tool-adapter.js:271  { connectionId, goalId: null }  human
+  //   desktop/runtime.js:29           { goalId, connectionId }        the operator connection whose session started the desktop task (BUG-446's consent branch binds its start to the operator's words)
   //   cortex/index.js:278             { goalId }                      autonomous
   //   engagements/executor.js:272/422 { goalId: record.goalId }       LLM-authored
   //   sensors/reminder-sensor.js:37   { goalId }                      unattended
+  //
+  // (2026-11-01 audit: this table said "exactly two" and had missed the
+  // desktop site since 2026-09-07.)
   //
   // So gating on operator-presence gives the human zero prompts for local,
   // reversible actions they asked for out loud, and gives cortex, the engagement

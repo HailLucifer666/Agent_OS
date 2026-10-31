@@ -48,7 +48,7 @@ NOVA is a request→respond agent dashboard: the user asks, the system answers. 
 3. **Cost Discipline**: Idle ticks call zero LLM APIs. Breakers stop hammering dead providers. Budget caps halt runaway goals.
 4. **Human Sovereignty**: Identity boundaries are human-editable, entity has no write path. Tier-4 actions always require confirmation. `MYTHOS_DRY_RUN=1` makes all T≥1 actions logged no-ops.
 5. **Testable by Isolation**: Every module takes `bus` + `config` via injection. Fake bus in unit tests. `VAULT_ROOT` read live per call for test isolation.
-6. **Zero New Dependencies**: Same 4 npm deps as NOVA — `dotenv`, `express`, `ws`, `playwright-core`. Vanilla JS CommonJS. `node:test` + `node:assert/strict`.
+6. **Dependencies, minimal and licence-checked**: vanilla JS CommonJS. `node:test` + `node:assert/strict`. The NOVA-era rule of exactly 4 deps (`dotenv`, `express`, `ws`, `playwright-core`) held until the local voice/ML chains landed (2026-08): `dotenv` is since gone (`process.loadEnvFile`), `express` is on the 5.x line, and the local STT/TTS/vision/doc chains added `@huggingface/transformers`, `onnxruntime-web`, `@mediapipe/tasks-vision`, `kokoro-js`, `exceljs` and `pptxgenjs` — each through a licence-checked dependency PR (see `mythos/package.json` for the live list and `THIRD_PARTY_NOTICES.md` for the obligations).
 
 ### Naming
 

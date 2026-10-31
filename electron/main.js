@@ -2170,10 +2170,10 @@ if (!gotLock) {
           path: cachePath, read: fsPromises.readFile, write: fsPromises.writeFile,
         });
         // enableBlockingInSession() ALSO turns on cosmetic filtering, which
-        // needs session.registerPreloadScript() — added in Electron 35. This app
-        // pins ^32, and the library's peerDependency (">11") does not warn, so
-        // the whole call threw and boot logged "adblocker init failed —
-        // continuing WITHOUT blocking" (reported from a real launch 2026-07-31).
+        // needs session.registerPreloadScript() — added in Electron 35. The
+        // shell pinned ^32 when this incident was reported (2026-07-31, real
+        // launch); it runs the 43.x line now, where the primary branch below
+        // applies, and the library's peerDependency (">11") did not warn.
         //
         // The NETWORK filters are what actually stop YouTube pre-rolls, they
         // only need webRequest (present since forever), and the library gates the
