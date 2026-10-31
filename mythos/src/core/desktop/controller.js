@@ -5,7 +5,6 @@
 // export would be one edit away from disagreeing with the one that runs.
 const REVEAL_SCROLLS = 4;
 const { parseRequest, selectionOrdinal } = require('./intent');
-const clone = (value) => JSON.parse(JSON.stringify(value));
 const youtube = (url) => { try { const h = new URL(url).hostname; return h === 'youtube.com' || h.endsWith('.youtube.com') || h === 'youtu.be'; } catch (_) { return false; } };
 
 // executeTool is supplied by the composition root: every leaf checks the current
@@ -30,7 +29,7 @@ function createDesktopController({ goals, executeTool, now = Date.now, wait = (m
     const unowned = recoverable(id);
     if (connections.get(id) !== ctx.connectionId && !unowned) return { ok: false, result: 'Task belongs to another connection or requires explicit restart resume' };
     if (!e) return { ok: false, result: 'Desktop task not found' };
-    const snapshot = clone(e);
+    const snapshot = structuredClone(e);
     if (unowned || (!running.has(id) && snapshot.state === 'running')) { snapshot.state = 'paused'; snapshot.reason = 'Restart recovery requires explicit resume and fresh observation'; snapshot.requiresResume = true; }
     return { ok: true, result: { taskId: id, request: goals.get(id).title, ...snapshot } };
   }
