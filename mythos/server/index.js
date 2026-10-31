@@ -720,7 +720,7 @@ function createServer(deps) {
   // routes can share it — as a closure here it was reachable only from the WS
   // result path, and routes/*.js answered failures with a raw err.message.
   // The function bodies are unchanged; see that file for the two policies.
-  const { sanitizeErrorForClient } = require('./sanitize-error');
+  const { sanitizeErrorForClient, sanitizeRestError } = require('./sanitize-error');
 
   const app = express();
   app.use((req, res, next) => { req.id = crypto.randomUUID(); next(); });
@@ -1162,7 +1162,7 @@ function createServer(deps) {
         build,
       }));
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeRestError(err) });
     }
   });
 
@@ -1297,7 +1297,7 @@ function createServer(deps) {
       }
       res.json({ ok: true, text });
     } catch (err) {
-      res.status(502).json({ error: err.message });
+      res.status(502).json({ error: sanitizeRestError(err) });
     }
   });
 
@@ -1477,7 +1477,8 @@ function createServer(deps) {
     const status = Number(err.status || err.statusCode) || 500;
     if (status >= 400 && status < 500 && err.expose) {
       logger.warn('bad request', { requestId: req.id, path: req.path, status, error: err.message });
-      return res.status(status).json({ error: err.message, requestId: req.id });
+      // expose-gated: http-errors sets `expose` only on messages written for the client (BUG-133)
+      return res.status(status).json({ error: err.message, requestId: req.id }); // expose-gated
     }
     logger.error('unhandled route error', { requestId: req.id, path: req.path, error: err.message });
     res.status(500).json({ error: 'Internal server error.', requestId: req.id });
