@@ -433,6 +433,20 @@ describe('(5) desktop_task_start needs the operator\'s words', () => {
     assert.equal(j('Play the third video on YouTube', 'Play the fifth video on YouTube'), false);
     assert.equal(j('Pause the video', undefined), false, 'no request argument is no command to match');
   });
+  test('(5h) the same KIND is not the same command: the ordinal and the search query bind too (2026-11-01 audit F2)', () => {
+    // 19 of 20 ordinals share the kind 'play-index' (desktop/intent.js keeps only
+    // "third" on its legacy kind), so a kind-only comparison let the operator's
+    // "play the second video" mint a consent token for the model's "play the
+    // twelfth video" — the controller would play a result the operator never
+    // asked for. The search query rides the same way.
+    const j = (said, request) => require('../src/core/voice/goal-authority').judgeGoalRequest({ tool: 'desktop_task_start', current: said, request }).proceed;
+    assert.equal(j('Play the second video on YouTube', 'Play the twelfth video on YouTube'), false, 'second cannot buy twelfth');
+    assert.equal(j('Play the twelfth video on YouTube', 'Play the second video on YouTube'), false, 'twelfth cannot buy second either');
+    assert.equal(j('Search YouTube for lofi beats and play the second', 'Search YouTube for the news and play the second'), false, 'same ordinal, different query');
+    assert.equal(j('Play the second video on YouTube', 'play the SECOND video on youtube'), true, 'same command, casing aside, still proceeds');
+    assert.equal(j('Play the second video on YouTube', 'Play the second video on YouTube'), true, 'the true positive must keep passing');
+    assert.equal(j('Play the third video on YouTube', 'Play the third video on YouTube'), true, 'the legacy third kind keeps passing');
+  });
   test('(5e) the server\'s desktop route (the operator\'s utterance, parsed server-side) mints the consent too, and only for a request', async () => {
     const { createDesktopConnection } = require('../server/desktop-connection');
     const seen = [];

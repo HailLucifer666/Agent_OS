@@ -20,7 +20,7 @@
 // the model words it (pinned by test); `remember` binds its text, goals do not.
 
 const { DENIAL_RE, countWords } = require('./operator-authority');
-const { parseRequest, withoutPoliteness } = require('../desktop/intent');
+const { parseRequest, selectionOrdinal, withoutPoliteness } = require('../desktop/intent');
 
 const SHORT_INPUT_MAX_WORDS = 4;
 
@@ -51,9 +51,17 @@ function desktopCommandIn(text) {
   return null;
 }
 // The token is bound to the MODEL's arguments, so the words must ask for the same
-// command the model asked for ("pause" cannot buy "open YouTube").
+// command the model asked for ("pause" cannot buy "open YouTube"). Kind alone is
+// not the command: 19 of 20 ordinals share the kind 'play-index' (desktop/intent.js
+// keeps only "third" on its legacy kind) and the search query rides beside it, so
+// kind-only matching let "play the second" consent "play the twelfth" (2026-11-01
+// audit F2). The ordinal binds exactly; the query binds case- and
+// whitespace-insensitively, so an echoed request still matches the words spoken.
 function sameCommand(a, b) {
-  return Boolean(a && b) && a.kind === b.kind;
+  if (!a || !b || a.kind !== b.kind) return false;
+  if ((selectionOrdinal(a) ?? null) !== (selectionOrdinal(b) ?? null)) return false;
+  const norm = (q) => (q == null ? null : String(q).replace(/\s+/g, ' ').trim().toLowerCase());
+  return norm(a.query) === norm(b.query);
 }
 const NEGATED_RE = /\b(?:don'?t|do not|never|no need to|not|stop)\b(?:\s+[\w'-]+){0,3}?\s+(?:create|add|make|set|start|open|reopen|re-open|toggle|mark|play|watch|pause|resume|skip|launch)\b/i;
 const HYPOTHETICAL_RE = /\b(?:what if|suppose|supposing|imagine|hypothetically|if I (?:say|said|tell|told|ask|asked))\b/i;
