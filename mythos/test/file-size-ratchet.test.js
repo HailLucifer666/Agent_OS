@@ -101,7 +101,6 @@ const BASELINE = {
   // over the 867 the bundle intended. Recorded at the truth rather than forcing
   // a 38-line refactor into a 10.8k-line security merge nobody reviewed.
   'mythos/src/core/effectors/from-computer.js': 905, // B2c: open_file moved to open-file.js; 2026-10-27 rebase: see note above
-  'mythos/scripts/spike-dsh-build.js': 967,
   'mythos/adapters/dsh-agent/index.js': 929,
   'mythos/src/core/effectors/web-search.js': 862,
   'mythos/scripts/verify-voice-session.js': 918,
