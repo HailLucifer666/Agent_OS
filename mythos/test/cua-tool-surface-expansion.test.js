@@ -227,6 +227,13 @@ describe('cua_set_value — reads its own write back or says so', () => {
       assert.equal(res.unverified, false, 'a read-back that matches is proof, not an attempt');
       assert.equal(res.evidence.oracle, 'read-back');
       assert.match(res.evidence.observed, /hello world/);
+      // The mutation sweep left the passthrough of `element_index` standing: the
+      // effector answer and the read-back both still "worked" when the index was
+      // dropped, because the READ-BACK re-reads the element the caller named
+      // while the WRITE went to the window's default target. Assert the wire.
+      const sent = driver.calls.find((c) => c.tool === 'set_value').args;
+      assert.equal(sent.element_index, 7, 'the index IS the address — dropping it writes somewhere else and verifies the right control');
+      assert.equal(sent.window_id, 900);
     });
   });
 
@@ -371,6 +378,70 @@ describe('cua_set_value — reads its own write back or says so', () => {
       assert.match(String(res.result), /s0004:0 is stale/);
       assert.equal(res.unverified, undefined);
       assert.equal(driver.calls.filter((c) => c.tool === 'get_window_state').length, 0);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The arguments the driver actually receives.
+//
+// WHY THIS DESCRIBE EXISTS. A mutation sweep over every branch in from-cua.js
+// (2026-11-10, preflight P2) left exactly these lines standing: the optional
+// argument passthroughs. That is the shape a blind spot takes here — dropping
+// `element_token` does not throw, does not fail, and does not change the
+// EffECTOR's answer; it silently demotes an addressed write to "whatever holds
+// the caret", which is the whole defect class BUG-480 was filed for. So these
+// assert the driver's arguments directly instead of the effector's reply.
+// ---------------------------------------------------------------------------
+describe('arguments reach the driver verbatim — the passthroughs a mutation sweep found unguarded', () => {
+  it('set_value forwards window_id and element_token even when it cannot read back', async () => {
+    const driver = recordingDriver({ set_value: { ok: true, result: mcpOk({}) } });
+    await withMockedCuaDriver(driver, async (m) => {
+      const res = await toolNamed(m, 'cua_set_value').fn({ pid: 55, window_id: 900, element_token: 's0004:2', value: 'hello' });
+      const sent = driver.calls.find((c) => c.tool === 'set_value').args;
+      assert.equal(sent.window_id, 900, 'the driver needs the window when a token addresses the element');
+      assert.equal(sent.element_token, 's0004:2', 'dropping the token would write at the caret instead of into the element');
+      assert.equal(res.unverified, true, 'a token is not an index, so there is still nothing to re-read');
+    });
+  });
+
+  it('press_key forwards element_index, element_token and delivery_mode', async () => {
+    const driver = recordingDriver({ press_key: { ok: true, result: mcpOk({}) } });
+    await withMockedCuaDriver(driver, async (m) => {
+      await toolNamed(m, 'cua_press_key').fn({ pid: 55, window_id: 900, key: 'n', element_index: 4, element_token: 's0004:4', delivery_mode: 'foreground' });
+      const sent = driver.calls.find((c) => c.tool === 'press_key').args;
+      assert.equal(sent.window_id, 900, 'without the window the driver posts into whatever window has focus');
+      assert.equal(sent.element_index, 4);
+      assert.equal(sent.element_token, 's0004:4');
+      assert.equal(sent.delivery_mode, 'foreground', 'a dropped delivery_mode answers a Chromium-dropped key with the same mode that dropped it');
+    });
+  });
+
+  it('type_text forwards element_index, element_token, delivery_mode and delay_ms', async () => {
+    const driver = recordingDriver({ type_text: { ok: true, result: mcpOk({ verify: 'confirmed', path: 'ax' }) } });
+    await withMockedCuaDriver(driver, async (m) => {
+      await toolNamed(m, 'cua_type_text').fn({ pid: 55, window_id: 900, text: 'hi', element_index: 4, element_token: 's0004:4', delivery_mode: 'foreground', delay_ms: 12 });
+      const sent = driver.calls.find((c) => c.tool === 'type_text').args;
+      assert.equal(sent.window_id, 900, 'without the window the driver posts into whatever window has focus');
+      assert.equal(sent.element_index, 4, 'without the index the driver posts at the caret and cannot verify');
+      assert.equal(sent.element_token, 's0004:4');
+      assert.equal(sent.delivery_mode, 'foreground');
+      assert.equal(sent.delay_ms, 12);
+    });
+  });
+
+  it('a mismatch remedy carries the pid and window_id it needs, not a sentence naming them', async () => {
+    // BUG-425's ratchet: the next call is pre-filled or it is prose to copy out
+    // of. A remedy that says "re-read the window" without the pid is the latter.
+    const driver = recordingDriver({
+      set_value: { ok: true, result: mcpOk({}) },
+      get_window_state: { ok: true, result: mcpOk({ elements: [{ element_index: 7, value: 'stale' }] }) },
+    });
+    await withMockedCuaDriver(driver, async (m) => {
+      const res = await toolNamed(m, 'cua_set_value').fn({ pid: 55, window_id: 900, element_index: 7, value: 'hello' });
+      assert.equal(res.unverified, true);
+      assert.equal(res.remedy && res.remedy.tool, 'cua_get_window_state');
+      assert.deepEqual(res.remedy.args, { pid: 55, window_id: 900 }, 'the re-read must be executable as handed over');
     });
   });
 });
@@ -610,6 +681,36 @@ describe('judgeWindowAgreement — the live window-set comparison', () => {
     assert.equal(v.ok, true, '12/"12" is the same window, and so is 13/"13"');
     assert.deepEqual(v.missing, []);
     assert.deepEqual(v.extra, []);
+  });
+});
+
+
+describe('honesty guards — offline and driver failure', () => {
+  it('press_key and type_text refuse while OFFLINE', async () => {
+    const driver = { getStatus: () => ({ state: 'OFFLINE', hint: 'binary absent' }), invoke: async () => { throw new Error('must not be called'); } };
+    await withMockedCuaDriver(driver, async (m) => {
+      const pk = await toolNamed(m, 'cua_press_key').fn({ pid: 55, key: 'a' });
+      assert.equal(pk.ok, false, 'press_key must not report success while OFFLINE');
+      assert.match(String(pk.result), /OFFLINE/);
+      const tt = await toolNamed(m, 'cua_type_text').fn({ pid: 55, text: 'x' });
+      assert.equal(tt.ok, false, 'type_text must not report success while OFFLINE');
+      assert.match(String(tt.result), /OFFLINE/);
+    });
+  });
+
+  it('health_report and get_accessibility_tree surface a driver failure', async () => {
+    const driver = recordingDriver({
+      health_report: { ok: false, result: mcpError('health boom') },
+      get_accessibility_tree: { ok: false, result: mcpError('tree boom') },
+    });
+    await withMockedCuaDriver(driver, async (m) => {
+      const h = await toolNamed(m, 'cua_health_report').fn({});
+      assert.equal(h.ok, false);
+      assert.match(String(h.result), /health boom/);
+      const t = await toolNamed(m, 'cua_get_accessibility_tree').fn({});
+      assert.equal(t.ok, false);
+      assert.match(String(t.result), /tree boom/);
+    });
   });
 });
 
