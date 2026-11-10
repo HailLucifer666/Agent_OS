@@ -221,7 +221,7 @@ const CLAIM_CATEGORIES = [
     // key backs it even unverified; "sent the message" stays `sending`'s. Tools derived
     // from every *key* tool in TIER_TABLE (test/claim-check-categories.test.js).
     name: 'key-press',
-    tools: ['browser_press_key', 'media_key'],
+    tools: ['browser_press_key', 'media_key', 'cua_press_key'],
     backingTools: ['send_key'],
     backedByDispatch: true,
     re: /\b(?:i(?:'ve| have) |i )(?:sent|pressed|hit)\s+(?:the |a |that )?(?:key(?:stroke|press)?|shortcut|hotkey|\S{1,12} key)\b/i,

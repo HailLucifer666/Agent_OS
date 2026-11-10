@@ -11,19 +11,36 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 
 describe('effectors/from-cua — registration', function() {
-  it('registerFromCua registers exactly four cua_* tools', function() {
+  // The surface is pinned by NAME, not by count, so that adding a tool is a
+  // deliberate edit here. It grew from 4 to 10 when the read-only trio
+  // (list_apps / health_report / get_accessibility_tree) and the semantic acts
+  // (set_value / press_key / type_text) landed — every one of them has to be
+  // tiered in tiers.js and classified in the adapter's input gate, and this
+  // list is the checklist that makes forgetting either visible.
+  it('registerFromCua registers the expected cua_* tools', function() {
     var registered = [];
     var fakeHub = {
       register: function(tool) { registered.push(tool); }
     };
     var fromCua = require('../src/core/effectors/from-cua');
     var out = fromCua.registerFromCua(fakeHub);
-    assert.equal(out.count, 4);
-    assert.equal(registered.length, 4);
+    assert.equal(out.count, 10);
+    assert.equal(registered.length, 10);
     // effectorFromTool wraps the tool into the canonical Effector shape whose
     // identifier field is .id (adapter.js:12), so assert against that.
     var ids = registered.map(function(t) { return t.id; }).sort();
-    assert.deepEqual(ids, ['cua_bring_to_front', 'cua_click', 'cua_get_window_state', 'cua_list_windows']);
+    assert.deepEqual(ids, [
+      'cua_bring_to_front',
+      'cua_click',
+      'cua_get_accessibility_tree',
+      'cua_get_window_state',
+      'cua_health_report',
+      'cua_list_apps',
+      'cua_list_windows',
+      'cua_press_key',
+      'cua_set_value',
+      'cua_type_text'
+    ]);
   });
 
   it('cua_click is marked danger:true (state-changing)', function() {

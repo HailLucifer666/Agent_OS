@@ -169,6 +169,29 @@ const DEFAULT_ALLOWLIST = [
   // -- its pc-child twin focus_window is reachable, and its three cua_*
   // siblings above already are, so its absence was drift, not a choice.
   'cua_list_windows','cua_get_window_state','cua_click','cua_bring_to_front',
+  // 2026-11-10 — the rest of the 0.12.6 surface, promoted on this list's own
+  // criterion rather than exempted, because every one of them has a reachable
+  // twin and the file's record says an absent sibling is drift until proven
+  // otherwise:
+  //   cua_health_report          <- system_status          (both T0, same question)
+  //   cua_get_accessibility_tree <- ui_elements            (both T0, the desktop-wide read)
+  //   cua_press_key              <- send_key               (both T2, PostMessage key delivery)
+  //   cua_type_text              <- ui_type                (both T3, text into a control)
+  //   cua_set_value              <- no twin; the ValuePattern form of ui_type,
+  //                                 added with it so "set that field" does not
+  //                                 reach the model as ui_type-only.
+  //   cua_list_apps              <- no twin either. Promoted rather than exempted
+  //                                 because the alternative is the asymmetry this
+  //                                 file keeps being bitten by: launch_app is
+  //                                 reachable, so "is it already running?" had no
+  //                                 answer. Its description carries the 3.8 s cost
+  //                                 warning and points at the 1.1 s alternative, so
+  //                                 the latency is the model's to avoid, not hidden.
+  // cua_list_apps's description NAMES cua_get_accessibility_tree, which is why the
+  // read trio had to land together: refusal-is-actionable (b) fails any prose that
+  // sends the model to a tool it cannot call.
+  'cua_list_apps','cua_health_report','cua_get_accessibility_tree',
+  'cua_press_key','cua_set_value','cua_type_text',
   // whatsapp_send was missing while its sibling gmail_send was present, so MYTHOS
   // truthfully answered "I don't currently have a tool to send WhatsApp messages"
   // and then improvised with ui_type into whatever box had focus. app_reply is the

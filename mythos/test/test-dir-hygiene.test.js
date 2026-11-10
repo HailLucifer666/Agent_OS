@@ -30,6 +30,7 @@ const ALLOWLIST = new Set([
   'helpers/mock-spawn-enoent.js',
   'helpers/leash-fixture.js',
   'helpers/launch-resolve.js', // B2a: a pure resolve_app reply for pc-child stubs; starts nothing.
+  'helpers/cua-wedged-driver.js', // A fake cua-driver child (an EventEmitter answering only the MCP handshake); spawns nothing.
   'fixtures/stub-mcp-server.js',
   'fixtures/browser-native-protocol.js', // Pure framing oracle; importing never opens pipes or processes.
   'eval/routing.eval.js',

@@ -343,43 +343,43 @@
 
 <script type="application/json" id="map-data">
 {
-  "generated": "2026-10-27",
+  "generated": "2026-11-10",
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
-      "value": 8509,
+      "value": 9040,
       "label": "tests",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
-      "measuredAt": "2026-10-05"
+      "measuredAt": "2026-11-10"
     },
     "fail": {
       "value": 0,
       "label": "tests fail",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
-      "measuredAt": "2026-10-05"
+      "measuredAt": "2026-11-10"
     },
     "withheld": {
       "value": 61,
       "label": "withheld from voice",
       "tone": "warn",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-10-27"
+      "measuredAt": "2026-11-10"
     },
     "registered": {
-      "value": 189,
+      "value": 195,
       "label": "registered tools",
       "tone": "ok",
       "source": "computeEffectorTools()",
-      "measuredAt": "2026-10-27"
+      "measuredAt": "2026-11-10"
     },
     "voiceReachable": {
-      "value": 128,
+      "value": 134,
       "label": "reachable by voice",
       "tone": "ok",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-10-27"
+      "measuredAt": "2026-11-10"
     },
     "untriaged": {
       "value": 1,
@@ -1349,10 +1349,16 @@
         "cua_list_windows",
         "cua_bring_to_front",
         "cua_get_window_state",
-        "cua_click"
+        "cua_click",
+        "cua_list_apps",
+        "cua_health_report",
+        "cua_get_accessibility_tree",
+        "cua_set_value",
+        "cua_press_key",
+        "cua_type_text"
       ],
       "note": "OPEN after 2026-08-27 triage. Needs >=5 real boots before anything is touched; a harness cannot supply them.",
-      "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED. D-6 is explicit about why: \"Add a first-line ready handshake with a timestamp; sample >=5 boots before touching the timeout — one run is not a mechanism.\" That instruction is the blocker. The observation is two live boots minutes apart on the same commit, one OFFLINE on a startup handshake that timed out and one fine, which is a sample of two and cannot distinguish a race from a slow machine. Changing the timeout on that evidence would be exactly the \"one run is not a mechanism\" mistake the work order warns against. Needs the operator to boot the driver >=5 times; then the handshake timestamp is worth adding, because it would say WHERE the time went.",
+      "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED. D-6 is explicit about why: \"Add a first-line ready handshake with a timestamp; sample >=5 boots before touching the timeout — one run is not a mechanism.\" That instruction is the blocker. The observation is two live boots minutes apart on the same commit, one OFFLINE on a startup handshake that timed out and one fine, which is a sample of two and cannot distinguish a race from a slow machine. Changing the timeout on that evidence would be exactly the \"one run is not a mechanism\" mistake the work order warns against. Needs the operator to boot the driver >=5 times; then the handshake timestamp is worth adding, because it would say WHERE the time went. 2026-11-10: the tool surface grew from 4 to 10 (driver 0.12.6's read-only trio, the two ValuePattern writes and PostMessage press_key) — that is wiring, not evidence, and it does not move this node off OPEN.",
       "ok": 7,
       "f": 0
     },
@@ -6342,18 +6348,87 @@
           "evidence": "[FILED 2026-10-06 from the attended run] Two calls with no attempt line in one session. Remaining evidence: a repeat, and the adapter trace.",
           "source": "mythos/src/core/voice/live-tool-adapter.js (think_deeply)"
         }
+      },
+      {
+        "n": 479,
+        "shape": "entry",
+        "state": "verified",
+        "title": "the cua-driver effector surface exposed 4 of the driver's 50 tools, and the three read-only tools it lacked would have been refused by the adapter's own gate if wired naively (filed 2026-11-10; FIXED 2026-11-10, live-verified)",
+        "detail": {
+          "cause": "`from-cua.js` exposed `cua_list_windows`, `cua_get_window_state`, `cua_click`, `cua_bring_to_front` and nothing else, while the installed driver offers 50 tools (40 desktop + 10 browser-family — 8 `browser_*` plus `get_browser_state` and the legacy `page`; the header had said 39 since 0.8.3, on 2026-07-17, and an intermediate revision said \"42 desktop + 8\", which was wrong on both halves — see BUG-483). Three read-only tools had no route through MYTHOS: the driver's own health report, a desktop-wide app/process inventory, and a desktop-wide accessibility tree. Two premise corrections were measured rather than assumed: the tool count is 50, not the 51 the build plan said; and `get_window_state`'s pid→window_id resolution already existed at `from-cua.js:180-192`, so the brain could already address a window by pid alone."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-11-10] The driver offered 50 tools and the effector surface exposed 4; `cua_health_report`, `cua_list_apps` and `cua_get_accessibility_tree` are now wired at T0 and allowlisted for Live voice. Judged outside their own return values by `mythos/scripts/verify-cua-tool-surface.js` (5 checks): driver_version equals the binary's own `--version`, every running pid list_apps names is alive per tasklist and an installed-but-not-running app also appears, the tree's window_id set agrees with list_windows, a pid-only get_window_state resolves the same window_id, and elements carry the addressing fields. Inventory re-counted from `list-tools`: 50 = 40 desktop + 10 browser-family (the header's 39 and an intermediate \"42+8\" were both wrong). Remaining evidence: none for the read surface; tier, dispatch and Live paths are their own unit gates.",
+          "source": "mythos/test/cua-tool-surface-expansion.test.js; mythos/scripts/verify-cua-tool-surface.js; mythos/src/core/effectors/from-cua.js"
+        }
+      },
+      {
+        "n": 480,
+        "shape": "entry",
+        "state": "verified",
+        "title": "no semantic act could write into a NAMED window: the driver's set_value, press_key and type_text were unreachable, so a value-write had to go through whatever held the caret (filed 2026-11-10; FIXED and LIVE-VERIFIED 2026-11-10)",
+        "detail": {
+          "cause": "The cua-driver effector surface exposed 4 of the driver's 50 tools (`list_windows`, `get_window_state`, `click`, `bring_to_front`), so any write into a window had to go through pc-child's keystrokes or `ui_type`, which types at the caret of whatever is frontmost. Addressed-by-element writes (UIA ValuePattern) and addressed-by-window key delivery (PostMessage) existed in the driver and were unreachable from MYTHOS."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-11-10, driver 0.12.6] `cua_set_value` (T3), `cua_press_key` (T2) and `cua_type_text` (T3) are reachable from MYTHOS. `--acts` ran exit 0 against an HTA host the script creates and kills, with the operator's `.env - Notepad` open throughout and left running. type_text judged by the driver's own `structuredContent.verify:\"confirmed\"` (ValuePattern, characters:N), set_value by a read-back that returned the requested text exactly, press_key delivered to the pid and reported `unverified` by design. Three corrections the measurement forced: type_text already verifies, so a follow-up tree walk was the weaker oracle (a confirmed ValuePattern write APPENDS, and equality reported it as unverified); the read-back must compare `value`, not the control's `label`; and an absent `value` means \"unconfirmable\", not \"mismatch\". Remaining evidence: Chromium/Electron and XAML hosts, and the Live voice path.",
+          "source": "mythos/test/cua-tool-surface-expansion.test.js; mythos/scripts/verify-cua-tool-surface.js; mythos/src/core/effectors/from-cua.js"
+        }
+      },
+      {
+        "n": 481,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "the cua-driver adapter kept two hand-written lists of \"tools that act in no window\", so a new read tool was one forgotten edit away from being refused by the adapter's own gate (filed 2026-11-10; FIXED 2026-11-10)",
+        "detail": {
+          "fix": "`CUA_NOT_INPUT` is derived: `new Set([...READ_ONLY_TOOLS, 'bring_to_front'])`. One list, two consumers, so the half-registered state cannot be written. `bring_to_front` stays outside the read set deliberately — it moves foreground focus, so it is not read-only, but it injects nothing and is idempotent, which is why it needs no identity check either (unchanged from before this fix)."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[FIXED 2026-11-10] The adapter kept `READ_ONLY_TOOLS` and `CUA_NOT_INPUT` by hand, so a read tool added to one and forgotten in the other was refused with \"needs the pid of its window\" by `inputGate` on every call — dead on arrival however well written. `CUA_NOT_INPUT` is now derived as `[...READ_ONLY_TOOLS, 'bring_to_front']`, and each `TOOLS` entry in from-cua.js declares `driver_tool`/`read_only`/`injects_input`, so a declaration-derivation test asserts the adapter's two Sets equal the declared sets and a third hand-kept list cannot drift. Behavioural evidence: all three new reads run through the REAL adapter against a wedged child without a refusal, and the BUG-354 budget charges type_text/press_key but not set_value or the reads. Remaining evidence: none.",
+          "source": "mythos/test/cua-adapter-input-gate.test.js; mythos/test/cua-tool-surface-expansion.test.js; mythos/adapters/cua-driver/index.js"
+        }
+      },
+      {
+        "n": 482,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "the live act probe could type into, and then force-kill, a document it did not open (filed and FIXED 2026-11-10)",
+        "detail": {
+          "fix": "The acts run against an HTA host the script writes into `os.tmpdir()` and owns: `mshta.exe` is its own process, the title is a fixed marker (`MYTHOS cua scratch 98765`), and a `\u003ctextarea>` is a real UIA Edit with a ValuePattern. `pickScratchTarget` then requires (a) the caller's snapshot of marker-titled pids taken"
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[FIXED 2026-11-10, found before its first run] The `--acts` probe launched notepad.exe and then wrote into, and `taskkill /F`'d, the FIRST window whose title matched /notepad/i — with the operator's document open that is their document, while the block's own comment claimed they were never touched. The obvious fix is ruled out by measurement: Win11 Notepad is MSIX and single-instance, so `notepad.exe \u003cfile>` opens a TAB in the existing process (title changed, pid did not) and document identity is not a pid. Acts now run against an HTA host on `os.tmpdir()` that the script owns (own pid, marker title, real UIA Edit), and `pickScratchTarget` requires a pre-launch pid snapshot, refuses a pre-existing pid, refuses on ambiguity, and never falls back to a title match; only the spawned pid is killed. The buggy selector was run against the six new cases first: four failed, the two cases that must not fire were green then and now. Live: `--acts` exit 0 with `.env - Notepad` pid 21364 untouched and no mshta left behind. Remaining evidence: none.",
+          "source": "mythos/test/cua-verify-script-targeting.test.js; mythos/scripts/verify-cua-tool-surface.js"
+        }
+      },
+      {
+        "n": 483,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "which of the driver's desktop tools MYTHOS wires, and why the other 30 are named instead of silently missing (filed 2026-11-10; decision record)",
+        "detail": {},
+        "excerpt": "**Status:** ✅ RECORDED 2026-11-10. This row exists because \"the useful subset\" is not a selector — GATES B asks for the property, and GATES D asks that the set be derived rather than typed. The property used here: > A desktop tool is wired when it either gives MYTHOS a capability no existing effector has, or is the driver's own version of an existing effector **at equal-or-better evidence and lower blast radius**. Everything else is deferred by class, named below. **Inventory, re-counted from the binary rather than from prose.** `cua-driver list-tools` on 0.12.6 prints **50**: **40 desktop** + **10 browser-family** (8 `browser_*`, plus `get_browser_state` and the legacy `page`). The adapter header said \"39\" (from 0.8.3) and an intermediate revision this session said \"42 desktop + 8\" — wrong on both halves, corrected here and in the header. The 30-line itemisation below is what makes \"10…",
+        "campaign": {
+          "disposition": "blocked",
+          "evidence": "[RECORDED 2026-11-10] Which of the driver's desktop tools MYTHOS wires, and why the rest are named. Property: a desktop tool is wired when it gives a capability no existing effector has, or is the driver's own version of an existing effector at equal-or-better evidence and lower blast radius. Wired 10 of 40 (4 pre-existing, 3 reads, 3 acts); the other 30 are deferred by class in the row's table — scheduled next (5), browser surface owned by from-browser.js (2), driver lifecycle/cosmetics plus replay_trajectory's tier bypass (14), driver config (2), duplicate-with-worse-evidence or no consumer (6), diagnostics (3) — and the 10 browser-family tools are a separate transport. Remaining evidence: none; this row is the decision, the wired set is pinned by the declaration test, and wiring any deferred tool must edit this table.",
+          "source": "mythos/test/cua-tool-surface-expansion.test.js; mythos/src/core/effectors/from-cua.js"
+        }
       }
     ],
     "counts": {
-      "verified": 93,
-      "fixed": 182,
+      "verified": 95,
+      "fixed": 185,
       "open": 39,
       "coded": 9,
       "diagnosed": 1,
       "duplicate": 2,
       "unrecorded": 0
     },
-    "total": 326,
+    "total": 331,
     "openDeclared": [
       274,
       275,

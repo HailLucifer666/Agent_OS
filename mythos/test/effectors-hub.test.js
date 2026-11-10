@@ -223,7 +223,10 @@ describe('gate: 100 registered count', () => {
     // 2026-08-20 transcript and got "I can't access the...") = 106.
     // Extension driver adds video_list, media_state and media_control to the
     // existing browser catalog. Desktop wrappers are outside this subset.
-    assert.equal(hub.count(), 109);
+    // + 6 cua_* tools (2026-11-10 — the read-only trio list_apps/health_report/
+    // get_accessibility_tree, plus the semantic acts set_value/press_key/
+    // type_text, wired from cua-driver 0.12.6's surface) = 115.
+    assert.equal(hub.count(), 115);
   });
 });
 

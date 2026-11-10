@@ -13,11 +13,29 @@ const { childRuntimeDir, childCommand } = require('../../src/core/util/child-run
 // to a keystroke guess. cua-driver UIA-hit-tests the exact pixel and invokes whatever
 // control sits there, which can succeed even when the element has no matching name.
 //
-// TOOL SURFACE CONFIRMED (2026-07-17, cua-driver-rs 0.8.3 installed + probed live
-// via MCP tools/list): 39 tools. The ones this codebase uses:
+// TOOL SURFACE RE-MEASURED (2026-11-10, cua-driver-rs 0.12.6 installed, probed
+// live via MCP tools/list on this machine): 50 tools, not the 39 this header
+// claimed from 0.8.3 on 2026-07-17. The 50 split into 40 DESKTOP tools and 10
+// browser-family tools — 8 `browser_*` plus `get_browser_state` and the legacy
+// `page`. This adapter drives the desktop set only: the browser family is a
+// different transport (exactly-bound tabs over DevTools) and from-browser.js
+// already owns that surface. Both numbers are counted from `list-tools` rather
+// than remembered: an intermediate revision of this very header said "42 desktop
+// + 8 browser_*", which was wrong on both halves because it only counted tools
+// whose names begin with `browser_`. Counting one naming convention and calling
+// it the inventory is how the old "39" read as complete when it never was.
+// Which of the 40 are wired, and why the rest are not, is BUGS.md BUG-483.
+//
+// The ones this codebase uses today:
 //   list_windows                      — top-level windows w/ HWNDs
-//   get_window_state {pid, window_id} — UIA tree as structuredContent.elements[]
-//                                       (each actionable element has element_index)
+//   get_window_state {pid, window_id} — UIA tree as structuredContent.elements[].
+//       Both fields are REQUIRED by 0.12.6 and window_id must belong to pid;
+//       from-cua.js resolves window_id from a pid via list_windows, which is why
+//       the brain can still address a window by pid alone.
+//       Each element carries {depth, element_index, element_token, frame, label,
+//       role}; element_token ("s0004:0" = snapshot_id:index) is the
+//       snapshot-scoped handle that survives a re-index and reports an explicit
+//       stale error once a newer snapshot supersedes it.
 //   click {pid, window_id, element_index, delivery_mode?} — element-addressed click;
 //       'background' (default) uses UIA Invoke/PostMessage without fronting; returns
 //       a structured background_unavailable error for Chromium/Electron surfaces →
@@ -45,7 +63,20 @@ const COMMAND_TIMEOUT_MS = 15000;
 // `bring_to_front` is deliberately NOT here. It moves foreground focus, so it is
 // not read-only, but it injects nothing and is idempotent: running it twice
 // leaves the same window in front. The set is input injection, not side effects.
-const INPUT_INJECTING_TOOLS = new Set(['click']);
+const INPUT_INJECTING_TOOLS = new Set(['click', 'press_key', 'type_text']);
+// `set_value` is deliberately NOT in that set, and the distinction is the whole
+// reason the set exists. It writes through UIA's ValuePattern: a pattern call on
+// an addressed element, with no keystrokes and no pointer movement. Nothing is
+// "in flight" that a kill would abandon half-delivered, so a slow set_value is a
+// read-shaped wait and keeps today's behaviour.
+//
+// `type_text` DOES belong here even though it can also reach ValuePattern,
+// because which mechanism it uses depends on the ARGUMENTS (element_index →
+// ValuePattern, otherwise WM_CHAR posted at the caret) and this budget is
+// charged by tool NAME in processQueue(), before the driver ever sees the args.
+// Charging the conservative one is the right way to be wrong: the cost of an
+// unnecessary kill is a restart, the cost of a missed one is text landing after
+// the caller was told it failed.
 // Timeout-kills draw their OWN budget and never the crash budget above
 // (MAX_RESTART_ATTEMPTS = 2, spent from the `exit` handler). Without the split,
 // two wedged clicks would leave desktop automation permanently OFFLINE - a dead
@@ -293,7 +324,19 @@ function sendRequest(method, params) {
 }
 
 const inputInhibit = require('../input-inhibit');
-const READ_ONLY_TOOLS = new Set(['list_windows', 'get_window_state']);
+// One list, two consumers. READ_ONLY_TOOLS gates input-inhibit's dialog refusal
+// ("only reads run while a confirmation is open"); CUA_NOT_INPUT gates the
+// identity check ("which window would this reach?"), which is meaningless for a
+// tool that reaches none. They were two hand-kept lists that had to be edited in
+// step, and Phase 1 (2026-11-10) is exactly the change that would have got it
+// half right: three new read tools added to one and forgotten in the other are
+// either refused mid-dialog for no reason, or asked for the pid of a window they
+// never touch. Derived so the next read tool cannot be half-registered.
+const READ_ONLY_TOOLS = new Set([
+  'list_windows', 'get_window_state',
+  // Phase 1 (2026-11-10) — all three read the desktop and act in no window.
+  'list_apps', 'health_report', 'get_accessibility_tree',
+]);
 
 // B2e (2026-09-29 audit, review 2026-09-30): cua-driver's clicks never reach
 // ps-automation.ps1's input gate, so the same judgement runs here, at this
@@ -303,7 +346,7 @@ const READ_ONLY_TOOLS = new Set(['list_windows', 'get_window_state']);
 // an unidentifiable one are refused; a command window runs only inside the
 // operator's approval scope for that exact window (pc-child/input-approval.js).
 // Every caller is covered - cua_click and spotify_play's direct clicks alike.
-const CUA_NOT_INPUT = new Set(['list_windows', 'get_window_state', 'bring_to_front']);
+const CUA_NOT_INPUT = new Set([...READ_ONLY_TOOLS, 'bring_to_front']);
 async function inputGate(toolName, args) {
   if (CUA_NOT_INPUT.has(toolName)) return null;
   const pid = Number(args && args.pid);
@@ -338,7 +381,7 @@ function whenInputIdle(maxMs) {
   });
 }
 
-// Call a cua-driver MCP tool (names confirmed against 0.8.3 — see header).
+// Call a cua-driver MCP tool (names confirmed against 0.12.6 on 2026-11-10 — see header).
 // Returns { ok, result } where result is the FULL MCP tool result object
 // ({ content, structuredContent, isError }) so callers can read
 // structuredContent.elements etc.; on failure result is an error string.
@@ -559,5 +602,15 @@ module.exports = {
   shutdownCuaDriver: shutdownCuaDriver,
   invoke: invoke,
   whenInputIdle: whenInputIdle,
-  getStatus: getStatus
+  getStatus: getStatus,
+  // Exported for the DECLARATION test (test/cua-tool-surface-expansion.test.js),
+  // not for callers: from-cua.js's TOOLS declare each tool's driver name and
+  // classification, and the test asserts these two sets equal the declared ones.
+  // Without that, a tool added to `TOOLS` and forgotten here is not an obvious
+  // failure — it is a read tool refused by inputGate ("needs the pid of its
+  // window") or an input-injecting tool excluded from the BUG-354 timeout-kill
+  // budget, both of which fail only under conditions nobody tests by hand.
+  // GATES D: declarative in one place, checked in another, never retyped.
+  INPUT_INJECTING_TOOLS: INPUT_INJECTING_TOOLS,
+  READ_ONLY_TOOLS: READ_ONLY_TOOLS,
 };

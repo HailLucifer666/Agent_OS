@@ -48,6 +48,15 @@ const TIER_TABLE = {
   // with their pc-child equivalents further down (focus_window / click_at).
   'cua_list_windows':      0,
   'cua_get_window_state':  0,
+  // Phase 1 (2026-11-10) — the other three cua reads, same reasoning as the two
+  // above: each one reads the desktop and cannot change it, so a confirm prompt
+  // in front of "what is running?" is pure friction. Measured live: health_report
+  // 0.3 s, get_accessibility_tree 0.06 s, list_apps 3.8 s (it enumerates
+  // installed-but-not-running apps too, which is why it is the slow one — slow
+  // is not dangerous, and T3 here would be exactly the BUG-102 bug again).
+  'cua_list_apps':         0,
+  'cua_health_report':     0,
+  'cua_get_accessibility_tree': 0,
   'ui_elements':           0,
   'screen_read_text':      0,  // §7.1 (step 5) — real OCR via Windows.Media.Ocr, read-only
   'browser_get_title':     0,
@@ -198,6 +207,12 @@ const TIER_TABLE = {
   'spotify_volume':        2,
   'spotify_status':        2,
   'send_key':              2,
+  // Phase 2 (2026-11-10) — the cua twin of send_key above, same tier for the
+  // same reason: one keystroke into a NAMED window. It is delivered by
+  // PostMessage(WM_KEYDOWN/WM_KEYUP) rather than SendInput, so unlike send_key
+  // it does not depend on what currently holds focus. Its own result is
+  // unverified by construction — nothing reads back what a key did.
+  'cua_press_key':         2,
   'media_status':          0,
   // Re-tiered T3 -> T2 (confirmation-policy pass): these write only to the
   // sandboxed vault/builds/ tree or drive Spotify locally — no destructive or
@@ -295,6 +310,13 @@ const TIER_TABLE = {
   'ui_type':               3,  // ELEVATED — same reasoning
   'click_at':              3,  // ELEVATED — autonomous clicking unpredictable
   'cua_click':             3,  // BUG-102 — same blast radius as click_at above
+  // Phase 2 (2026-11-10) — the cua value-writes. T3, matching every other
+  // value-write in this table (ui_type, browser_type, browser_fill_form,
+  // browser_select_option) rather than the T2 the plan proposed: addressing one
+  // control makes a write better aimed, not safer, which is the same argument
+  // the see_and_click entry below makes about a better-aimed click.
+  'cua_set_value':         3,
+  'cua_type_text':         3,
   // Same blast radius as click_at: it ends in a real mouse click at a real
   // coordinate. Reading the screen first makes it better AIMED, not safer.
   'see_and_click':         3,
