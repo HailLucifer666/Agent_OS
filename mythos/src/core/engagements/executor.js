@@ -90,8 +90,9 @@ function createEngagementExecutor(deps) {
 
   // Stage-approval parking lives in its own module (Wave 1B, 2026-12-04): the
   // park, the durable proof and the restart re-arm are one state transition and
-  // one owner. It also keeps this file under the 800-line house limit, which it
-  // was over before the extraction.
+  // one owner. Measured, because the first version of this comment guessed:
+  // 775 lines at 1c0ffa04 and 755 now, both under the 800-line house limit. The
+  // extraction was for ownership and testability, not to fit under it.
   const stageApprovalGate = createStageApprovalGate({
     checkpoints: checkpoints,
     engagementStore: engagementStore,
