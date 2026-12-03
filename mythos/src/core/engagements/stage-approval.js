@@ -36,6 +36,19 @@ function currentStage(record) {
   return stages[(record.plan && record.plan.currentStageIndex) || 0] || null;
 }
 
+// The durable form of "this stage is already approved". `approvedStages` is an
+// in-process cache; a restart loses it, and a crash after the approval write
+// but before the stage finished would then re-prompt the operator for a stage
+// they had already approved. The persisted stageApproval record is the source
+// of truth, and it is scoped to the same stage id AND the same plan revision
+// as the pending proof — a revised plan must ask again.
+function stageApprovalGranted(record, stage) {
+  const approval = record && record.execution && record.execution.stageApproval;
+  return !!approval && typeof approval === 'object' &&
+    approval.stageId === stage.id &&
+    approval.planRevision === record.plan.revision;
+}
+
 function createStageApprovalGate(deps) {
   const {
     checkpoints, engagementStore, store, events, bus, anomaly,
@@ -149,4 +162,4 @@ function createStageApprovalGate(deps) {
   return { park: park, rearm: rearm, repark: repark };
 }
 
-module.exports = { createStageApprovalGate, pendingStageApproval, mintCheckpointId };
+module.exports = { createStageApprovalGate, pendingStageApproval, stageApprovalGranted, mintCheckpointId };

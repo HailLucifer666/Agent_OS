@@ -294,6 +294,12 @@ describe('phase1/engagement-executor', () => {
       assert.equal(parked.execution.pendingStageApproval.stageId, 'gated');
       assert.equal(typeof cp.commit, 'function',
         'the checkpoint commits against the engagement before it settles');
+      // Assert the mechanism, not just the status: if the loop kept going after
+      // parking, the gated action would have run before anyone approved it and
+      // the state machine would then reject the completion — leaving the record
+      // looking correctly parked. (Found by mutation E1, 2026-12-04.)
+      assert.equal(h.dispatch._calls.length, 0,
+        'no gated action may execute before the approval');
     });
   });
 

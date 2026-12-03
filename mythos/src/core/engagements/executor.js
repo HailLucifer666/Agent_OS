@@ -24,7 +24,7 @@
 const events = require('./events');
 const { createVerifyRepair } = require('./verify-repair');
 const { planRevision, canComplete } = require('./verification-evidence');
-const { createStageApprovalGate } = require('./stage-approval');
+const { createStageApprovalGate, stageApprovalGranted } = require('./stage-approval');
 
 function createEngagementExecutor(deps) {
   if (!deps) throw new Error('createEngagementExecutor requires deps');
@@ -150,11 +150,19 @@ function createEngagementExecutor(deps) {
         engagementId: engagementId, stageId: stage.id, stageName: stage.name, bus: bus
       });
 
-      // (b) approval gate — but only once per stage. A resumed stage (after
-      // approval) must not re-park. We track approvals in-memory by stage key.
+      // (b) approval gate — but only once per stage. The in-process cache is
+      // seeded from the DURABLE approval record, because a restart loses the
+      // cache: crash after the approval write and before the stage finished,
+      // and an unseeded run would re-prompt for a stage the operator already
+      // approved. Scoped to the stage id and the plan revision, so a revised
+      // plan asks again.
       if (stage.requiresApproval && !approvedStages.has(engagementId + ':' + stage.id)) {
-        var parked = parkForStageApproval(record, stage);
-        if (parked) return; // parked with a durable proof, stopped
+        if (stageApprovalGranted(record, stage)) {
+          approvedStages.add(engagementId + ':' + stage.id);
+        } else {
+          var parked = parkForStageApproval(record, stage);
+          if (parked) return; // parked with a durable proof, stopped
+        }
       }
 
       // (c) execute the stage

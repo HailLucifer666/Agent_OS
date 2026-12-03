@@ -296,14 +296,17 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
       if (!record || record.status !== 'AWAITING_STAGE_APPROVAL') {
         return { ok: false, reason: 'stale' };
       }
-      const stage = (record.plan && record.plan.stages || [])[record.plan.currentStageIndex || 0];
       const pending = record.execution && record.execution.pendingStageApproval;
-      const matches = !!pending && typeof pending === 'object' &&
-        pending.checkpointId === descriptor.checkpointId &&
+      // ONE proof rule for both writers — this commit and the generic approve
+      // transition above. Written out twice, the two copies could drift and a
+      // mutation in one would leave the other green (GATES D's failure mode).
+      // What is left here binds THIS closure's descriptor to the proof that is
+      // actually on disk: a checkpoint re-armed for a later revision must not
+      // commit on the strength of the descriptor it was created with.
+      const proof = validStageApprovalProof(record, descriptor.checkpointId, acceptedAt);
+      const matches = !!proof &&
         pending.stageId === descriptor.stageId &&
-        record.plan.revision === descriptor.planRevision &&
-        !!stage && stage.id === pending.stageId &&
-        acceptedAt < pending.expiresAt;
+        pending.planRevision === descriptor.planRevision;
       if (!matches) return { ok: false, reason: 'stale' };
 
       const result = stateMachine.validateTransition(
@@ -315,9 +318,9 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
       updated.execution = Object.assign({}, record.execution, {
         pendingStageApproval: null,
         stageApproval: {
-          checkpointId: pending.checkpointId,
-          stageId: pending.stageId,
-          planRevision: pending.planRevision,
+          checkpointId: proof.pending.checkpointId,
+          stageId: proof.pending.stageId,
+          planRevision: proof.pending.planRevision,
           acceptedAt: acceptedAt
         }
       });

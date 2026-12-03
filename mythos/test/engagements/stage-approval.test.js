@@ -54,7 +54,8 @@ function buildRegistry({ fs, bus, config }) {
   });
 }
 
-function fixture(t) {
+function fixture(t, opts) {
+  opts = opts || {};
   const inheritedAllowlist = process.env.RUN_COMMAND_ALLOWLIST;
   delete process.env.RUN_COMMAND_ALLOWLIST;
   t.after(() => {
@@ -71,12 +72,13 @@ function fixture(t) {
     CHECKPOINT_TTL_MS: 1800000,
     RUN_COMMAND_ALLOWLIST: 'node:--version'
   };
-  const checkpoints = buildRegistry({ fs: fs, bus: bus, config: config });
+  const checkpoints = opts.noRegistry ? null : buildRegistry({ fs: fs, bus: bus, config: config });
   const engagementStore = createEngagementStore({ fs: fs, config: config });
 
   const h = {
     dir, fs, bus, config, checkpoints, engagementStore,
-    actionCalls: 0, statusAtAction: [], id: null
+    actionCalls: 0, statusAtAction: [], id: null,
+    seedPlan: opts.seedPlan || null
   };
 
   const deps = {
@@ -111,7 +113,7 @@ async function park(h) {
   h.id = id;
   const record = h.engagementStore.read(id);
   record.status = 'EXECUTING';
-  record.plan = stagePlan();
+  record.plan = h.seedPlan || stagePlan();
   h.engagementStore.write(record);
 
   await h.manager.executor.runEngagement(id);
@@ -221,11 +223,136 @@ test('a plan changed between prompt and accept earns no approval', async t => {
 
 test('the generic approve transition cannot bypass the checkpoint', async t => {
   const h = fixture(t);
-  await park(h);
+  const checkpoint = await park(h);
+  const reject = (payload) => assert.rejects(
+    () => h.manager.engagement.transition(h.id, 'approve', payload),
+    /Stage approval requires the pending checkpoint/
+  );
 
-  await assert.rejects(() => h.manager.engagement.transition(h.id, 'approve', {}));
+  await reject(undefined);
+  await reject({});
+  await reject({ checkpointId: 'checkpoint-not-this-one' });
   assert.equal(h.engagementStore.read(h.id).status, 'AWAITING_STAGE_APPROVAL');
   assert.equal(h.actionCalls, 0);
+
+  // Negative control: the same route WITH the pending proof commits and the
+  // runner applies the durable approval instead of re-parking. Without this,
+  // the refusals above could be a dead route rather than a guard.
+  const accepted = await h.manager.engagement.transition(h.id, 'approve', { checkpointId: checkpoint.id });
+  assert.equal(accepted.status, 'EXECUTING');
+  await waitFor(() => h.engagementStore.read(h.id).status === 'COMPLETED');
+  assert.equal(h.actionCalls, 1);
+  assert.equal(h.engagementStore.read(h.id).execution.pendingStageApproval, null);
+});
+
+test('a generic approval with no persisted proof is refused', async t => {
+  const h = fixture(t);
+  const checkpoint = await park(h);
+  const record = h.engagementStore.read(h.id);
+  delete record.execution.pendingStageApproval;
+  h.engagementStore.write(record);
+
+  await assert.rejects(
+    () => h.manager.engagement.transition(h.id, 'approve', { checkpointId: checkpoint.id }),
+    /Stage approval requires the pending checkpoint/
+  );
+  assert.equal(h.actionCalls, 0);
+});
+
+test('a restart after the approval committed does not ask the operator again', async t => {
+  const h = fixture(t);
+  await park(h);
+
+  // Reproduce the crash window the old in-memory Set could not survive: the
+  // approval committed and the record is EXECUTING, but the process died
+  // before the stage ran. A fresh process must honour the persisted approval.
+  const record = h.engagementStore.read(h.id);
+  record.status = 'EXECUTING';
+  record.execution.pendingStageApproval = null;
+  record.execution.stageApproval = {
+    checkpointId: 'checkpoint-crashed',
+    stageId: 'gated',
+    planRevision: record.plan.revision,
+    acceptedAt: Date.now()
+  };
+  h.engagementStore.write(record);
+  assert.equal(h.actionCalls, 0);
+
+  const freshManager = createEngagementManager(h.deps);
+  assert.deepEqual(freshManager.executor.init(), { rearmed: 0, retried: 1 });
+  await waitFor(() => h.engagementStore.read(h.id).status === 'COMPLETED');
+  assert.equal(h.actionCalls, 1, 'the approved stage ran without a second prompt');
+  assert.equal(h.checkpoints.list({ projectId: h.id }).length, 1,
+    'no second approval request was created');
+});
+
+test('an expired stage approval is refused and starts no work', async t => {
+  const h = fixture(t);
+  const checkpoint = await park(h);
+  const record = h.engagementStore.read(h.id);
+  record.execution.pendingStageApproval.expiresAt = Date.now() - 1;
+  h.engagementStore.write(record);
+
+  const res = await h.checkpoints.accept(checkpoint.id, 'system');
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'stale', 'an expired proof is stale, not approved');
+  assert.equal(h.actionCalls, 0);
+  assert.equal(h.engagementStore.read(h.id).status, 'AWAITING_STAGE_APPROVAL');
+});
+
+test('an approval that arrives after the stage moved on is refused', async t => {
+  const h = fixture(t);
+  const checkpoint = await park(h);
+  const record = h.engagementStore.read(h.id);
+  record.status = 'BLOCKED';
+  h.engagementStore.write(record);
+
+  const res = await h.checkpoints.accept(checkpoint.id, 'system');
+  assert.equal(res.ok, false);
+  assert.equal(h.actionCalls, 0);
+  assert.equal(h.engagementStore.read(h.id).status, 'BLOCKED');
+});
+
+test('an approval for a stage the record no longer points at is refused', async t => {
+  const seed = stagePlan();
+  seed.stages.push({
+    id: 'second', name: 'Second stage', kind: 'action', type: 'action',
+    actions: [{ tool: 'fixture_action', args: {} }],
+    verification: { type: 'command', cmd: 'node --version' }
+  });
+  const h = fixture(t, { seedPlan: seed });
+  const checkpoint = await park(h);
+
+  const record = h.engagementStore.read(h.id);
+  record.plan.currentStageIndex = 1;
+  h.engagementStore.write(record);
+
+  const res = await h.checkpoints.accept(checkpoint.id, 'system');
+  assert.equal(res.ok, false);
+  assert.equal(h.actionCalls, 0);
+  assert.equal(h.engagementStore.read(h.id).status, 'AWAITING_STAGE_APPROVAL');
+});
+
+test('a gated stage with no checkpoint registry proceeds and records why', async t => {
+  // The pre-existing deliberate disposition: with no registry there is nobody
+  // to ask, so the stage runs ungated and says so rather than blocking forever
+  // on an approver that cannot exist. Pinned so it cannot drift silently.
+  const h = fixture(t, { noRegistry: true });
+  const { id } = h.manager.engagement.create({ initialIntent: 'no registry fixture' });
+  h.id = id;
+  const record = h.engagementStore.read(id);
+  record.status = 'EXECUTING';
+  record.plan = stagePlan();
+  h.engagementStore.write(record);
+
+  await h.manager.executor.runEngagement(id);
+
+  assert.equal(h.engagementStore.read(id).status, 'COMPLETED');
+  assert.equal(h.actionCalls, 1);
+  const skip = h.bus._emitted().find((event) =>
+    event.type === 'health.anomaly' && event.payload.kind === 'engagement-stage-approval-skipped');
+  assert.ok(skip, 'the ungated run records why it did not park');
+  assert.equal(skip.payload.reason, 'no-checkpoints');
 });
 
 test('a restarted process re-arms the same approval rule', async t => {
@@ -240,10 +367,13 @@ test('a restarted process re-arms the same approval rule', async t => {
   const deps = Object.assign({}, h.deps, { checkpoints: restarted });
   const manager = createEngagementManager(deps);
 
+  // Capture the persisted identity BEFORE the re-arm: a re-arm that mints a
+  // fresh checkpoint overwrites the descriptor, so reading it afterwards would
+  // compare the new identity with itself and pass. (Found by mutation S4.)
+  const persisted = h.engagementStore.read(h.id).execution.pendingStageApproval;
   const result = manager.executor.init();
   assert.deepEqual(result, { rearmed: 1, retried: 0 });
 
-  const persisted = h.engagementStore.read(h.id).execution.pendingStageApproval;
   const pending = restarted.list({ projectId: h.id }).filter((cp) => cp.status === 'pending');
   assert.equal(pending.length, 1);
   assert.equal(pending[0].id, persisted.checkpointId,
