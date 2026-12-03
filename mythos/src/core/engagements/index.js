@@ -143,10 +143,18 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
   //
   // Before this, `AWAITING_STAGE_APPROVAL --approve--> EXECUTING` was accepted
   // from any caller holding the engagement id: no checkpoint, no plan
-  // comparison, no evidence a human was ever shown the stage. The checkpoint's
-  // commit is the only writer of this descriptor, so a generic caller has to
-  // present the pending checkpoint id and still satisfy every check the
-  // checkpoint path applies.
+  // comparison, no record of what the operator was shown.
+  //
+  // WHAT THIS PROVES, AND WHAT IT DOES NOT (review finding 7, 2026-12-04): it
+  // proves FRESHNESS, INTEGRITY and PLAN-BINDING — the request is unexpired and
+  // belongs to this engagement, stage and revision. It is NOT an authentication
+  // boundary: the id lives in `execution.pendingStageApproval` on the record
+  // returned by `GET /api/engagements/:id`, which is the same trust boundary as
+  // the `POST .../transition` that consumes it, and these checkpoints are
+  // `connectionId:'system'` so the registry's connection check is vacuous. An
+  // attacker who can read the engagement can already call this route. Do not
+  // widen the gate by adding callers; if this ever needs to prove a human, that
+  // is a separate capability, not a bigger comparison here.
   function validStageApprovalProof(record, suppliedCheckpointId, now) {
     const pending = record.execution && record.execution.pendingStageApproval;
     if (!pending || typeof pending !== 'object') return null;

@@ -14,7 +14,11 @@
 //
 // This suite drives the REAL checkpoint registry (createCheckpointRegistry) and
 // the REAL file store (createFsStore + createEngagementStore), so `accept()` is
-// the same call the HUD and the voice path make. Nothing here writes EXECUTING.
+// the same call the HUD and the voice path make. The ONLY `EXECUTING` write here
+// is the fixture's setup, before the gate — the approval path never writes it;
+// the transition must come from the server. (The first version of this header
+// said "nothing here writes EXECUTING", which was false about its own fixture:
+// review finding 9, 2026-12-04.)
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
@@ -69,7 +73,7 @@ function fixture(t, opts) {
     ENGAGEMENT_TTL_MS: 604800000,
     ENGAGEMENT_MAX_REPAIRS: 3,
     ENGAGEMENT_STAGE_TIMEOUT_MS: 10000,
-    CHECKPOINT_TTL_MS: 1800000,
+    CHECKPOINT_TTL_MS: opts.checkpointTtlMs || 1800000,
     RUN_COMMAND_ALLOWLIST: 'node:--version'
   };
   const checkpoints = opts.noRegistry ? null : buildRegistry({ fs: fs, bus: bus, config: config });
@@ -138,6 +142,8 @@ test('accepting a stage checkpoint moves the record to EXECUTING before the runn
   const h = fixture(t);
   const checkpoint = await park(h);
   assert.equal(checkpoint.kind, 'stage-approval');
+  assert.equal(checkpoint.expiresAt, h.engagementStore.read(h.id).execution.pendingStageApproval.expiresAt,
+    'the registry enforces the same instant the proof commits against');
 
   const accepted = await h.checkpoints.accept(checkpoint.id, 'system');
   assert.equal(accepted.ok, true);
@@ -353,6 +359,59 @@ test('a gated stage with no checkpoint registry proceeds and records why', async
     event.type === 'health.anomaly' && event.payload.kind === 'engagement-stage-approval-skipped');
   assert.ok(skip, 'the ungated run records why it did not park');
   assert.equal(skip.payload.reason, 'no-checkpoints');
+});
+
+test('a stage prompt that times out is re-issued, not turned into a rejection', async t => {
+  // Review finding 5 (2026-12-04): sweep() used to call onReject on expiry, and
+  // rejectWithFeedback moves AWAITING_STAGE_APPROVAL to REPAIRING — a state
+  // nothing ever starts a runner from. The engagement was stuck forever with
+  // the expired descriptor still on it.
+  const h = fixture(t, { checkpointTtlMs: 60 });
+  const checkpoint = await park(h);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(h.checkpoints.sweep(), 1);
+  await waitFor(() => h.checkpoints.list({ projectId: h.id })
+    .some((cp) => cp.status === 'pending' && cp.id !== checkpoint.id));
+
+  const record = h.engagementStore.read(h.id);
+  assert.equal(record.status, 'AWAITING_STAGE_APPROVAL',
+    'a timeout must not land in REPAIRING, which nothing resumes');
+  const pending = h.checkpoints.list({ projectId: h.id }).filter((cp) => cp.status === 'pending');
+  assert.equal(pending.length, 1, 'a fresh prompt for the current plan');
+  assert.equal(record.execution.pendingStageApproval.checkpointId, pending[0].id,
+    'the record commits against the fresh prompt');
+  const anomalies = h.bus._emitted()
+    .filter((event) => event.type === 'health.anomaly')
+    .map((event) => event.payload.kind);
+  assert.equal(anomalies.includes('engagement-transition-invalid'), false,
+    'expiry is not a rejection');
+  assert.equal(anomalies.includes('checkpoint-expiry-continuation-failed'), false,
+    'the re-prompt completed without a contained failure');
+});
+
+test('expiring the leftover prompt of an approved stage neither rejects nor crashes', async t => {
+  // Review finding 1, reproduced 2026-12-04: the generic approve route commits
+  // the record but leaves the registry's checkpoint pending. On expiry the old
+  // sweep called onReject with an invalid transition, the promise was never
+  // awaited, and crash-handlers.js exits(1) on an unhandled rejection.
+  const h = fixture(t, { checkpointTtlMs: 60 });
+  const checkpoint = await park(h);
+  const accepted = await h.manager.engagement.transition(h.id, 'approve', { checkpointId: checkpoint.id });
+  assert.equal(accepted.status, 'EXECUTING');
+  await waitFor(() => h.engagementStore.read(h.id).status === 'COMPLETED');
+
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(h.checkpoints.sweep(), 1);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  const anomalies = h.bus._emitted()
+    .filter((event) => event.type === 'health.anomaly')
+    .map((event) => event.payload.kind);
+  assert.equal(anomalies.includes('engagement-transition-invalid'), false,
+    'nothing tried to reject a completed engagement');
+  assert.equal(anomalies.includes('checkpoint-expiry-continuation-failed'), false,
+    'the continuation was handled, not left as an unhandled rejection');
+  assert.equal(h.engagementStore.read(h.id).status, 'COMPLETED');
 });
 
 test('a restarted process re-arms the same approval rule', async t => {

@@ -73,8 +73,19 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
       id: rec.id, kind: rec.kind, title: rec.title, body: rec.body,
       goalId: rec.goalId, projectId: rec.projectId, connectionId: rec.connectionId,
       status: rec.status, createdAt: rec.createdAt, resolvedAt: rec.resolvedAt || null,
-      ttlMs: rec.ttlMs,
+      ttlMs: rec.ttlMs, expiresAt: expiryOf(rec),
     };
+  }
+
+  // ONE expiry value. Wave 1B follow-up (2026-12-04, review finding 10): the
+  // stage-approval descriptor is persisted with an absolute `expiresAt` before
+  // the checkpoint exists, while the registry used to derive its own from
+  // `createdAt + ttlMs` sampled a few ms later. A click in that window passed
+  // the registry and was then refused as stale by the commit — "same proof,
+  // same expiry" was approximate. When a caller supplies `expiresAt`, both
+  // sides compare exactly that number.
+  function expiryOf(rec) {
+    return rec.expiresAt != null ? rec.expiresAt : rec.createdAt + rec.ttlMs;
   }
 
   // Wave 1B (2026-12-04): `commit` and `onStale` are the stage-approval seam.
@@ -90,7 +101,7 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
   //                                       the operator can retry
   // Checkpoints without `commit` (Forge's plan/mid/final gates) keep their
   // existing order exactly: settle, publish, then run the continuation.
-  function create({ id, kind, title, body, goalId, projectId, connectionId, ttlMs, onApprove, onReject, commit, onStale }) {
+  function create({ id, kind, title, body, goalId, projectId, connectionId, ttlMs, expiresAt, onApprove, onReject, commit, onStale }) {
     if (!kind) throw new Error('checkpoint kind required');
     const rec = {
       id: id || 'checkpoint-' + crypto.randomUUID(), kind, title: title || kind, body: body || '',
@@ -99,6 +110,7 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
       connectionId: connectionId || 'system',
       status: 'pending', createdAt: Date.now(), resolvedAt: null,
       ttlMs: ttlMs || TTL_MS,
+      expiresAt: expiresAt != null ? expiresAt : null,
       onApprove: typeof onApprove === 'function' ? onApprove : null,
       onReject: typeof onReject === 'function' ? onReject : null,
       commit: typeof commit === 'function' ? commit : null,
@@ -109,7 +121,7 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
     return publicView(rec);
   }
 
-  function isExpired(rec) { return Date.now() - rec.createdAt > rec.ttlMs; }
+  function isExpired(rec) { return Date.now() > expiryOf(rec); }
 
   function writeAudit(rec, decision) {
     return auditWriter.write({
@@ -231,6 +243,24 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
 
   // sweep(): call on an interval (main.js wires CHECKPOINT_SWEEP_MS). Every
   // checkpoint reaches a terminal, AUDITED state — none silently vanish.
+  //
+  // Neither continuation is CALLED inline; both are scheduled through a
+  // microtask so a rejection can be contained:
+  //   - `onStale`/`onReject` may return a promise, and this runs from a timer.
+  //     `crash-handlers.js` turns an unhandled rejection into process exit(1),
+  //     and the old `try { rec.onReject(...) } catch {}` could not see one at
+  //     all. Reproduced 2026-12-04 (review finding 1): a stage approval
+  //     committed through the generic route leaves its checkpoint pending; on
+  //     expiry `rejectWithFeedback` is invalid from COMPLETED, the rejection
+  //     escaped, and the process would have exited. Both are now awaited
+  //     through a microtask and contained, per 1D's contract.
+  //   - a stage prompt that TIMES OUT is not a rejection. `rejectWithFeedback`
+  //     moves AWAITING_STAGE_APPROVAL to REPAIRING, and nothing ever starts a
+  //     runner from REPAIRING, so the engagement was stuck forever with the
+  //     expired descriptor still on it (review finding 5). A timeout re-prompts
+  //     the current plan instead; Forge's kinds keep their exact behaviour.
+  //
+  // The synchronous count is preserved: continuations are scheduled, not run.
   function sweep() {
     let expiredCount = 0;
     for (const rec of Array.from(pending.values())) {
@@ -239,10 +269,37 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
       rec.status = 'expired'; rec.resolvedAt = Date.now();
       writeAudit(rec, 'rejected'); finalize(rec);
       bus.emit('checkpoint.resolved', { id: rec.id, status: 'expired', kind: rec.kind, projectId: rec.projectId });
-      if (rec.onReject) { try { rec.onReject(rec, 'expired'); } catch (_) {} }
+      scheduleExpiryContinuation(rec);
       expiredCount++;
     }
     return expiredCount;
+  }
+
+  // Which continuation an expiry runs. Kept as one decision in one place: a
+  // stage prompt that times out is re-issued (onStale), every other kind keeps
+  // its historical onReject. A stage-approval checkpoint with no onStale gets
+  // no continuation at all rather than a rejection nobody can act on.
+  function expiryContinuation(rec) {
+    if (rec.kind === 'stage-approval') {
+      return rec.onStale ? () => rec.onStale(rec) : null;
+    }
+    return rec.onReject ? () => rec.onReject(rec, 'expired') : null;
+  }
+
+  function scheduleExpiryContinuation(rec) {
+    const continuation = expiryContinuation(rec);
+    if (!continuation) return;
+    void Promise.resolve()
+      .then(continuation)
+      .catch((err) => {
+        // Sanitized: the checkpoint's identity and terminal state, never its
+        // body or the operator's feedback.
+        bus.emit('health.anomaly', {
+          kind: 'checkpoint-expiry-continuation-failed',
+          checkpointId: rec.id, checkpointKind: rec.kind, state: 'expired',
+          error: (err && err.message) || String(err),
+        });
+      });
   }
 
   return { init, create, accept, reject, get, list, sweep };

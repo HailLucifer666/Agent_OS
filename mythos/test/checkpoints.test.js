@@ -105,6 +105,10 @@ describe('checkpoints — workflow approval gates', () => {
     r.create({ kind: 'final-review', ttlMs: -1, onReject: () => { rejected = true; } });
     const n = r.sweep();
     assert.equal(n, 1);
+    // The continuation is scheduled, not run inline, so that a rejected promise
+    // can be contained (review finding 1). The synchronous count above is the
+    // part callers depend on.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     assert.equal(rejected, true);
     assert.equal(audit._writes.length, 1);
   });
@@ -199,5 +203,57 @@ describe('checkpoints — workflow approval gates', () => {
     assert.equal(r.get(v.id).status, 'stale');
     assert.equal(audit._writes[0].decision, 'deny',
       'a stale request never granted anything');
+  });
+
+  // Wave 1B follow-up (2026-12-04, review findings 1 and 5): sweep() runs from
+  // a timer, and its continuation could return a rejected promise. The old
+  // `try { rec.onReject(...) } catch {}` could not see one, and
+  // crash-handlers.js turns an unhandled rejection into process exit(1).
+  it('a sweep continuation that rejects is contained and reported', async () => {
+    const r = reg();
+    r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => Promise.reject(new Error('boom')) });
+    assert.equal(r.sweep(), 1, 'the synchronous count is preserved');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const anomaly = bus._lastEvent('health.anomaly');
+    assert.equal(anomaly.payload.kind, 'checkpoint-expiry-continuation-failed');
+    assert.equal(anomaly.payload.checkpointKind, 'final-review');
+    assert.match(anomaly.payload.error, /boom/);
+  });
+
+  it('a sweep continuation that throws synchronously is contained too', async () => {
+    const r = reg();
+    r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => { throw new Error('sync boom'); } });
+    assert.equal(r.sweep(), 1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(bus._lastEvent('health.anomaly').payload.kind,
+      'checkpoint-expiry-continuation-failed');
+  });
+
+  it('an expired stage prompt re-prompts instead of calling onReject', async () => {
+    const r = reg();
+    let rejected = false;
+    let reprompted = 0;
+    r.create({
+      kind: 'stage-approval', expiresAt: Date.now() - 1,
+      onReject: () => { rejected = true; },
+      onStale: () => { reprompted += 1; }
+    });
+    r.sweep();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(rejected, false, 'a timeout is not a rejection');
+    assert.equal(reprompted, 1);
+  });
+
+  it('a caller-supplied expiry is the instant the registry enforces', async () => {
+    const r = reg();
+    const expiresAt = Date.now() + 60000;
+    const v = r.create({ kind: 'stage-approval', expiresAt });
+    assert.equal(v.expiresAt, expiresAt);
+    assert.equal(bus._lastEvent('checkpoint.created').payload.expiresAt, expiresAt,
+      'the published request carries the same instant');
+
+    const past = r.create({ kind: 'stage-approval', expiresAt: Date.now() - 1 });
+    const res = await r.accept(past.id, 'system');
+    assert.equal(res.reason, 'expired');
   });
 });

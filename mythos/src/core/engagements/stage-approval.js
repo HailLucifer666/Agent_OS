@@ -69,6 +69,11 @@ function createStageApprovalGate(deps) {
       projectId: record.id,
       connectionId: 'system',
       ttlMs: remainingTtlMs,
+      // The SAME absolute instant the descriptor commits against. Without this
+      // the registry derived its own from a `createdAt` sampled a few ms later,
+      // so a click in that window passed the registry and was refused as stale
+      // by the commit (review finding 10, 2026-12-04).
+      expiresAt: descriptor.expiresAt,
       commit: function () {
         return store.commitStageApproval(record.id, descriptor);
       },
