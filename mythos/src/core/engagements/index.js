@@ -12,6 +12,7 @@
 var crypto = require('crypto');
 var events = require('./events');
 var dispatchActionFn = require('../effectors/dispatch-action').dispatchAction;
+const { planRevision, canComplete, verificationSummary } = require('./verification-evidence');
 
 function createEngagement({ bus, config, store, stateMachine, interview, specBuilder, planBuilder, recommendations, progress, onExecute }) {
   if (!bus) throw new Error('bus required');
@@ -143,6 +144,9 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
     if (!id) {
       return Promise.reject(new Error('engagement id required'));
     }
+    if (event === 'allVerified') {
+      return Promise.reject(new Error('Completion requires server verification'));
+    }
 
     var record = store.read(id);
     if (!record) {
@@ -189,6 +193,62 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
       status: result.state,
       record: updated
     });
+  }
+
+  // The verifier runs outside the lock. A late result can only commit against
+  // the same version and plan that the sweep read before dispatching checks.
+  async function recordVerification(id, snapshot, checks, reportMarkdown, checksOnly) {
+    const release = await store.acquireMutex(id);
+    let updated;
+    try {
+      const record = store.read(id);
+      if (record?.status !== 'VERIFYING' || record.version !== snapshot.version ||
+          planRevision(record) !== snapshot.planRevision) return null;
+      const result = canComplete(record.plan.stages, checks)
+        ? stateMachine.validateTransition(record.status, 'allVerified', buildTransitionContext(record))
+        : null;
+      if (result && !result.ok) throw new Error('Invalid verification completion');
+      updated = transitionEngagement(record, 'allVerified', null, result?.state || record.status);
+      updated.execution = {
+        ...record.execution,
+        verification: { planRevision: snapshot.planRevision, checks }
+      };
+      if (result) {
+        const summary = verificationSummary(record, checks);
+        updated.completion = {
+          reportMarkdown, artifactRefs: record.completion?.artifactRefs || [],
+          verificationSummary: summary, completedAt: updated.updatedAt,
+          summary: summary.passed + ' passed, ' + summary.failed + ' failed, ' + summary.repaired + ' repaired'
+        };
+      }
+      store.write(updated);
+    } finally {
+      release();
+    }
+    emitVerificationEvents(updated, checksOnly);
+    return updated;
+  }
+
+  function emitVerificationEvents(record, checksOnly) {
+    const checks = record.execution.verification.checks;
+    const repairable = !checksOnly && !checks.some(check => check.outcome === 'unavailable') &&
+      (record.execution.repairBudget?.used || 0) < (config.ENGAGEMENT_MAX_REPAIRS || 3);
+    checks.forEach((check, index) => {
+      const verification = record.plan.stages[index].verification;
+      if (check.outcome === 'passed') {
+        events.createEngagementVerificationPassed({
+          engagementId: record.id, stageId: check.stageId, checks: [verification], bus
+        });
+      } else if (check.outcome === 'failed' || check.outcome === 'unavailable') {
+        events.createEngagementVerificationFailed({
+          engagementId: record.id, stageId: check.stageId, failedCheck: verification,
+          repairable: check.outcome === 'failed' && repairable, bus
+        });
+      }
+    });
+    if (record.status === 'COMPLETED') {
+      events.createEngagementCompleted({ engagementId: record.id, completion: record.completion, bus });
+    }
   }
 
   // Delete engagement
@@ -297,20 +357,6 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
           });
         }
         break;
-      case 'COMPLETED':
-        // The executor's completeEngagement() emits the canonical
-        // engagement.completed with real completion data. This transition-level
-        // emit is a fallback for the rare path where the transition happens
-        // outside the executor (e.g. a manual test harness) — use real data
-        // when present, honest defaults otherwise.
-        events.createEngagementCompleted({
-          engagementId: engagementId,
-          completion: (rec.completion && rec.completion.reportMarkdown) ? rec.completion : {
-            artifactRefs: [], reportMarkdown: '', summary: 'Engagement completed'
-          },
-          bus: bus
-        });
-        break;
       case 'BLOCKED':
         events.createEngagementBlocked({
           engagementId: engagementId,
@@ -334,6 +380,7 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
     findById: findById,
     list: list,
     transition: transition,
+    recordVerification: recordVerification,
     delete: remove,
     setOnExecute: setOnExecute
   };

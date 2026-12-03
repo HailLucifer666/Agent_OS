@@ -39,6 +39,12 @@ describe('engagements/plan-builder', () => {
       assert.ok(stage.prompt);
       assert.ok(stage.verification);
     });
+
+    it('marks only the canned empty research check optional', async () => {
+      const plan = await planBuilder.build({ markdown: '# Research', recommendations: [{ type: 'research' }] });
+      const checks = plan.stages.map(stage => [stage.verification.type, stage.verification.required]);
+      assert.deepEqual(checks, [['file', true], ['research', false], ['command', true], ['command', true]]);
+    });
   });
 
   describe('createStage', () => {
@@ -48,7 +54,7 @@ describe('engagements/plan-builder', () => {
       assert.equal(stage.name, 'Test Stage');
       assert.equal(stage.type, 'build');
       assert.equal(stage.prompt, 'Do something');
-      assert.deepEqual(stage.verification, { type: 'file' });
+      assert.deepEqual(stage.verification, { type: 'file', required: true });
     });
   });
 

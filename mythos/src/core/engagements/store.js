@@ -43,7 +43,18 @@ function createEngagementStore({ fs, config, bus }) {
       throw new Error('Valid engagement record with id required');
     }
     var relPath = vaultPath() + '/' + record.id + '.json';
-    return fs.writeJSON(relPath, record);
+    return fs.writeJSON(relPath, { ...record, plan: withRequiredChecks(record.plan) });
+  }
+
+  function withRequiredChecks(plan) {
+    if (!Array.isArray(plan?.stages)) return plan;
+    return {
+      ...plan,
+      stages: plan.stages.map(stage => stage && ({
+        ...stage,
+        verification: { ...stage.verification, required: stage.verification?.required !== false }
+      }))
+    };
   }
 
   // H9: validateEngagement() only ever ran from create() — read/get/list/
@@ -59,7 +70,7 @@ function createEngagementStore({ fs, config, bus }) {
     if (!record) return record;
     record.interview = record.interview || { questions: [] };
     record.spec = record.spec || { markdown: '', schema: {}, recommendations: [], selectedRecommendation: null };
-    record.plan = record.plan || { stages: [], currentStageIndex: 0 };
+    record.plan = withRequiredChecks(record.plan) || { stages: [], currentStageIndex: 0 };
     record.execution = record.execution || { stageResults: [], currentStageId: null, repairBudget: { used: 0, max: 3 } };
     record.completion = record.completion || { reportMarkdown: '', artifactRefs: [], verificationSummary: { passed: 0, failed: 0, repaired: 0 }, completedAt: null };
     return record;
@@ -118,13 +129,10 @@ function createEngagementStore({ fs, config, bus }) {
 
   // Save engagement record (update version and timestamp)
   async function save(id, patch) {
-    var record = read(id);
-    if (!record) {
-      throw new Error('Engagement not found: ' + id);
-    }
-
     var acquired = await acquireMutex(id);
     try {
+      var record = read(id);
+      if (!record) throw new Error('Engagement not found: ' + id);
       var now = Date.now();
       var updated = Object.assign({}, record, patch, {
         version: record.version + 1,

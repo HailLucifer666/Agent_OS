@@ -24,8 +24,6 @@
 //      recursion → tests 1 and 4 fail on status (EXECUTING, not COMPLETED).
 //  (b) delete the EXECUTING branch in blockEngagement → test 2 fails on status
 //      (EXECUTING, not BLOCKED).
-//  (c) disable the anomaly emission in transitionOrAnomaly → test 3 fails on
-//      the missing engagement-completion-transition-failed anomaly.
 //  (d) delete the stages[currentStageIndex] guard in transitionEngagement →
 //      tests 1 and 4 fail on currentStageIndex (2 and 3 respectively, not 1).
 //  (e) make the read guard in blockEngagement rethrow → test 5 rejects with
@@ -130,8 +128,8 @@ function verifyScript(failures) {
   return async function (decision) {
     if (decision.tool === 'run_command') {
       calls += 1;
-      if (calls <= failures) return { ok: false, result: { error: 'verify-failed-' + calls } };
-      return { ok: true, result: { ok: true, stdout: 'v24' } };
+      if (calls <= failures) return { ok: false, result: { error: 'verify-failed-' + calls, exitCode: 1 } };
+      return { ok: true, result: { exitCode: 0, stdout: 'v24' } };
     }
     return { ok: true, result: { ok: true } };
   };
@@ -177,7 +175,7 @@ describe('phase5/engagement verification repair', () => {
           ? { ok: true, result: { ok: true } }
           : { ok: false, error: 'retry-action-failed' };
       }
-      if (decision.tool === 'run_command') return { ok: false, result: { error: 'verify-failed' } };
+      if (decision.tool === 'run_command') return { ok: false, result: { error: 'verify-failed', exitCode: 1 } };
       return { ok: true, result: { ok: true } };
     };
     const h = setup({ dispatchAction: dispatch, maxRepairs: 2 });
@@ -195,7 +193,7 @@ describe('phase5/engagement verification repair', () => {
     }
   });
 
-  it('a second completion emits an anomaly and does not regress COMPLETED', async () => {
+  it('a second completion attempt leaves the committed report and events alone', async () => {
     const h = setup();
     try {
       const created = h.engagement.create({ initialIntent: 'double completion probe' });
@@ -213,18 +211,13 @@ describe('phase5/engagement verification repair', () => {
       };
       h.store.write(rec);
 
-      // Must not throw. The allVerified transition is invalid from COMPLETED;
-      // the catch is a documented tolerance, but it must not be silent.
-      await h.executor.runVerificationSweep(rec.id);
+      await assert.rejects(h.executor.runVerificationSweep(rec.id), /not awaiting verification/);
 
       const final = h.store.read(rec.id);
       assert.equal(final.status, 'COMPLETED', 'no status regression on a double completion');
 
-      const double = anomalies(h).filter(function (a) {
-        return a.kind === 'engagement-completion-transition-failed';
-      });
-      assert.equal(double.length, 1, 'the swallowed completion transition is named');
-      assert.equal(double[0].status, 'COMPLETED', 'the anomaly names the current status');
+      assert.equal(final.completion.reportMarkdown, 'first completion');
+      assert.equal(h.bus._emitted().filter(event => event.type === 'engagement.completed').length, 0);
     } finally {
       cleanupVaultDir(h.dir);
     }

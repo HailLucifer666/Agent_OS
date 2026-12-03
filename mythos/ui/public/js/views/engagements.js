@@ -23,6 +23,7 @@ let state = {
   wsUnsub: null,
   pollTimer: null,
 };
+const verificationRetries = new Map();
 
 // ============================================
 // Helper functions
@@ -201,6 +202,7 @@ function renderDetailHeader(engagement) {
   const meta = engagement.status === 'COMPLETED'
     ? `Completed ${relativeTime(engagement.completion?.completedAt || engagement.updatedAt)}`
     : `Created ${relativeTime(engagement.createdAt)}`;
+  const retry = verificationRetries.get(engagement.id);
 
   return `
     <div class="engag-detail-header">
@@ -210,6 +212,12 @@ function renderDetailHeader(engagement) {
         <span>${escapeHtml(statusLabel(engagement.status))}</span>
       </div>
       <div class="engag-detail-header-meta">${escapeHtml(meta)}</div>
+      ${engagement.status === 'VERIFYING' ? `
+        <button class="engag-btn engag-btn-primary" type="button" data-action="retry-verification"${retry?.pending ? ' disabled' : ''}>
+          ${retry?.pending ? 'Checking…' : 'Retry verification'}
+        </button>
+        <span role="status" data-role="retry-status">${retry?.error ? 'Verification could not be retried. Try again.' : ''}</span>
+      ` : ''}
     </div>
   `;
 }
@@ -361,33 +369,40 @@ function renderExecutionTabContent(engagement) {
 }
 
 function renderVerificationsTabContent(engagement) {
-  const allChecks = [];
-  (engagement.execution?.stageResults || []).forEach((result) => {
-    if (result.verification) {
-      allChecks.push(...(Array.isArray(result.verification) ? result.verification : [result.verification]));
-    }
+  const storedChecks = engagement.execution?.verification?.checks;
+  const allChecks = storedChecks ? storedChecks.map(({ stageId, outcome }) => {
+    const stage = engagement.plan?.stages?.find(item => item.id === stageId);
+    return { type: stage?.verification?.type || 'Check', label: stage?.name || stageId, outcome };
+  }) : (engagement.execution?.stageResults || []).flatMap(result => {
+    return [result.verification].flat().filter(Boolean).map(check => ({
+      ...check, outcome: check.ok ? 'passed' : 'failed'
+    }));
   });
 
   if (allChecks.length === 0) {
     return '<div class="text-faint" style="padding: 16px;">No verification results yet.</div>';
   }
 
-  const passed = allChecks.filter((c) => c.ok).length;
-  const failed = allChecks.filter((c) => !c.ok).length;
+  const labels = new Map([
+    ['passed', 'passed'], ['failed', 'failed'], ['unavailable', 'unavailable'],
+    ['skipped-optional', 'skipped (optional)'],
+  ]);
+  const summary = Array.from(labels, ([outcome, label]) =>
+    `${allChecks.filter(check => check.outcome === outcome).length} ${label}`
+  ).join(' · ');
 
   return `
     <div class="engag-verification-section">
       <div class="engag-verification-summary" aria-live="polite">
-        <span class="engag-verification-summary-passed">${passed} passed · ${failed} failed</span>
+        <span class="engag-verification-summary-passed">${summary}</span>
       </div>
-      ${allChecks.map((check, idx) => {
-        const status = check.ok ? 'passed' : 'failed';
+      ${allChecks.map((check) => {
+        const status = labels.get(check.outcome) || 'unavailable';
         return `
-        <div class="engag-check-card status-${status}" role="listitem" aria-label="Verification check: ${escapeAttr(check.type)} — ${status}">
+        <div class="engag-check-card status-${escapeAttr(check.outcome)}">
           <div class="engag-check-card-header">
-            <div class="engag-check-card-icon" aria-hidden="true">${check.ok ? '✓' : '✗'}</div>
             <div class="engag-check-card-info">
-              <div class="engag-check-card-label">${escapeHtml(check.type)}: ${escapeHtml(getCheckLabel(check))}</div>
+              <div class="engag-check-card-label">${escapeHtml(check.type)}: ${escapeHtml(check.label || getCheckLabel(check))}</div>
               <div class="engag-check-card-meta">
                 <span>${status}</span>
               </div>
@@ -564,6 +579,27 @@ async function transitionEngagement(id, event, payload) {
 // Polling
 // ============================================
 
+async function retryVerification(button, detailPanel) {
+  const id = state.selectedId;
+  if (verificationRetries.get(id)?.pending) return;
+  verificationRetries.set(id, { pending: true });
+  button.disabled = true;
+  button.textContent = 'Checking…';
+  const status = detailPanel.querySelector('[data-role="retry-status"]');
+  if (status) status.textContent = '';
+  try {
+    await transitionEngagement(id, 'retryVerification');
+    verificationRetries.delete(id);
+  } catch {
+    verificationRetries.set(id, { error: true });
+  }
+  if (state.selectedId !== id) return;
+  renderListAndDetail();
+  const restoreFocus = detailPanel.querySelector('[data-action="retry-verification"]') ||
+    detailPanel.querySelector('.engag-detail-tab[aria-selected="true"]');
+  if (document.activeElement === document.body) restoreFocus?.focus();
+}
+
 function startPolling() {
   if (state.pollTimer) return;
   state.pollTimer = setInterval(async () => {
@@ -692,7 +728,12 @@ export async function render(mount) {
 
   const detailPanel = document.getElementById('engag-detail');
 
-  detailPanel.addEventListener('click', (e) => {
+  detailPanel.addEventListener('click', async (e) => {
+    const retryBtn = e.target.closest('[data-action="retry-verification"]');
+    if (retryBtn) {
+      await retryVerification(retryBtn, detailPanel);
+      return;
+    }
     // BUG-341: SPEC_READY advance — the call that was never made anywhere.
     const buildPlanBtn = e.target.closest('[data-action="build-plan"]');
     if (buildPlanBtn) {

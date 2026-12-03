@@ -43,6 +43,7 @@ function memStore() {
     write: function (r) { records.set(r.id, JSON.parse(JSON.stringify(r))); },
     read: function (id) { const r = records.get(id); return r ? JSON.parse(JSON.stringify(r)) : null; },
     list: function () { return Array.from(records.keys()); },
+    acquireMutex: async function () { return function release() {}; },
     remove: function (id) { records.delete(id); },
     _size: function () { return records.size; }
   };
@@ -111,7 +112,7 @@ function harness(opts) {
     config: { ENGAGEMENT_MAX_REPAIRS: opts.maxRepairs || 2, ENGAGEMENT_STAGE_TIMEOUT_MS: 5000 },
     dispatchAction: dispatch,
     leash: leash,
-    brain: null,            // offline → build/research stages use fallback path
+    brain: { think: async ({ source }) => source.includes(':verify:') ? { content: 'Yes' } : null },
     checkpoints: checkpoints,
     store: engagement,      // engagement.transition / findById
     engagementStore: store,
@@ -144,7 +145,7 @@ function seedEngagement(engagement, stages, opts) {
 function actionStage(id, actions, extra) {
   return Object.assign({
     id: id, name: id, kind: 'action', type: 'action',
-    actions: actions, verification: { type: 'research', claims: [] },
+    actions: actions, verification: { type: 'research', claims: ['The fixture ran'] },
     requiresApproval: false
   }, extra || {});
 }
