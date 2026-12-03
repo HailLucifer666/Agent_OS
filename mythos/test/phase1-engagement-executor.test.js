@@ -282,12 +282,18 @@ describe('phase1/engagement-executor', () => {
       const req = h.bus._of('engagement.approval_requested');
       assert.ok(req.length >= 1, 'approval_requested emitted');
 
-      // accepting the checkpoint resumes execution → COMPLETED
-      // (manually move to EXECUTING first since the loop checks status)
-      h.store.write(Object.assign({}, parked, { status: 'EXECUTING' }));
-      await cp.onApprove({ projectId: exec.id });
-      const final = h.store.read(exec.id);
-      assert.equal(final.status, 'COMPLETED', 'resumed after approval');
+      // Wave 1B (2026-12-04): this test used to write EXECUTING into the store
+      // by hand and then call the continuation — the fixture supplied the
+      // transition production never performed, which is why the defect (accept
+      // did nothing and the registry still published 'approved') stayed green.
+      // The resume path is now driven end-to-end through the REAL registry in
+      // test/engagements/stage-approval.test.js. What belongs here is the park
+      // contract: the durable proof exists and the checkpoint owns the commit.
+      assert.equal(parked.execution.pendingStageApproval.checkpointId, cp.id,
+        'the parked record carries the durable proof the registry will commit');
+      assert.equal(parked.execution.pendingStageApproval.stageId, 'gated');
+      assert.equal(typeof cp.commit, 'function',
+        'the checkpoint commits against the engagement before it settles');
     });
   });
 

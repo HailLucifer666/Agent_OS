@@ -77,10 +77,23 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
     };
   }
 
-  function create({ kind, title, body, goalId, projectId, connectionId, ttlMs, onApprove, onReject }) {
+  // Wave 1B (2026-12-04): `commit` and `onStale` are the stage-approval seam.
+  //
+  // A checkpoint whose approval must change durable domain state passes a
+  // `commit` that performs that change and reports one of:
+  //   { ok: true }                     -> the domain committed; settle approved
+  //   { ok: false, reason: 'stale' }   -> the request no longer matches the
+  //                                       current plan/stage; settle 'stale'
+  //                                       and let onStale re-prompt
+  //   { ok: false, reason: <other> }   -> nothing committed and the request is
+  //                                       still valid; restore it to pending so
+  //                                       the operator can retry
+  // Checkpoints without `commit` (Forge's plan/mid/final gates) keep their
+  // existing order exactly: settle, publish, then run the continuation.
+  function create({ id, kind, title, body, goalId, projectId, connectionId, ttlMs, onApprove, onReject, commit, onStale }) {
     if (!kind) throw new Error('checkpoint kind required');
     const rec = {
-      id: 'checkpoint-' + crypto.randomUUID(), kind, title: title || kind, body: body || '',
+      id: id || 'checkpoint-' + crypto.randomUUID(), kind, title: title || kind, body: body || '',
       goalId: goalId != null ? goalId : null,
       projectId: projectId != null ? projectId : null,
       connectionId: connectionId || 'system',
@@ -88,6 +101,8 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
       ttlMs: ttlMs || TTL_MS,
       onApprove: typeof onApprove === 'function' ? onApprove : null,
       onReject: typeof onReject === 'function' ? onReject : null,
+      commit: typeof commit === 'function' ? commit : null,
+      onStale: typeof onStale === 'function' ? onStale : null,
     };
     pending.set(rec.id, rec);
     bus.emit('checkpoint.created', publicView(rec));
@@ -119,6 +134,8 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
     if (rec.connectionId !== 'system' && rec.connectionId !== connectionId) {
       return { ok: false, reason: 'wrong-connection' };
     }
+    // Claim synchronously, before the first await. Two accepts racing on one
+    // checkpoint must not both reach the commit below.
     pending.delete(id);
     if (isExpired(rec)) {
       rec.status = 'expired'; rec.resolvedAt = Date.now();
@@ -126,6 +143,44 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
       bus.emit('checkpoint.resolved', { id: rec.id, status: 'expired', kind: rec.kind, projectId: rec.projectId });
       return { ok: false, reason: 'expired' };
     }
+
+    // The approval is only real once the domain has committed it. The old order
+    // published 'approved' first and ran the continuation afterwards, so a
+    // continuation that could not save left this registry — and every HUD
+    // watching it — reporting an approval that never happened.
+    if (decision === 'approved' && rec.commit) {
+      let committed = null;
+      try {
+        committed = await rec.commit(rec);
+      } catch (err) {
+        committed = { ok: false, reason: 'commit-failed', error: err.message };
+      }
+      if (!committed || committed.ok !== true) {
+        const reason = (committed && committed.reason) || 'commit-failed';
+        if (reason === 'stale') {
+          // The plan, stage or pending proof changed between prompt and accept.
+          // Nothing was approved; settle honestly and let the owner re-prompt
+          // against the current plan.
+          rec.status = 'stale'; rec.resolvedAt = Date.now();
+          writeAudit(rec, 'rejected'); finalize(rec);
+          bus.emit('checkpoint.resolved', { id: rec.id, status: 'stale', kind: rec.kind, projectId: rec.projectId });
+          if (rec.onStale) {
+            try { await rec.onStale(rec); }
+            catch (err) { bus.emit('health.anomaly', { kind: 'checkpoint-stale-continuation-failed', id: rec.id, error: err.message }); }
+          }
+          return { ok: false, reason: 'stale' };
+        }
+        // Retryable: the domain wrote nothing, so the operator's next click
+        // must find the same request still pending.
+        if (!isExpired(rec)) pending.set(id, rec);
+        bus.emit('health.anomaly', {
+          kind: 'checkpoint-commit-refused', id: rec.id, checkpointKind: rec.kind,
+          reason: reason, error: (committed && committed.error) || null
+        });
+        return { ok: false, reason: reason };
+      }
+    }
+
     rec.status = decision; rec.resolvedAt = Date.now();
     rec.feedback = feedback ? String(feedback).slice(0, 2000) : null;
 

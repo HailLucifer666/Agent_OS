@@ -139,6 +139,25 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
     return Promise.resolve(records);
   }
 
+  // Wave 1B (2026-12-04): the proof a stage approval must present.
+  //
+  // Before this, `AWAITING_STAGE_APPROVAL --approve--> EXECUTING` was accepted
+  // from any caller holding the engagement id: no checkpoint, no plan
+  // comparison, no evidence a human was ever shown the stage. The checkpoint's
+  // commit is the only writer of this descriptor, so a generic caller has to
+  // present the pending checkpoint id and still satisfy every check the
+  // checkpoint path applies.
+  function validStageApprovalProof(record, suppliedCheckpointId, now) {
+    const pending = record.execution && record.execution.pendingStageApproval;
+    if (!pending || typeof pending !== 'object') return null;
+    if (!suppliedCheckpointId || pending.checkpointId !== suppliedCheckpointId) return null;
+    const stage = (record.plan && record.plan.stages || [])[record.plan.currentStageIndex || 0];
+    if (!stage || stage.id !== pending.stageId) return null;
+    if (record.plan.revision !== pending.planRevision) return null;
+    if (now >= pending.expiresAt) return null;
+    return { pending, stage };
+  }
+
   // Transition engagement state
   function transition(id, event, payload) {
     if (!id) {
@@ -151,6 +170,21 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
     var record = store.read(id);
     if (!record) {
       return Promise.reject(new Error('Engagement not found: ' + id));
+    }
+
+    // Stage approval is a durable claim, not a status flip. Reject a generic
+    // approve that cannot present the pending proof. See helper above.
+    var approvalProof = null;
+    if (event === 'approve' && record.status === 'AWAITING_STAGE_APPROVAL') {
+      approvalProof = validStageApprovalProof(record, payload && payload.checkpointId, Date.now());
+      if (!approvalProof) {
+        bus.emit('health.anomaly', {
+          kind: 'engagement-stage-approval-unproven',
+          engagementId: id,
+          checkpointId: (payload && payload.checkpointId) || null
+        });
+        return Promise.reject(new Error('Stage approval requires the pending checkpoint'));
+      }
     }
 
     // Prepare context for transition validation
@@ -173,6 +207,19 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
     // Perform transition
     var now = Date.now();
     var updated = transitionEngagement(record, event, payload, result.state);
+    if (approvalProof) {
+      // Consume the proof in the same write that moves to EXECUTING, so the
+      // generic path cannot be replayed for a second approval.
+      updated.execution = Object.assign({}, record.execution, {
+        pendingStageApproval: null,
+        stageApproval: {
+          checkpointId: approvalProof.pending.checkpointId,
+          stageId: approvalProof.pending.stageId,
+          planRevision: approvalProof.pending.planRevision,
+          acceptedAt: now
+        }
+      });
+    }
 
     // Save updated record
     store.write(updated);
@@ -227,6 +274,66 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
     }
     emitVerificationEvents(updated, checksOnly);
     return updated;
+  }
+
+  // Wave 1B (2026-12-04): the checkpoint registry's commit, run BEFORE it
+  // settles and publishes. The approval is real only when this returns ok, so
+  // 'approved' can no longer be published for a transition that was never
+  // written.
+  //
+  // Returns one of:
+  //   { ok: true, record }                   committed to EXECUTING
+  //   { ok: false, reason: 'stale' }         the request no longer matches the
+  //                                          committed plan, stage or proof
+  //   { ok: false, reason: 'write-failed' }  persistence threw; nothing changed
+  //                                          and the request stays retryable
+  async function commitStageApproval(id, descriptor) {
+    const release = await store.acquireMutex(id);
+    let updated;
+    try {
+      const record = store.read(id);
+      const acceptedAt = Date.now();
+      if (!record || record.status !== 'AWAITING_STAGE_APPROVAL') {
+        return { ok: false, reason: 'stale' };
+      }
+      const stage = (record.plan && record.plan.stages || [])[record.plan.currentStageIndex || 0];
+      const pending = record.execution && record.execution.pendingStageApproval;
+      const matches = !!pending && typeof pending === 'object' &&
+        pending.checkpointId === descriptor.checkpointId &&
+        pending.stageId === descriptor.stageId &&
+        record.plan.revision === descriptor.planRevision &&
+        !!stage && stage.id === pending.stageId &&
+        acceptedAt < pending.expiresAt;
+      if (!matches) return { ok: false, reason: 'stale' };
+
+      const result = stateMachine.validateTransition(
+        record.status, 'approve', buildTransitionContext(record)
+      );
+      if (!result.ok) return { ok: false, reason: 'stale' };
+
+      updated = transitionEngagement(record, 'approve', null, result.state);
+      updated.execution = Object.assign({}, record.execution, {
+        pendingStageApproval: null,
+        stageApproval: {
+          checkpointId: pending.checkpointId,
+          stageId: pending.stageId,
+          planRevision: pending.planRevision,
+          acceptedAt: acceptedAt
+        }
+      });
+      // Monotonic, like store.update(): a newer version must never carry an
+      // equal-or-older timestamp than the version it replaces.
+      updated.updatedAt = Math.max(acceptedAt, (record.updatedAt || 0) + 1);
+      store.write(updated);
+    } catch (err) {
+      // Nothing was committed. Distinguishing this from 'stale' is what lets
+      // the registry restore the request instead of stranding a plan the human
+      // already approved.
+      return { ok: false, reason: 'write-failed', error: err.message };
+    } finally {
+      release();
+    }
+    return { ok: true, record: updated };
   }
 
   function emitVerificationEvents(record, checksOnly) {
@@ -381,6 +488,7 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
     list: list,
     transition: transition,
     recordVerification: recordVerification,
+    commitStageApproval: commitStageApproval,
     delete: remove,
     setOnExecute: setOnExecute
   };
