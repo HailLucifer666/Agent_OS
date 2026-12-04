@@ -297,23 +297,30 @@ describe('phase5/engagement verification repair', () => {
     }), 'the refused transition is reported with the status the record is stuck in');
   });
 
-  it('a record already BLOCKED is published exactly once and no transition is attempted', async () => {
-    const bus = fakeBus();
-    let transitions = 0;
-    const repair = createVerifyRepair({
-      store: { transition: async function () { transitions += 1; throw new Error('should not run'); } },
-      engagementStore: { read: function () { return { id: 'eng-x', status: 'BLOCKED' }; } },
-      events: events,
-      bus: bus,
-      anomaly: function () {}
-    });
-    await repair.blockEngagement('eng-x', 's1', 'already blocked');
+  it('blocking the same engagement twice publishes one event', async () => {
+    // Reviewer finding 3 (2026-12-04): the early return for an already-BLOCKED
+    // record used to publish the block again. Every transition INTO BLOCKED
+    // already emits, so a second blockEngagement call must be silent. This is
+    // the real sequence; the old test fabricated a BLOCKED record that had no
+    // publisher, which production cannot produce.
+    const h = setup();
+    try {
+      const id = seed(h, [actionStage('s1')], { maxRepairs: 2 });
+      await h.engagement.transition(id, 'stageFailed', { stageId: 's1' });
+      const repair = createVerifyRepair({
+        store: h.engagement, engagementStore: h.store, events: events, bus: h.bus, anomaly: function () {}
+      });
+      await repair.blockEngagement(id, 's1', 'first block');
+      await repair.blockEngagement(id, 's1', 'second block');
 
-    const blocked = bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
-    assert.equal(transitions, 0, 'no transition is needed for a record already blocked');
-    assert.equal(blocked.length, 1, 'the only publisher emits once');
-    assert.equal(blocked[0].payload.committed, true, 'the record really is blocked');
-    assert.equal(blocked[0].payload.recordStatus, 'BLOCKED');
+      const blocked = h.bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
+      assert.equal(h.store.read(id).status, 'BLOCKED');
+      assert.equal(blocked.length, 1, 'one block, one event, even when blockEngagement runs twice');
+      assert.equal(blocked[0].payload.committed, true);
+      assert.equal(blocked[0].payload.reason, 'first block');
+    } finally {
+      cleanupVaultDir(h.dir);
+    }
   });
 
   it('a read failure after a committed block does not publish a second copy', async () => {

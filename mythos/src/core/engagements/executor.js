@@ -24,6 +24,7 @@
 const events = require('./events');
 const { createVerifyRepair } = require('./verify-repair');
 const { planRevision, canComplete } = require('./verification-evidence');
+const { createVerificationChecks } = require('./verification-checks');
 
 function createEngagementExecutor(deps) {
   if (!deps) throw new Error('createEngagementExecutor requires deps');
@@ -370,121 +371,12 @@ function createEngagementExecutor(deps) {
     return { ok: true, verified: v === 'passed', skipped: v === 'skipped-optional', artifacts: [] };
   }
 
-  async function verifyStage(record, stage, checksOnly) {
-    var v = stage.verification || {};
-    var unavailable = v.required === false ? 'skipped-optional' : 'unavailable';
-    if (v.type === 'file') {
-      if (v.path && vault && typeof vault.exists === 'function') {
-        try { return vault.exists(v.path) ? 'passed' : 'failed'; }
-        catch (_) { return unavailable; }
-      }
-      anomaly('engagement-verification-skipped', { engagementId: record.id, stageId: stage.id, type: 'file', reason: 'no-vault' });
-      return unavailable;
-    }
-    if (v.type === 'command') return runCommandVerification(record, stage, v, unavailable, checksOnly);
-    if (v.type === 'research' && brain && Array.isArray(v.claims) && v.claims.length) {
-      var prompt = 'Are these research claims plausible? Respond yes or no with a one-line reason.\nClaims: ' +
-        JSON.stringify(v.claims);
-      var result = await think(prompt, null, 'verify:' + stage.id, record.id);
-      var verdict = !result?.offline && String(result?.content || '').trim().match(/^(yes|no)\b/i);
-      if (verdict) return verdict[1].toLowerCase() === 'yes' ? 'passed' : 'failed';
-    }
-    return unavailable;
-  }
-
-  // Command checks use the same gated dispatch as actions.
-  async function runCommandVerification(record, stage, v, unavailable, checksOnly) {
-    var allowlist = config.RUN_COMMAND_ALLOWLIST ?? process.env.RUN_COMMAND_ALLOWLIST;
-    if (!allowlist) {
-      anomaly('engagement-command-verification-skipped', {
-        engagementId: record.id, stageId: stage.id, cmd: v.cmd,
-        reason: 'RUN_COMMAND_ALLOWLIST unset'
-      });
-      return unavailable;
-    }
-    // Parse v.cmd ("npm test" → command='npm', args=['test']). Whitespace-split,
-    // preserve quoted substrings as single args via a minimal shell-like parse.
-    var parsed = parseVerifyCmd(v.cmd);
-    if (!parsed) {
-      anomaly('engagement-command-verification-skipped', {
-        engagementId: record.id, stageId: stage.id, cmd: v.cmd, reason: 'unparseable'
-      });
-      return unavailable;
-    }
-    var decision = {
-      tool: 'run_command',
-      args: {
-        command: parsed.command,
-        args: parsed.args,
-        engagementId: record.id        // pins cwd to vault/builds/engagements/<id>
-      }
-    };
-    // 1. Leash check (mandatory, fail-closed — cortex/action-stage pattern).
-    if (leash && typeof leash.check === 'function') {
-      var lr = leash.check(decision, { goalId: record.goalId });
-      if (!lr.allow && lr.requireConfirm && !checksOnly) {
-        // T3 confirm-once-per-goal: park until the operator accepts. The
-        // stage result carries parked:true so the executor loop pauses.
-        var parked = await parkActionForConfirm(record, stage, decision, lr, makeDispatchCtx(record));
-        if (parked) return unavailable;
-      }
-      if (!lr.allow) {
-        anomaly('engagement-command-verification-denied', {
-          engagementId: record.id, stageId: stage.id, reason: lr.reason || 'leash'
-        });
-        return unavailable;
-      }
-    }
-    // 2. Dispatch via the shared sequence (breaker→invoke→episodic→audit).
-    var result;
-    try {
-      result = await dispatchAction(decision, makeDispatchCtx(record));
-    } catch (err) {
-      anomaly('engagement-command-verification-threw', {
-        engagementId: record.id, stageId: stage.id, error: (err && err.message) || String(err)
-      });
-      return unavailable;
-    }
-    var exitCode = result?.result?.exitCode;
-    var ranToExit = Number.isInteger(exitCode);
-    if (!result?.notExecuted && ranToExit && exitCode === (v.expectedExitCode ?? 0)) return 'passed';
-    anomaly('engagement-command-verification-failed', {
-      engagementId: record.id, stageId: stage.id,
-      error: result && result.result && result.result.error,
-      exitCode: exitCode
-    });
-    if (result?.notExecuted || (!ranToExit && !result?.result?.timedOut)) return unavailable;
-    return 'failed';
-  }
-
-  // Minimal shell-like split for v.cmd: respects single + double quotes,
-  // backslash escapes. Returns null if the command parses to nothing.
-  // (The run_command effector re-checks each arg for shell metachars and
-  // allowlist compliance — this parser is just for splitting.)
-  function parseVerifyCmd(cmd) {
-    if (!cmd || typeof cmd !== 'string') return null;
-    var tokens = [];
-    var cur = '';
-    var quote = null;
-    for (var i = 0; i < cmd.length; i++) {
-      var c = cmd[i];
-      if (quote) {
-        if (c === '\\' && i + 1 < cmd.length) { cur += cmd[++i]; continue; }
-        if (c === quote) { quote = null; continue; }
-        cur += c;
-      } else if (c === '"' || c === "'") {
-        quote = c;
-      } else if (/\s/.test(c)) {
-        if (cur) { tokens.push(cur); cur = ''; }
-      } else {
-        cur += c;
-      }
-    }
-    if (cur) tokens.push(cur);
-    if (quote) return null;          // unterminated quote → unparseable
-    if (!tokens.length) return null;
-    return { command: tokens[0], args: tokens.slice(1) };
-  }
+  // Verification evaluation lives in its own module: executor.js is at the
+  // 800-line house limit, and the four-outcome evaluator owns its own policy.
+  const { verifyStage } = createVerificationChecks({
+    config, vault, brain, think, leash, dispatchAction,
+    parkActionForConfirm, makeDispatchCtx, anomaly
+  });
 
   // ---- repair ----
   // Budget-bounded. Emits engagement.repairing. On success transitions
@@ -534,8 +426,19 @@ function createEngagementExecutor(deps) {
   async function sweep(engagementId, checksOnly) {
     const record = engagementStore.read(engagementId);
     if (record?.status !== 'VERIFYING') throw new Error('Engagement is not awaiting verification');
-    const snapshot = { version: record.version, planRevision: planRevision(record) };
     const stages = record.plan.stages;
+    if (!stages.length) {
+      // canComplete() requires at least one stage, so a zero-stage VERIFYING
+      // record can never complete and has no check to retry. Name the cause and
+      // block instead of leaving Retry as a permanent no-op (reviewer finding,
+      // 2026-12-04).
+      anomaly('engagement-verification-empty-plan', { engagementId: engagementId });
+      await verifyRepair.transitionOrAnomaly(engagementId, 'noRepairsRemaining', {
+        reason: 'engagement plan has no stages'
+      }, 'engagement-block-transition-failed', null);
+      return engagementStore.read(engagementId);
+    }
+    const snapshot = { version: record.version, planRevision: planRevision(record) };
     const checks = [];
     for (const stage of stages) {
       checks.push({ stageId: stage.id, outcome: await verifyStage(record, stage, checksOnly) });
@@ -543,10 +446,35 @@ function createEngagementExecutor(deps) {
     const report = canComplete(stages, checks) ? await completionReport(record) : '';
     const updated = await store.recordVerification(engagementId, snapshot, checks, report, checksOnly);
     if (!updated) throw new Error('Engagement changed during verification');
-    if (checksOnly || checks.some(check => check.outcome === 'unavailable')) return updated;
+    if (checksOnly) return updated;
     const failedIndex = checks.findIndex(check => check.outcome === 'failed');
-    if (failedIndex !== -1) await repairVerification(updated, stages[failedIndex]);
+    if (failedIndex !== -1) {
+      const failedStage = stages[failedIndex];
+      if (isUnverifiable(failedStage)) {
+        // A required research check with no claims cannot pass, cannot be
+        // retried into passing, and re-running the stage cannot produce claims
+        // either — so repair would only spend side effects. Block with a reason
+        // the operator can act on instead of leaving VERIFYING forever.
+        anomaly('engagement-verification-unverifiable', {
+          engagementId: engagementId, stageId: failedStage.id, reason: 'stage states no verification claims'
+        });
+        await verifyRepair.transitionOrAnomaly(engagementId, 'noRepairsRemaining', {
+          reason: 'stage has no satisfiable verification', stageId: failedStage.id
+        }, 'engagement-block-transition-failed', failedStage.id);
+        return updated;
+      }
+      // Per-check, not per-sweep: a failed check is repairable even when a
+      // DIFFERENT stage's check is merely unavailable. The old whole-sweep
+      // `some(unavailable)` return shelved the failure and nothing ever blocked
+      // (reviewer probe, 2026-12-04).
+      await repairVerification(updated, failedStage);
+    }
     return updated;
+  }
+
+  function isUnverifiable(stage) {
+    const v = stage && stage.verification;
+    return !!v && v.type === 'research' && (!Array.isArray(v.claims) || v.claims.length === 0);
   }
 
   async function repairVerification(record, stage) {
@@ -556,9 +484,14 @@ function createEngagementExecutor(deps) {
         planRevision(current) !== planRevision(record)) return;
     const step = { stageId: stage.id };
     if (repairUsed(current) >= MAX_REPAIRS) {
-      await verifyRepair.transitionOrAnomaly(id, 'noRepairsRemaining', {
+      // A refused terminal transition used to publish nothing, contradicting the
+      // module's "the caller still emits its terminal event". blockEngagement is
+      // the fallback signal: it emits committed:false with the real status when
+      // it cannot move the record (reviewer finding, 2026-12-04).
+      const blocked = await verifyRepair.transitionOrAnomaly(id, 'noRepairsRemaining', {
         ...step, reason: 'no repairs remaining'
       }, 'engagement-block-transition-failed', stage.id);
+      if (!blocked) await blockEngagement(id, stage.id, 'repair budget exhausted');
       return;
     }
     if (!await verifyRepair.transitionOrAnomaly(id, 'verificationFailed', step,
@@ -574,6 +507,10 @@ function createEngagementExecutor(deps) {
     if (await verifyRepair.transitionOrAnomaly(id, 'stageComplete', step,
       'engagement-verification-recomplete-failed', stage.id)) {
       await sweep(id, false);
+    } else {
+      // Stranded EXECUTING has no HUD action; block with the reason instead of
+      // leaving only a health anomaly.
+      await blockEngagement(id, stage.id, 'verification re-completion was refused');
     }
   }
 

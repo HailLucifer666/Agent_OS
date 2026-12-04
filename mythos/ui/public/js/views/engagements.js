@@ -4,6 +4,7 @@
 import { subscribe } from '../ws.js';
 import { safeHref } from '../url.js';   // relative, not /js/…: this file stays node-importable
 import { escapeHtml, escapeAttr } from '../url.js';
+import { verificationRetries, pruneVerificationRetries } from './engagement-retry.js';
 
 // Engagement states for filtering
 const ACTIVE_STATES = ['DRAFT', 'INTERVIEWING', 'SPEC_READY', 'PLAN_READY', 'AWAITING_APPROVAL', 'AWAITING_STAGE_APPROVAL', 'EXECUTING', 'VERIFYING', 'REPAIRING'];
@@ -23,8 +24,6 @@ let state = {
   wsUnsub: null,
   pollTimer: null,
 };
-const verificationRetries = new Map();
-
 // ============================================
 // Helper functions
 // ============================================ */
@@ -399,7 +398,7 @@ function renderVerificationsTabContent(engagement) {
       ${allChecks.map((check) => {
         const status = labels.get(check.outcome) || 'unavailable';
         return `
-        <div class="engag-check-card status-${escapeAttr(check.outcome)}">
+        <div class="engag-check-card status-${escapeAttr(check.outcome)}" aria-label="Verification check: ${escapeAttr(check.type)} — ${escapeAttr(status)}">
           <div class="engag-check-card-header">
             <div class="engag-check-card-info">
               <div class="engag-check-card-label">${escapeHtml(check.type)}: ${escapeHtml(check.label || getCheckLabel(check))}</div>
@@ -536,6 +535,7 @@ async function loadEngagements() {
     const data = await res.json();
     state.engagements = Array.isArray(data) ? data : (data.engagements || []);
     state.engagements.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    pruneVerificationRetries(verificationRetries, state.engagements);
   } catch (err) {
     console.error('engagements load failed', err);
     state.engagements = [];

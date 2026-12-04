@@ -1231,6 +1231,20 @@
   background: var(--engag-repaired-bg);
 }
 
+/* States: unavailable and skipped-optional are persisted outcomes, not
+   transient ones — without these two rules their cards render unstyled
+   (reviewer finding, 2026-12-04). */
+.engag-check-card.status-unavailable {
+  border-color: var(--border-soft);
+  background: var(--bg-hover);
+}
+
+.engag-check-card.status-skipped-optional {
+  border-color: var(--border-soft);
+  background: var(--bg-hover);
+  opacity: 0.75;
+}
+
 /* Check card layout */
 .engag-check-card-header {
   display: flex;

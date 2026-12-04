@@ -14,6 +14,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const VIEW = fs.readFileSync(
   path.join(__dirname, '..', 'ui', 'public', 'js', 'views', 'engagements.js'), 'utf8');
@@ -61,4 +62,26 @@ test('a late response for a different engagement neither renders nor steals focu
   assert.match(VIEW,
     /if \(document\.activeElement === document\.body\) restoreFocus\?\.focus\(\);/,
     'the clicked button is destroyed by the re-render, so focus must be restored deliberately');
+});
+
+test('retry error state is pruned once the engagement leaves VERIFYING', async () => {
+  // Module-level state: an {error:true} entry for an engagement that finished
+  // used to live for the page's lifetime. The pure pruner is imported and
+  // exercised directly — the HUD has no DOM harness, but this piece is a
+  // function, not markup.
+  const { pruneVerificationRetries } = await import(pathToFileURL(
+    path.join(__dirname, '..', 'ui', 'public', 'js', 'views', 'engagement-retry.js')).href);
+  const retries = new Map([
+    ['eng-a', { error: true }],
+    ['eng-b', { pending: true }],
+    ['eng-gone', { error: true }],
+  ]);
+  const engagements = [
+    { id: 'eng-a', status: 'COMPLETED' },
+    { id: 'eng-b', status: 'VERIFYING' },
+  ];
+  pruneVerificationRetries(retries, engagements);
+  assert.equal(retries.has('eng-a'), false, 'a finished engagement keeps no retry state');
+  assert.equal(retries.has('eng-gone'), false, 'a deleted engagement keeps no retry state');
+  assert.equal(retries.get('eng-b').pending, true, 'a retry still in flight is preserved');
 });

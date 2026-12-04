@@ -218,7 +218,8 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
         updated.completion = {
           reportMarkdown, artifactRefs: record.completion?.artifactRefs || [],
           verificationSummary: summary, completedAt: updated.updatedAt,
-          summary: summary.passed + ' passed, ' + summary.failed + ' failed, ' + summary.repaired + ' repaired'
+          summary: summary.passed + ' passed, ' + summary.failed + ' failed, ' +
+            summary.skipped + ' skipped, ' + summary.repaired + ' repaired'
         };
       }
       store.write(updated);
@@ -231,7 +232,11 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
 
   function emitVerificationEvents(record, checksOnly) {
     const checks = record.execution.verification.checks;
-    const repairable = !checksOnly && !checks.some(check => check.outcome === 'unavailable') &&
+    // Repair is decided per check: a failed check is repairable while budget
+    // remains even if ANOTHER stage's check is unavailable. The old whole-sweep
+    // `some(unavailable)` test told the UI "no repair possible" for a failure
+    // that the sweep would now actually repair (reviewer finding, 2026-12-04).
+    const repairable = !checksOnly &&
       (record.execution.repairBudget?.used || 0) < (config.ENGAGEMENT_MAX_REPAIRS || 3);
     checks.forEach((check, index) => {
       const verification = record.plan.stages[index].verification;

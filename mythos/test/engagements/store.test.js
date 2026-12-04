@@ -255,12 +255,13 @@ describe('engagements/store', () => {
   });
 });
 describe('engagements/store normalisation + missing records', () => {
-  let dir, store;
+  let dir, fsStore, store;
 
   beforeEach(function() {
     dir = tempDir();
     const { createEngagementStore } = require('../../src/core/engagements/store');
-    store = createEngagementStore({ fs: createTestFsStore(dir), config: {}, bus: null });
+    fsStore = createTestFsStore(dir);
+    store = createEngagementStore({ fs: fsStore, config: {}, bus: null });
   });
 
   afterEach(function() { cleanupDir(dir); });
@@ -269,6 +270,19 @@ describe('engagements/store normalisation + missing records', () => {
     store.write({ id: 'eng-r1', version: 1, status: 'DRAFT', plan: { stages: [{ id: 's1', verification: {} }] } });
     assert.equal(store.read('eng-r1').plan.stages[0].verification.required, true,
       'an unstated check is required; only an explicit false makes it optional');
+  });
+
+  it('a legacy RAW file with no verification.required is normalised on read', () => {
+    // The read-side normalisation exists for a file this build did not write.
+    // store.write() normalises on the way out, so a write/read fixture cannot
+    // exercise it; fixture the raw file directly (reviewer finding, 2026-12-04).
+    fsStore.writeJSON('Engagements/eng-raw.json', {
+      id: 'eng-raw', version: 1, status: 'DRAFT',
+      createdAt: 1, updatedAt: 1, ttlMs: 604800000,
+      plan: { stages: [{ id: 's1', verification: {} }] }
+    });
+    assert.equal(store.read('eng-raw').plan.stages[0].verification.required, true,
+      'a record read from disk cannot inherit an optional check by omission');
   });
 
   it('an explicit required:false survives the same normalisation', () => {

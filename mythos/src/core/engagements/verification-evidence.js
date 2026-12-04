@@ -15,9 +15,14 @@ function canComplete(stages, checks) {
 }
 
 function verificationSummary(record, checks) {
+  // Every outcome is counted. `repaired` is the lifetime repair spend, not a
+  // per-sweep figure, so a completion summary that omitted skips could read
+  // "0 passed, 0 failed, 2 repaired" after two optional skips (reviewer
+  // finding, 2026-12-04).
   return {
     passed: checks.filter(check => check.outcome === 'passed').length,
     failed: checks.filter(check => check.outcome === 'failed').length,
+    skipped: checks.filter(check => check.outcome === 'skipped-optional').length,
     repaired: record.execution.repairBudget?.used || 0
   };
 }

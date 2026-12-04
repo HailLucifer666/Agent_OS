@@ -17,7 +17,8 @@ const { createEngagementManager } = require('../../src/core/engagements');
 const { mountEngagementsRoutes } = require('../../server/routes/engagements');
 
 function fixture(t, runnerEnabled, {
-  status = 'EXECUTING', optional = false, verify, breakers, verification, leash, budget, actionGate
+  status = 'EXECUTING', optional = false, verify, breakers, verification, leash, budget, actionGate,
+  plan, stages
 } = {}) {
   const inheritedAllowlist = process.env.RUN_COMMAND_ALLOWLIST;
   delete process.env.RUN_COMMAND_ALLOWLIST;
@@ -57,10 +58,10 @@ function fixture(t, runnerEnabled, {
   const { id } = manager.engagement.create({ initialIntent: 'Wave 1A fixture' });
   const record = store.read(id);
   record.status = status;
-  record.plan = {
-    currentStageIndex: status === 'VERIFYING' ? 1 : 0,
+  record.plan = plan || {
+    currentStageIndex: status === 'VERIFYING' ? (stages ? stages.length : 1) : 0,
     approvedAt: Date.now(),
-    stages: [{
+    stages: stages || [{
       id: 'action', kind: 'action', name: 'Run fixture action',
       actions: [{ tool: 'fixture_action', args: {} }],
       verification: verification ||
@@ -179,7 +180,10 @@ test('an explicitly optional unavailable verifier records an optional skip', asy
   assert.equal(actual.persisted, 'COMPLETED');
   assert.equal(actual.verification, 0);
   assert.equal(actual.events.includes('engagement.verification_passed'), false);
-  assert.equal(h.store.read(h.id).execution.verification.checks[0].outcome, 'skipped-optional');
+  const done = h.store.read(h.id);
+  assert.equal(done.execution.verification.checks[0].outcome, 'skipped-optional');
+  assert.equal(done.completion.verificationSummary.skipped, 1, 'a skip is counted, not silently dropped');
+  assert.match(done.completion.summary, /1 skipped/);
 });
 
 test('a failed terminal write leaves VERIFYING without completion fields or events', async t => {
@@ -235,6 +239,7 @@ test('an overlapping retry cannot apply results to a changed plan', async t => {
     }
   });
   let retry;
+  let staleStatus;
   try {
     retry = postTransition(h, 'retryVerification');
     const first = await Promise.race([retry, entered.promise]);
@@ -253,8 +258,10 @@ test('an overlapping retry cannot apply results to a changed plan', async t => {
     h.store.write(record);
   } finally {
     release.resolve();
-    await retry;
+    staleStatus = await retry;
   }
+  assert.equal(staleStatus, 400,
+    'a sweep whose snapshot went stale is refused by name, not answered 200 with a null body');
   assert.equal(h.store.read(h.id).status, 'VERIFYING');
   assert.equal(h.store.read(h.id).execution.verification, undefined);
   assert.equal(h.calls.verification, 1);
@@ -316,7 +323,14 @@ test('a write between the sweep and its commit discards the result', async t => 
   let retry;
   try {
     retry = postTransition(h, 'retryVerification');
-    await entered.promise;
+    // Bounded: a mutation that stops the verifier from starting leaves the
+    // handshake unresolved, and an unbounded await hangs the whole file instead
+    // of failing (measured 2026-12-04 while mutating the command evaluator).
+    const started = await Promise.race([
+      entered.promise,
+      new Promise((resolve) => setTimeout(() => resolve('verifier-never-started'), 2000))
+    ]);
+    assert.equal(started, undefined, 'the sweep reached the verifier');
     // A concurrent writer bumps the version the sweep snapshotted.
     await h.store.update(h.id, { note: 'concurrent write' });
   } finally {
@@ -358,6 +372,8 @@ test('a confirm-required command check does not run without approval, and retry 
   assert.equal(confirms, 1, 'the gated check parks on a confirm prompt');
   assert.equal(h.calls.verification, 0, 'the command never ran without approval');
   assert.equal(h.store.read(h.id).execution.verification.checks[0].outcome, 'unavailable');
+  assert.equal(h.bus._emitted().filter(e => e.payload && e.payload.kind === 'engagement-command-verification-denied').length, 0,
+    'a parked check is not also reported as denied');
 
   await h.manager.executor.runVerificationSweep(h.id, true);
   assert.equal(confirms, 1, 'an explicit retry checks the environment instead of parking again');
@@ -365,3 +381,140 @@ test('a confirm-required command check does not run without approval, and retry 
   assert.equal(h.store.read(h.id).status, 'VERIFYING');
 });
 
+
+test('a plan stage that states no verification blocks visibly instead of bricking in VERIFYING', async t => {
+  // Reviewer finding 1 (2026-12-04): a required research check with no claims
+  // can never pass, cannot be retried into passing, and re-running the stage
+  // cannot invent claims. Before this test the engagement sat in VERIFYING
+  // forever with zero events; now it blocks with a reason the operator can act on.
+  const { createPlanBuilder } = require('../../src/core/engagements/plan-builder');
+  const plan = await createPlanBuilder({ config: {} }).build(
+    { markdown: '# x' },
+    { buildEngine: { generate: async () => ({ content: JSON.stringify([
+      { id: 'nv', kind: 'build', name: 'no verification', prompt: 'x' }
+    ]) }) } }
+  );
+  assert.deepEqual(plan.stages[0].verification, { type: 'research', claims: [], required: true });
+
+  const h = fixture(t, true, { status: 'VERIFYING', plan: { ...plan, currentStageIndex: 1 } });
+  await h.manager.executor.runVerificationSweep(h.id, false);
+  const record = h.store.read(h.id);
+  assert.equal(record.status, 'BLOCKED', 'an unsatisfiable required check must end visibly, not sit in VERIFYING');
+  assert.equal(h.calls.action, 0, 'repair must not re-run the stage for a plan defect');
+  const blocked = h.bus._emitted().filter(e => e.type === 'engagement.blocked');
+  assert.equal(blocked.length, 1);
+  assert.equal(blocked[0].payload.reason, 'stage has no satisfiable verification');
+  assert.ok(h.bus._emitted().some(e => e.type === 'health.anomaly' &&
+    e.payload.kind === 'engagement-verification-unverifiable'), 'the cause is named in the health ledger');
+});
+
+test('a failed check is repaired even when another stage\'s check is unavailable', async t => {
+  // Reviewer finding 2 (2026-12-04): the old whole-sweep `some(unavailable)`
+  // return shelved a failed check that still had budget. Per-check repair.
+  const h = fixture(t, true, {
+    status: 'VERIFYING',
+    stages: [
+      {
+        id: 'a', kind: 'action', name: 'a', actions: [{ tool: 'fixture_action', args: {} }],
+        verification: { type: 'command', cmd: 'node --version' }
+      },
+      {
+        id: 'b', kind: 'action', name: 'b', actions: [{ tool: 'fixture_action', args: {} }],
+        verification: { type: 'research', claims: ['a claim'], required: true }
+      }
+    ],
+    verify: (call) => ({ ok: call > 1, result: { exitCode: call > 1 ? 0 : 1 } })
+  });
+  await h.manager.executor.runVerificationSweep(h.id, false);
+  const record = h.store.read(h.id);
+  assert.deepEqual(record.execution.verification.checks.map(c => c.outcome), ['passed', 'unavailable']);
+  assert.equal(record.status, 'VERIFYING', 'the unavailable stage still needs the environment fixed');
+  assert.equal(h.calls.action, 1, 'the failed stage was re-run once by repair (it had not run before the sweep)');
+  assert.equal(record.execution.repairBudget.used, 1);
+  const failedEvent = h.bus._emitted().find(e =>
+    e.type === 'engagement.verification_failed' && e.payload.stageId === 'a');
+  assert.equal(failedEvent.payload.repairable, true,
+    'a failure with budget left is repairable even though another stage is unavailable');
+});
+
+test('a zero-stage VERIFYING record blocks instead of offering a retry that can never pass', async t => {
+  // canComplete() requires at least one stage, so this record can never
+  // complete and has no check to re-evaluate. Retry used to be a no-op forever
+  // (reviewer finding, 2026-12-04).
+  const h = fixture(t, true, { status: 'VERIFYING', stages: [] });
+  await h.manager.executor.runVerificationSweep(h.id, false);
+  const record = h.store.read(h.id);
+  assert.equal(record.status, 'BLOCKED');
+  assert.ok(h.bus._emitted().some(e => e.type === 'health.anomaly' &&
+    e.payload.kind === 'engagement-verification-empty-plan'), 'the cause is named');
+  assert.equal(h.bus._emitted().filter(e => e.type === 'engagement.blocked').length, 1);
+});
+
+test('a refused terminal transition still publishes an uncommitted signal', async t => {
+  const h = fixture(t, true, {
+    status: 'VERIFYING',
+    budget: { used: 3, max: 3 },
+    verify: () => ({ ok: false, result: { exitCode: 1 } })
+  });
+  const original = h.manager.engagement.transition;
+  h.manager.engagement.transition = async function (id, event, payload) {
+    if (event === 'noRepairsRemaining') throw new Error('refused by fixture');
+    return original.call(this, id, event, payload);
+  };
+  await h.manager.executor.runVerificationSweep(h.id, false);
+
+  const record = h.store.read(h.id);
+  assert.equal(record.status, 'VERIFYING', 'the refusal leaves the record where it was');
+  const blocked = h.bus._emitted().filter(e => e.type === 'engagement.blocked');
+  assert.equal(blocked.length, 1, 'the operator still gets a terminal signal');
+  assert.equal(blocked[0].payload.committed, false);
+  assert.equal(blocked[0].payload.recordStatus, 'VERIFYING');
+  assert.ok(h.bus._emitted().some(e => e.type === 'health.anomaly' &&
+    e.payload.kind === 'engagement-block-transition-failed'), 'the refusal is named with the stuck status');
+});
+
+test('a refused re-completion blocks instead of stranding the record in EXECUTING', async t => {
+  const h = fixture(t, true, {
+    status: 'VERIFYING',
+    verify: (call) => ({ ok: call > 1, result: { exitCode: call > 1 ? 0 : 1 } })
+  });
+  const original = h.manager.engagement.transition;
+  h.manager.engagement.transition = async function (id, event, payload) {
+    if (event === 'stageComplete') throw new Error('refused by fixture');
+    return original.call(this, id, event, payload);
+  };
+  await h.manager.executor.runVerificationSweep(h.id, false);
+
+  const record = h.store.read(h.id);
+  assert.equal(record.status, 'BLOCKED', 'a refused re-completion must end visibly, not as stranded EXECUTING');
+  const blocked = h.bus._emitted().filter(e => e.type === 'engagement.blocked');
+  assert.equal(blocked.length, 1);
+  assert.equal(blocked[0].payload.committed, true);
+  assert.equal(blocked[0].payload.reason, 'verification re-completion was refused');
+});
+
+test('an unparseable verification command is unavailable, not guessed', async t => {
+  const h = fixture(t, true, {
+    status: 'VERIFYING',
+    verification: { type: 'command', cmd: 'node "unterminated', required: true }
+  });
+  assert.equal(await postTransition(h, 'retryVerification'), 200);
+  const record = h.store.read(h.id);
+  assert.equal(record.status, 'VERIFYING');
+  assert.equal(record.execution.verification.checks[0].outcome, 'unavailable');
+  assert.ok(h.bus._emitted().some(e => e.payload &&
+    e.payload.kind === 'engagement-command-verification-skipped' && e.payload.reason === 'unparseable'));
+});
+
+test('a verifier that throws is unavailable, not a crash', async t => {
+  const h = fixture(t, true, {
+    status: 'VERIFYING',
+    verify: () => { throw new Error('boom'); }
+  });
+  assert.equal(await postTransition(h, 'retryVerification'), 200);
+  const record = h.store.read(h.id);
+  assert.equal(record.status, 'VERIFYING');
+  assert.equal(record.execution.verification.checks[0].outcome, 'unavailable');
+  assert.ok(h.bus._emitted().some(e => e.payload &&
+    e.payload.kind === 'engagement-command-verification-threw'), 'a thrown verifier is named, not swallowed');
+});

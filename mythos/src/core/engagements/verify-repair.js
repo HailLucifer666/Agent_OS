@@ -14,9 +14,12 @@ function createVerifyRepair(deps) {
   var bus = deps.bus;
   var anomaly = deps.anomaly;
 
-  // Attempt one transition. A rejection is not fatal — the caller still emits
-  // its terminal event — but it is named, with the status the record is stuck
-  // in, because that disagreement is the defect this module exposes.
+  // Attempt one transition and return whether it committed. A rejection is not
+  // fatal, but it is named, with the status the record is stuck in, because that
+  // disagreement is the defect this module exposes. This function publishes NO
+  // event: a caller that needs a terminal signal on refusal must call
+  // blockEngagement, which emits the uncommitted fallback (existing direct
+  // callers in executor.js do exactly that as of 2026-12-04).
   async function transitionOrAnomaly(engagementId, event, payload, kind, stageId) {
     try {
       await store.transition(engagementId, event, payload);
@@ -44,10 +47,11 @@ function createVerifyRepair(deps) {
     var before = null;
     try { before = engagementStore.read(engagementId); } catch (e) { before = null; }
     if (before && before.status === 'BLOCKED') {
-      // No transition will run, so this is the only publisher. The record agrees.
-      events.createEngagementBlocked({
-        engagementId: engagementId, reason: reason, stageId: stageId, recordStatus: 'BLOCKED', bus: bus
-      });
+      // The transition that reached BLOCKED already published the one event.
+      // Emitting here made every second call a duplicate (reviewer probe,
+      // 2026-12-04: two calls on a blocked record -> two events). The later
+      // concurrent-block guard treats the same fact as silence; this branch
+      // must agree with it.
       return;
     }
     var committed = false;
