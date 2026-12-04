@@ -254,3 +254,29 @@ describe('engagements/store', () => {
     });
   });
 });
+describe('engagements/store normalisation + missing records', () => {
+  let dir, store;
+
+  beforeEach(function() {
+    dir = tempDir();
+    const { createEngagementStore } = require('../../src/core/engagements/store');
+    store = createEngagementStore({ fs: createTestFsStore(dir), config: {}, bus: null });
+  });
+
+  afterEach(function() { cleanupDir(dir); });
+
+  it('a stage written without verification.required reads back as required', () => {
+    store.write({ id: 'eng-r1', version: 1, status: 'DRAFT', plan: { stages: [{ id: 's1', verification: {} }] } });
+    assert.equal(store.read('eng-r1').plan.stages[0].verification.required, true,
+      'an unstated check is required; only an explicit false makes it optional');
+  });
+
+  it('an explicit required:false survives the same normalisation', () => {
+    store.write({ id: 'eng-r2', version: 1, status: 'DRAFT', plan: { stages: [{ id: 's1', verification: { required: false } }] } });
+    assert.equal(store.read('eng-r2').plan.stages[0].verification.required, false);
+  });
+
+  it('saving a missing record rejects instead of writing a blank one', async () => {
+    await assert.rejects(() => store.save('eng-missing', { status: 'COMPLETED' }), /Engagement not found/);
+  });
+});

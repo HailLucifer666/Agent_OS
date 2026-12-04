@@ -29,6 +29,15 @@
 //  (e) make the read guard in blockEngagement rethrow → test 5 rejects with
 //      EBUSY instead of emitting the blocked signal.
 //
+// Blocked-signal reconciliation, probes run 2026-12-04 on 1c0ffa04, all green
+// BEFORE the change: one failed repair published TWO identical
+// engagement.blocked events (the BLOCKED transition's and blockEngagement's),
+// and a refused transition published one claiming a block the record did not
+// have (EXECUTING on disk). (f) restore the unconditional emit → test 2 fails on
+// count 2. (g) drop the committed:false fallback → tests 5 and 6 fail on count
+// 0. (h) force committed:true → tests 5 and 6 fail on the flag. (i) delete the
+// already-BLOCKED early return → test 7 fails on count 0.
+//
 // The store here is the real fs-store over a temp vault, not an in-memory
 // double, because the assertion that matters is the persisted status. The
 // phase-1 harness is in-memory; phase3-executor-verify-stage.test.js:29-72 is
@@ -187,7 +196,10 @@ describe('phase5/engagement verification repair', () => {
       assert.equal(final.status, 'BLOCKED', 'on-disk status after the repair re-run itself failed');
 
       const blocked = h.bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
-      assert.ok(blocked.length >= 1, 'the blocked signal still reaches the UI');
+      assert.equal(blocked.length, 1,
+        'one block, one event: the BLOCKED transition publishes it, blockEngagement must not publish a second');
+      assert.equal(blocked[0].payload.committed, true, 'the committed record holds the block');
+      assert.equal(blocked[0].payload.reason, 'verification could not be repaired');
     } finally {
       cleanupVaultDir(h.dir);
     }
@@ -254,5 +266,126 @@ describe('phase5/engagement verification repair', () => {
 
     const blocked = bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
     assert.equal(blocked.length, 1, 'the UI still gets a terminal signal when the record cannot be read');
+    // ...but it no longer claims a block nobody confirmed. The state is unknown.
+    assert.equal(blocked[0].payload.committed, false,
+      'an unreadable record cannot confirm BLOCKED, so the payload must say so');
+    assert.equal('recordStatus' in blocked[0].payload, false, 'no status is invented for an unreadable record');
+  });
+
+  it('a refused block transition publishes an uncommitted signal, not a claimed block', async () => {
+    // Measured 2026-12-04 on 1c0ffa04: with the record readable in EXECUTING and
+    // every transition refused, blockEngagement still published
+    // engagement.blocked with no way to tell it from a real block. The anomaly
+    // carries the record's actual status; the event must not contradict it.
+    const bus = fakeBus();
+    const anomalies = [];
+    const repair = createVerifyRepair({
+      store: { transition: async function () { throw new Error('transition refused'); } },
+      engagementStore: { read: function () { return { id: 'eng-x', status: 'EXECUTING' }; } },
+      events: events,
+      bus: bus,
+      anomaly: function (kind, payload) { anomalies.push({ kind: kind, payload: payload }); }
+    });
+    await repair.blockEngagement('eng-x', 's1', 'repair budget exhausted');
+
+    const blocked = bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
+    assert.equal(blocked.length, 1, 'a terminal signal still reaches the UI');
+    assert.equal(blocked[0].payload.committed, false, 'nothing reached BLOCKED');
+    assert.equal(blocked[0].payload.recordStatus, 'EXECUTING', 'the payload names the status the record still has');
+    assert.ok(anomalies.some(function (a) {
+      return a.kind === 'engagement-block-transition-failed' && a.payload.status === 'EXECUTING';
+    }), 'the refused transition is reported with the status the record is stuck in');
+  });
+
+  it('a record already BLOCKED is published exactly once and no transition is attempted', async () => {
+    const bus = fakeBus();
+    let transitions = 0;
+    const repair = createVerifyRepair({
+      store: { transition: async function () { transitions += 1; throw new Error('should not run'); } },
+      engagementStore: { read: function () { return { id: 'eng-x', status: 'BLOCKED' }; } },
+      events: events,
+      bus: bus,
+      anomaly: function () {}
+    });
+    await repair.blockEngagement('eng-x', 's1', 'already blocked');
+
+    const blocked = bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
+    assert.equal(transitions, 0, 'no transition is needed for a record already blocked');
+    assert.equal(blocked.length, 1, 'the only publisher emits once');
+    assert.equal(blocked[0].payload.committed, true, 'the record really is blocked');
+    assert.equal(blocked[0].payload.recordStatus, 'BLOCKED');
+  });
+
+  it('a read failure after a committed block does not publish a second copy', async () => {
+    // The committed guard returns on the transition's own verdict, not a re-read.
+    // Without it, a read that fails right after the write emits an "uncommitted"
+    // copy of a block the manager already published — the duplicate again, just
+    // through a narrower door.
+    const bus = fakeBus();
+    let reads = 0;
+    const repair = createVerifyRepair({
+      store: { transition: async function () { return { ok: true, status: 'BLOCKED' }; } },
+      engagementStore: {
+        read: function () {
+          reads += 1;
+          if (reads > 1) throw new Error('EBUSY');
+          return { id: 'eng-x', status: 'REPAIRING' };
+        }
+      },
+      events: events,
+      bus: bus,
+      anomaly: function () {}
+    });
+    await repair.blockEngagement('eng-x', 's1', 'repair budget exhausted');
+
+    const blocked = bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
+    assert.equal(blocked.length, 0,
+      'the committed transition is the only publisher; a failed re-read must not add a copy');
+  });
+
+  it('a block committed by another caller between read and attempt is not re-published', async () => {
+    const bus = fakeBus();
+    let reads = 0;
+    const repair = createVerifyRepair({
+      store: { transition: async function () { throw new Error('transition refused'); } },
+      engagementStore: {
+        read: function () {
+          reads += 1;
+          return reads === 1 ? { id: 'eng-x', status: 'EXECUTING' } : { id: 'eng-x', status: 'BLOCKED' };
+        }
+      },
+      events: events,
+      bus: bus,
+      anomaly: function () {}
+    });
+    await repair.blockEngagement('eng-x', 's1', 'repair budget exhausted');
+
+    const blocked = bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
+    assert.equal(blocked.length, 0,
+      'the other caller\'s committed transition published the block; this call must stay silent');
+  });
+
+  it('an unreadable record after a refused block still emits one uncommitted signal', async () => {
+    const bus = fakeBus();
+    let reads = 0;
+    const repair = createVerifyRepair({
+      store: { transition: async function () { throw new Error('transition refused'); } },
+      engagementStore: {
+        read: function () {
+          reads += 1;
+          if (reads > 1) throw new Error('EBUSY');
+          return { id: 'eng-x', status: 'EXECUTING' };
+        }
+      },
+      events: events,
+      bus: bus,
+      anomaly: function () {}
+    });
+    await repair.blockEngagement('eng-x', 's1', 'repair budget exhausted');
+
+    const blocked = bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
+    assert.equal(blocked.length, 1, 'the UI still gets one terminal signal');
+    assert.equal(blocked[0].payload.committed, false);
+    assert.equal('recordStatus' in blocked[0].payload, false, 'no status is invented when the re-read fails');
   });
 });

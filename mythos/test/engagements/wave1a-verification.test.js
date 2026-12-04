@@ -16,7 +16,9 @@ const { createEngagementStore } = require('../../src/core/engagements/store');
 const { createEngagementManager } = require('../../src/core/engagements');
 const { mountEngagementsRoutes } = require('../../server/routes/engagements');
 
-function fixture(t, runnerEnabled, { status = 'EXECUTING', optional = false, verify, breakers } = {}) {
+function fixture(t, runnerEnabled, {
+  status = 'EXECUTING', optional = false, verify, breakers, verification, leash, budget, actionGate
+} = {}) {
   const inheritedAllowlist = process.env.RUN_COMMAND_ALLOWLIST;
   delete process.env.RUN_COMMAND_ALLOWLIST;
   t.after(() => {
@@ -36,7 +38,7 @@ function fixture(t, runnerEnabled, { status = 'EXECUTING', optional = false, ver
   const calls = { action: 0, verification: 0 };
   const deps = {
     bus, config, memory: { fs }, engagementStore: store,
-    leash: { check: () => ({ allow: true }) },
+    leash: leash || { check: () => ({ allow: true }) },
     effectors: {
       breakers,
       async invoke(tool) {
@@ -46,6 +48,7 @@ function fixture(t, runnerEnabled, { status = 'EXECUTING', optional = false, ver
         }
         if (tool !== 'fixture_action') throw new Error('Unexpected effector ' + tool);
         calls.action += 1;
+        if (actionGate) await actionGate;
         return { ok: true, result: {} };
       }
     }
@@ -60,9 +63,11 @@ function fixture(t, runnerEnabled, { status = 'EXECUTING', optional = false, ver
     stages: [{
       id: 'action', kind: 'action', name: 'Run fixture action',
       actions: [{ tool: 'fixture_action', args: {} }],
-      verification: { type: 'command', cmd: 'node --version', ...(optional && { required: false }) }
+      verification: verification ||
+        { type: 'command', cmd: 'node --version', ...(optional && { required: false }) }
     }]
   };
+  if (budget) record.execution = { ...record.execution, repairBudget: budget };
   store.write(record);
   const diskAtCompletion = [];
   bus.subscribe('engagement.completed', () => diskAtCompletion.push(store.read(id).status));
@@ -89,6 +94,8 @@ test('an unavailable required verifier leaves the engagement on disk in VERIFYIN
   assert.equal(actual.verification, 0);
   assert.equal(actual.persisted, 'VERIFYING');
   assert.equal(actual.events.includes('engagement.verification_passed'), false);
+  assert.ok(actual.events.includes('engagement.verification_failed'),
+    'an unavailable required check is reported as not-passed, not left silent');
   assert.deepEqual(actual.diskAtCompletion, []);
 });
 
@@ -232,7 +239,14 @@ test('an overlapping retry cannot apply results to a changed plan', async t => {
     retry = postTransition(h, 'retryVerification');
     const first = await Promise.race([retry, entered.promise]);
     assert.equal(first, undefined, 'retry starts the verifier');
-    assert.equal(await postTransition(h, 'retryVerification'), 400);
+    // Bounded wait: without the re-entry guard the second sweep waits on the
+    // same in-flight verifier, and an unbounded await would hang the whole file
+    // instead of failing (measured 2026-12-04 while mutating the guard).
+    const second = await Promise.race([
+      postTransition(h, 'retryVerification'),
+      new Promise((resolve) => setTimeout(() => resolve('never-refused'), 2000))
+    ]);
+    assert.equal(second, 400, 'a second retry is refused, not left waiting on the first');
     const record = h.store.read(h.id);
     record.plan.stages[0].verification.cmd = 'node -v';
     // Direct write deliberately keeps version unchanged to exercise the plan comparison.
@@ -247,3 +261,107 @@ test('an overlapping retry cannot apply results to a changed plan', async t => {
   assert.equal(h.calls.action, 0);
   assert.deepEqual(h.diskAtCompletion, []);
 });
+
+test('a file check passes only when the file is actually in the vault', async t => {
+  const present = fixture(t, true, {
+    status: 'VERIFYING',
+    verification: { type: 'file', path: 'builds/out.txt', required: true }
+  });
+  present.fs.writeText('builds/out.txt', 'built');
+  assert.equal(await postTransition(present, 'retryVerification'), 200);
+  assert.equal(present.store.read(present.id).execution.verification.checks[0].outcome, 'passed');
+  assert.equal(present.store.read(present.id).status, 'COMPLETED');
+
+  const missing = fixture(t, true, {
+    status: 'VERIFYING',
+    verification: { type: 'file', path: 'builds/missing.txt', required: true }
+  });
+  assert.equal(await postTransition(missing, 'retryVerification'), 200);
+  assert.equal(missing.store.read(missing.id).execution.verification.checks[0].outcome, 'failed');
+  assert.equal(missing.store.read(missing.id).status, 'VERIFYING');
+});
+
+test('a vault that cannot answer makes the file check unavailable, not failed', async t => {
+  const h = fixture(t, true, {
+    status: 'VERIFYING',
+    verification: { type: 'file', path: 'builds/out.txt', required: true }
+  });
+  t.mock.method(h.fs, 'exists', () => { throw new Error('EBUSY'); });
+  assert.equal(await postTransition(h, 'retryVerification'), 200);
+  assert.equal(h.store.read(h.id).execution.verification.checks[0].outcome, 'unavailable');
+  assert.equal(h.store.read(h.id).status, 'VERIFYING');
+});
+
+test('two concurrent runs dispatch the stage once', async t => {
+  const gate = Promise.withResolvers();
+  const h = fixture(t, false, { actionGate: gate.promise });
+  const first = h.manager.executor.runEngagement(h.id);
+  const second = h.manager.executor.runEngagement(h.id);
+  gate.resolve();
+  await Promise.all([first, second]);
+  assert.equal(h.calls.action, 1, 'the second run must join the first, not dispatch the stage again');
+});
+
+test('a write between the sweep and its commit discards the result', async t => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const h = fixture(t, true, {
+    status: 'VERIFYING',
+    async verify() {
+      entered.resolve();
+      await release.promise;
+      return { ok: true, result: { exitCode: 0 } };
+    }
+  });
+  let retry;
+  try {
+    retry = postTransition(h, 'retryVerification');
+    await entered.promise;
+    // A concurrent writer bumps the version the sweep snapshotted.
+    await h.store.update(h.id, { note: 'concurrent write' });
+  } finally {
+    release.resolve();
+    await retry;
+  }
+  const record = h.store.read(h.id);
+  assert.equal(record.status, 'VERIFYING');
+  assert.equal(record.execution.verification, undefined, 'a stale sweep commits nothing');
+});
+
+test('a failed check with no repair budget blocks instead of re-running the stage', async t => {
+  const h = fixture(t, true, {
+    status: 'VERIFYING',
+    budget: { used: 3, max: 3 },
+    verify: () => ({ ok: false, result: { exitCode: 1 } })
+  });
+  await h.manager.executor.runVerificationSweep(h.id, false);
+  const record = h.store.read(h.id);
+  assert.equal(record.status, 'BLOCKED');
+  assert.equal(record.execution.repairBudget.used, 3, 'an exhausted budget is not bumped again');
+  assert.equal(h.calls.action, 0, 'the stage is not re-run when there is nothing left to spend');
+  const blocked = h.bus._emitted().filter(e => e.type === 'engagement.blocked');
+  assert.equal(blocked.length, 1, 'one block, one committed event');
+  assert.equal(blocked[0].payload.reason, 'no repairs remaining',
+    'the direct VERIFYING->BLOCKED path is the one that ran');
+});
+
+test('a confirm-required command check does not run without approval, and retry does not park it', async t => {
+  let confirms = 0;
+  const h = fixture(t, true, {
+    status: 'VERIFYING',
+    leash: {
+      check: () => ({ allow: false, requireConfirm: true, tier: 3 }),
+      confirm: { create: () => { confirms += 1; return 'cf-fixture'; } }
+    }
+  });
+  await h.manager.executor.runVerificationSweep(h.id, false);
+  assert.equal(confirms, 1, 'the gated check parks on a confirm prompt');
+  assert.equal(h.calls.verification, 0, 'the command never ran without approval');
+  assert.equal(h.store.read(h.id).execution.verification.checks[0].outcome, 'unavailable');
+
+  await h.manager.executor.runVerificationSweep(h.id, true);
+  assert.equal(confirms, 1, 'an explicit retry checks the environment instead of parking again');
+  assert.equal(h.calls.verification, 0);
+  assert.equal(h.store.read(h.id).status, 'VERIFYING');
+});
+
