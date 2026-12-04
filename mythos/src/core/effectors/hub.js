@@ -252,6 +252,11 @@ function createEffectorHub({ bus, config }) {
           : ': no tool named "' + name + '".'),
         unknownTool: String(name || ''),
         suggestions: near,
+        // Wave 1C (2026-12-05): an unregistered tool cannot have been invoked.
+        // Provenance for the engagement action receipts — without it a typo'd
+        // tool would park as an uncertain side effect instead of failing as a
+        // not-executed action the ordinary repair policy may retry or report.
+        notExecuted: true,
       };
     }
 
@@ -260,7 +265,10 @@ function createEffectorHub({ bus, config }) {
     // still has something actionable to say instead of a bare refusal.
     var dead = terminal.get(resolvedName);
     if (dead) {
-      return { ok: false, terminal: true, result: dead.reason };
+      // Wave 1C (2026-12-05): a terminal tool is disabled for the process and
+      // its provider is never touched again, so this refusal is also proof the
+      // effector was not invoked for THIS call.
+      return { ok: false, terminal: true, result: dead.reason, notExecuted: true };
     }
 
     if (!breakers.allow(resolvedName)) {

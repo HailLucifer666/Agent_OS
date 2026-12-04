@@ -151,6 +151,24 @@ function validateEngagement(record) {
         errors.push('execution.repairBudget.max must be a number');
       }
     }
+    // Wave 1C (2026-12-05): append-only action receipts. An empty/absent array
+    // is ordinary (legacy records, and every engagement before its first
+    // action dispatch). A PRESENT array is validated so a corrupt receipt
+    // cannot be silently treated as a clean history.
+    if (record.execution.actionReceipts !== undefined) {
+      if (!Array.isArray(record.execution.actionReceipts)) {
+        errors.push('execution.actionReceipts must be an array');
+      } else {
+        record.execution.actionReceipts.forEach(function(r, i) {
+          if (!r || typeof r.operationId !== 'string' || !r.operationId) {
+            errors.push('execution.actionReceipts[' + i + '].operationId is required');
+          }
+          if (!r || !/^(attempted|confirmed|proven-not-applied|uncertain)$/.test(r.state)) {
+            errors.push('execution.actionReceipts[' + i + '].state must be attempted, confirmed, proven-not-applied, or uncertain');
+          }
+        });
+      }
+    }
   }
 
   return {
@@ -433,6 +451,10 @@ function createEngagementRecord({ initialIntent, goalId, config }) {
     execution: {
       stageResults: [],
       currentStageId: null,
+      // Wave 1C: append-only receipts for action dispatches, keyed by the
+      // operation identity (plan revision + stage + action). Never pruned, so
+      // attempts from an older plan revision stay reviewable.
+      actionReceipts: [],
       repairBudget: {
         used: 0,
         max: (config && config.ENGAGEMENT_MAX_REPAIRS) || 3

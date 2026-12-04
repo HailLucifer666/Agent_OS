@@ -81,7 +81,13 @@ async function dispatchAction(decision, ctx) {
   if (effectors.breakers && typeof effectors.breakers.allow === 'function') {
     if (!effectors.breakers.allow(decision.tool)) {
       bus.emit('action.blocked', Object.assign({}, decision, { reason: 'circuit-open' }));
-      return { ok: false, result: 'circuit-open' };
+      // Wave 1C (2026-12-05): a refusal here is proof the effector was NEVER
+      // invoked — nothing was dispatched. Without that provenance an engagement
+      // action receipt would classify a permanently-open breaker as `uncertain`
+      // and park an action that certainly did not run. `notExecuted` is the
+      // evidence contract's existing marker; it travels beside ok/result and is
+      // never folded into either.
+      return { ok: false, result: 'circuit-open', notExecuted: true };
     }
   }
 
@@ -111,6 +117,13 @@ async function dispatchAction(decision, ctx) {
   try {
     result = await effectors.invoke(decision.tool, decision.args,
       { signal: signal, bus: bus, goalId: goalId, channel: ctx.channel || null, connectionId: ctx.connectionId || null, requestId: ctx.requestId ?? undefined,
+        // Wave 1C (2026-12-05): the persisted operation identity for a re-entered
+        // engagement action (engagements/receipts.js). A producer that declares
+        // `dedupesOperation` MUST dedupe on this key and return its recorded
+        // result for a duplicate, which is what makes resuming an uncertain
+        // action safe. Absent for every non-engagement caller — including the
+        // engagement's own checks-only `run_command`, which 1C does not receipt.
+        operationId: ctx.operationId || null,
         consent: ctx.consent || null, // BUG-464: server-minted, never from the model's args (leash/consent.js)
         prepared: (preparedOf(decision) || {}).target || null, // B2a: the target leash.prepare() resolved and the operator approved
         // BUG-476: lets an effector that outlives a timed-out call log its late
