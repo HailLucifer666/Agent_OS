@@ -17,6 +17,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const receipts = require('../../src/core/engagements/receipts');
+const { createEngagementRecord, validateEngagement } = require('../../src/core/engagements/schema');
 
 function receipt(state, extra) {
   return Object.assign({
@@ -165,4 +166,44 @@ test('seedUncertain writes one honest synthetic attempt and never overwrites a r
   assert.equal(again.receipt.state, 'attempted');
   assert.equal(again.receipt.attempts.length, 1);
   assert.equal(again.receipts.length, 1);
+});
+
+test('boundedNote leaves a missing note alone and caps a long one at NOTE_LIMIT', () => {
+  assert.equal(receipts.boundedNote(null), null);
+  assert.equal(receipts.boundedNote(undefined), null);
+  assert.equal(receipts.boundedNote('short note'), 'short note');
+  const long = 'x'.repeat(receipts.NOTE_LIMIT + 100);
+  const bounded = receipts.boundedNote(long);
+  assert.equal(bounded.length, receipts.NOTE_LIMIT, 'a pathological note is cut to the limit, not stored whole');
+  assert.equal(bounded, long.slice(0, receipts.NOTE_LIMIT));
+});
+
+test('schema validation accepts only well-formed action receipts', () => {
+  const withReceipts = value => {
+    const record = createEngagementRecord({ initialIntent: 'receipt schema' });
+    if (value !== undefined) {
+      record.execution = Object.assign({}, record.execution, { actionReceipts: value });
+    }
+    return record;
+  };
+
+  const notArray = validateEngagement(withReceipts({}));
+  assert.equal(notArray.ok, false);
+  assert.ok(notArray.errors.some(error => error.includes('execution.actionReceipts must be an array')),
+    'a non-array receipts value must be rejected, not treated as an empty history');
+
+  const missingId = validateEngagement(withReceipts([{ state: 'confirmed' }]));
+  assert.equal(missingId.ok, false);
+  assert.ok(missingId.errors.some(error => error.includes('operationId')),
+    'a receipt without an operation identity must be rejected');
+
+  const badState = validateEngagement(withReceipts([{ operationId: 'op', state: 'weird' }]));
+  assert.equal(badState.ok, false);
+  assert.ok(badState.errors.some(error => error.includes('state must be')),
+    'a receipt state outside the enum must be rejected');
+
+  assert.equal(validateEngagement(withReceipts([{ operationId: 'op', state: 'confirmed' }])).ok, true,
+    'a well-formed receipt validates');
+  assert.equal(validateEngagement(withReceipts([])).ok, true, 'an empty receipts array is ordinary');
+  assert.equal(validateEngagement(withReceipts(undefined)).ok, true, 'a legacy record with no receipts is ordinary');
 });

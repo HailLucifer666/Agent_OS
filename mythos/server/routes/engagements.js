@@ -110,9 +110,15 @@ function mountEngagementsRoutes(app, deps) {
         return res.status(409).json({ error: 'operation is not reconcilable' });
       }
       if (result.code === 'write-failed') {
-        return res.status(500).json({ error: sanitize(result.error || 'reconciliation was not written') });
+        // The executor hands back a STRING cause. Both sanitizers read
+        // `.message`, so passing the string directly produced "Unknown error"
+        // and dropped the only diagnosable part of a production 500 (measured
+        // 2026-12-05: sanitizeRestError('disk-full') → 'Unknown error'). Wrapped
+        // rather than exposed: the REST policy still scans it for paths,
+        // stacks and secrets and still caps it.
+        return res.status(500).json({ error: sanitize({ message: result.error || 'reconciliation was not written' }) });
       }
-      return res.status(400).json({ error: sanitize(result.error || 'invalid reconciliation') });
+      return res.status(400).json({ error: sanitize({ message: result.error || 'invalid reconciliation' }) });
     } catch (err) {
       res.status(500).json({ error: sanitize(err) });
     }

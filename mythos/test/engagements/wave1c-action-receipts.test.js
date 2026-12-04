@@ -200,3 +200,35 @@ test('T9 — a settle-write failure leaves the open attempt and parks the next e
     'without a dedupe contract the re-entry parks instead of dispatching again');
   assert.equal(h.calls.length, 1, 'the dispatch happened exactly once; the re-entry made no call');
 });
+
+test('T19 — a dispatch that throws settles the receipt uncertain and is never replayed', async t => {
+  const h = fixture(t, () => { throw new Error('socket-reset'); });
+  seedActionStage(h, [{ tool: 'boom', args: {} }]);
+
+  await h.manager.executor.runEngagement(h.id);
+
+  assert.equal(h.calls.length, 1, 'the dispatch was attempted exactly once');
+  const receipt = receiptOf(h.store.read(h.id), 'boom');
+  assert.equal(receipt.state, 'uncertain', 'a throw proves nothing about the world');
+  assert.equal(receipt.attempts.length, 1);
+  assert.ok(receipt.attempts[0].settledAt, 'the thrown attempt is settled, not left open');
+  assert.match(String(receipt.attempts[0].evidence.reason), /socket-reset/,
+    'the thrown reason is kept as evidence');
+
+  // The receipt branch, not runStage's outer catch: if the throw had escaped,
+  // the stage error would be the bare 'socket-reset' and no receipt would exist.
+  const failure = h.bus._emitted().filter(e => e.type === 'engagement.stage_failed');
+  assert.ok(failure.some(e => /action-threw:boom/.test(String(e.payload.error))),
+    'the throw is settled inside the action stage as action-threw');
+
+  const park = h.store.read(h.id).execution.reconciliation;
+  assert.equal(park.state, 'pending');
+  const operationId = park.operationId;
+
+  h.calls.length = 0;
+  await h.manager.executor.runEngagement(h.id);
+  assert.equal(h.calls.length, 0, 'a thrown dispatch is parked, never replayed');
+  const stillParked = h.store.read(h.id).execution.reconciliation;
+  assert.equal(stillParked.state, 'pending');
+  assert.equal(stillParked.operationId, operationId, 'the park still names the same operation');
+});

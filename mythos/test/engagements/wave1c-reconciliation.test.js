@@ -562,3 +562,149 @@ test('T18 — a pre-receipt interrupted stage is reconciled, never replayed', as
   assert.equal(e.calls.length, 0, 'a dedupe contract cannot authorise a pre-receipt replay');
   assert.equal(e.store.read(e.id).execution.reconciliation.state, 'pending');
 });
+
+// Minimal mount for the route's 500 paths: the route is thin, so a stub
+// executor plus an injected sanitizer isolates exactly what the route owns.
+function mountReconcile(executor, sanitizeErrorForClient) {
+  const post = new Map();
+  mountEngagementsRoutes({
+    get() {},
+    post(path, handler) { post.set(path, handler); }
+  }, {
+    engagementManager: { executor },
+    auditRest() {},
+    sanitizeErrorForClient
+  });
+  return post.get('/api/engagements/:id/reconcile');
+}
+
+async function postReconcile(handler, body) {
+  let statusCode = 200;
+  let payload = null;
+  await handler({ params: { id: 'eng-stub' }, body }, {
+    status(code) { statusCode = code; return this; },
+    json(value) { payload = value; }
+  });
+  return { statusCode, payload };
+}
+
+test('the default REST sanitizer keeps a safe persistence cause instead of answering Unknown error', async () => {
+  // Measured 2026-12-05: the route passed result.error (a STRING) straight to
+  // sanitize(), whose policy reads `.message`; a production write failure
+  // therefore answered "Unknown error" and dropped the only diagnosable part.
+  // No sanitizer is injected here on purpose — this is the shipped default.
+  const handler = mountReconcile({
+    resolveReconciliation: async () => ({ ok: false, code: 'write-failed', error: 'disk-full' })
+  });
+
+  const result = await postReconcile(handler, {
+    operationId: 'op1:eng:plan:stage:a0', decision: 'retry'
+  });
+
+  assert.equal(result.statusCode, 500);
+  assert.equal(result.payload.error, 'disk-full', 'a safe cause survives the default policy');
+  assert.doesNotMatch(String(result.payload.error), /Unknown error/);
+
+  // The wrap must not become a leak: the same default policy still replaces a
+  // path-shaped cause with the generic answer.
+  const leaky = mountReconcile({
+    resolveReconciliation: async () => ({
+      ok: false, code: 'write-failed', error: 'C:\\Users\\operator\\vault\\Engagements\\eng.json'
+    })
+  });
+  const leaked = await postReconcile(leaky, {
+    operationId: 'op1:eng:plan:stage:a0', decision: 'retry'
+  });
+  assert.equal(leaked.statusCode, 500);
+  assert.doesNotMatch(String(leaked.payload.error), /operator|Engagements|C:\\/,
+    'a path-shaped cause is still sanitized away');
+});
+
+test('the reconcile route maps a failed resolution write to a sanitized 500', async () => {
+  let handed = null;
+  const handler = mountReconcile({
+    resolveReconciliation: async () => ({ ok: false, code: 'write-failed', error: 'disk-full' })
+  }, err => { handed = err; return 'redacted'; });
+
+  const result = await postReconcile(handler, {
+    operationId: 'op1:eng:plan:stage:a0', decision: 'retry'
+  });
+
+  assert.equal(result.statusCode, 500, 'a persistence failure is a server error, not a client error');
+  assert.equal(result.payload.error, 'redacted', 'the body is the sanitizer output, not the raw cause');
+  assert.equal(handed && handed.message, 'disk-full',
+    'the cause reaches the sanitizer as an Error-like message, not a bare string it reads as undefined');
+});
+
+test('the reconcile route maps a thrown executor to a sanitized 500', async () => {
+  let handed = null;
+  const handler = mountReconcile({
+    resolveReconciliation: async () => { throw new Error('EACCES: open C:\\secret\\vault.json'); }
+  }, err => { handed = err; return 'redacted'; });
+
+  const result = await postReconcile(handler, {
+    operationId: 'op1:eng:plan:stage:a0', decision: 'abandon'
+  });
+
+  assert.equal(result.statusCode, 500);
+  assert.equal(result.payload.error, 'redacted');
+  assert.ok(handed instanceof Error, 'the thrown error is handed to the sanitizer');
+  assert.match(handed.message, /EACCES/);
+  assert.doesNotMatch(String(result.payload.error), /EACCES|secret|vault/,
+    'the raw failure is never echoed to the client');
+});
+
+test('a legacy seed that cannot be written fails the stage with receipt-write-failed:legacy and dispatches nothing', async t => {
+  const h = fixture(t, () => ({ ok: true, result: { ok: true } }));
+  seedActionStage(h, [{ tool: 'one', args: {} }, { tool: 'two', args: {} }], {
+    execution: { stageResults: [{ stageId: 'action-stage', status: 'failed' }] }
+  });
+  const realWrite = h.store.write.bind(h.store);
+  // Any write that would gain receipts fails: the seed cannot persist.
+  h.store.write = function (rec) {
+    const list = rec && rec.execution && rec.execution.actionReceipts;
+    if (Array.isArray(list) && list.length) throw new Error('disk-full');
+    return realWrite(rec);
+  };
+  t.after(() => { h.store.write = realWrite; });
+
+  await h.manager.executor.runEngagement(h.id);
+
+  assert.equal(h.calls.length, 0, 'an unwritable seed must not dispatch anything');
+  const failed = h.bus._emitted().filter(e => e.type === 'engagement.stage_failed');
+  assert.ok(failed.some(e => /receipt-write-failed:legacy/.test(String(e.payload.error))),
+    'the stage failure names the unwritable legacy seed');
+  assert.equal(receiptOf(h.store.read(h.id), 'one'), null, 'no receipt was invented when the seed could not be written');
+  const anomalies = h.bus._emitted().filter(e => e.type === 'health.anomaly');
+  assert.ok(anomalies.some(e => e.payload.kind === 'engagement-legacy-receipt-seed-failed'),
+    'the seed failure is visible as an anomaly');
+});
+
+test('a resolve that cannot be written returns write-failed and leaves the receipt and park unchanged', async t => {
+  const h = fixture(t, () => ({ ok: false, result: 'tool-timeout', effectMayHaveLanded: true }));
+  seedActionStage(h, [{ tool: 'send', args: {} }]);
+  await h.manager.executor.runEngagement(h.id);
+  const parked = h.store.read(h.id).execution.reconciliation;
+  assert.equal(parked.state, 'pending');
+
+  const realWrite = h.store.write.bind(h.store);
+  // Fail only the write that would persist a decision; every other write lands.
+  h.store.write = function (rec) {
+    const list = rec && rec.execution && rec.execution.actionReceipts;
+    if (Array.isArray(list) && list.some(r => r && r.resolution)) throw new Error('resolve-disk-full');
+    return realWrite(rec);
+  };
+  t.after(() => { h.store.write = realWrite; });
+
+  const resolved = await h.manager.executor.resolveReconciliation(
+    h.id, parked.operationId, 'retry', 'operator: retry it');
+
+  assert.equal(resolved.ok, false);
+  assert.equal(resolved.code, 'write-failed');
+  assert.match(String(resolved.error), /resolve-disk-full/, 'the write failure keeps its cause');
+
+  const after = h.store.read(h.id);
+  assert.equal(receiptOf(after, 'send').resolution, null, 'a failed write leaves no decision on disk');
+  assert.equal(after.execution.reconciliation.state, 'pending');
+  assert.equal(h.calls.length, 1, 'a failed resolve never resumes the runner');
+});
