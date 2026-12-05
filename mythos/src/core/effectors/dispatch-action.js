@@ -145,6 +145,29 @@ async function dispatchAction(decision, ctx) {
   // — audit/episodic previously recorded neither, only ever the tool+outcome.
   const traceId = ctx.traceId || null;
 
+  // Wave 1.5A (2026-12-05): the FOURTH world-state, and it is computed HERE
+  // rather than with `actionOk`/`actionUnverified` below because the episodic
+  // write is the first consumer. Declaring it later put the episodic write in
+  // the temporal dead zone; the surrounding `catch (_)` swallowed the
+  // ReferenceError and the record vanished with no symptom at all — found by
+  // this slice's own red-first test, which is the only reason the ordering is
+  // now stated instead of implied.
+  //
+  // `hub.raceSignal` stops WAITING for an effector; it does not cancel it, and
+  // on that path the hub returns
+  // `{ ok:false, result:'tool-timeout', effectMayHaveLanded:true }`. That is
+  // neither success nor failure — the effect may already have landed — and
+  // reading only `ok`/`unverified` flattened it into a proven failure on every
+  // surface that learns from a dispatch.
+  //
+  // DELIBERATELY NOT `unverified`. BUG-398's header spells out why: the claim is
+  // the same ("no proof either way") but the permitted next MOVE is not — an
+  // unverified launch_app is safe to retry, an aborted whatsapp_send is not.
+  // Reusing the unverified lane here would erase that distinction. Wave 1C's
+  // receipts.classify already classifies this input as 'uncertain' for
+  // engagements; this is the goal path's equivalent, kept as its own name.
+  const actionAbortedInFlight = !!(result && result.effectMayHaveLanded === true);
+
   // 3. Record outcome in episodic memory — unless this channel is plumbing
   // (see INTERNAL_CHANNELS above; the audit write below is unconditional).
   const isInternal = INTERNAL_CHANNELS.has(ctx.channel);
@@ -155,6 +178,9 @@ async function dispatchAction(decision, ctx) {
         summary: decision.tool + '(' + JSON.stringify(decision.args || {}).slice(0, 80) + ')',
         detail: result,
         outcome: result && result.ok ? 'ok' : 'fail',
+        // Wave 1.5A: the record reflection and the lesson loop read must not
+        // present a deadline that fired after delivery as a proven failure.
+        abortedInFlight: actionAbortedInFlight || undefined,
         tier: tier, tokensSpent: spentTokens,
         // V2 (Phase 4): carry skillRef so V9 reflection can correlate outcomes
         // back to the procedural skill that produced them.
@@ -190,6 +216,9 @@ async function dispatchAction(decision, ctx) {
   // existing outcome:'ok'|'fail' audit vocabulary (asserted by the AD-4 tests)
   // keeps its meaning.
   const actionUnverified = actionOk && !!(result && result.unverified);
+  // `actionAbortedInFlight` (the fourth world-state) is computed up beside
+  // `traceId`, because the episodic write is its first consumer — see the note
+  // there, including why it is deliberately not folded into `unverified`.
   const unverifiedReason = actionUnverified
     ? String((result && result.reason) || 'not confirmed').slice(0, 300)
     : undefined;
@@ -232,7 +261,7 @@ async function dispatchAction(decision, ctx) {
     } catch (_) { /* memory bookkeeping must never affect an action's result */ }
   }
 
-  if (decision.skillRef && !actionUnverified && memory && memory.skills && typeof memory.skills.recordUse === 'function') {
+  if (decision.skillRef && !actionUnverified && !actionAbortedInFlight && memory && memory.skills && typeof memory.skills.recordUse === 'function') {
     try {
       // FIX-2: recordUse is async and was previously fire-and-forget with no
       // .catch — a rejection (e.g. a transient Windows EBUSY/EPERM reading a
@@ -260,7 +289,7 @@ async function dispatchAction(decision, ctx) {
     // ui_click) repeats forever — strictly worse than the mis-scoring it was
     // meant to fix. recordUse above is genuinely skipped instead, because an
     // EMA has no "unknown" slot to record into.
-    try { goals.markPlanStepDone(goalId, actionOk, actionUnverified); }
+    try { goals.markPlanStepDone(goalId, actionOk, actionUnverified, actionAbortedInFlight); }
     catch (_) { /* plan-queue advance is best-effort */ }
   }
 
@@ -268,6 +297,9 @@ async function dispatchAction(decision, ctx) {
   bus.emit('action.completed', {
     tool: decision.tool, ok: actionOk, goalId: goalId,
     unverified: actionUnverified, reason: unverifiedReason,
+    // Wave 1.5A: present only when true, so every existing consumer of this
+    // event keeps the shape it already asserts.
+    abortedInFlight: actionAbortedInFlight || undefined,
   });
 
   // B4: Audit-log the action outcome for traceability.
@@ -285,6 +317,11 @@ async function dispatchAction(decision, ctx) {
         // stays readable. This is the field that makes "MYTHOS said it typed the
         // text" auditable after the fact.
         unverified: actionUnverified || undefined,
+        // Wave 1.5A: the fourth state, alongside `unverified` rather than folded
+        // into it. Present only when true. `outcome` stays 'fail' — the
+        // reliability truth does not change and the ok|fail vocabulary is a
+        // contract the AD-4 tests assert.
+        abortedInFlight: actionAbortedInFlight || undefined,
         goalId: goalId,
         // REMEDIATION P2-12: this call never passed `actor`, so audit-writer's
         // own default (`entry.actor = 'cortex'`) silently applied to EVERY
