@@ -256,4 +256,244 @@ describe('checkpoints — workflow approval gates', () => {
     const res = await r.accept(past.id, 'system');
     assert.equal(res.reason, 'expired');
   });
+
+  // ---- Wave 1D (2026-12-05): checkpoint expiry containment -----------------
+  //
+  // 1B contained a continuation that rejects when the SWEEP timer expires a
+  // checkpoint, and its tests inject a fake bus, so they cannot see the other
+  // half: `bus.publish()` runs middleware with no try/catch of its own, so a
+  // throwing middleware escapes emit(), escapes sweep(), and lands in the
+  // setInterval callback in src/main.js — which crash-handlers.js turns into
+  // process.exit(1). Only the continuation was contained, not the settle block.
+  //
+  // 1B also left a second expiry path unwatched. `resolve()` discovers expiry on
+  // the accept itself and that branch settled the checkpoint and returned
+  // WITHOUT scheduling any continuation. `repark()` is the stage prompt's only
+  // re-arm and its only caller is `onStale`, so an accept that arrived a moment
+  // too late audited 'expired', removed the record from `pending`, and left the
+  // engagement parked on a dead descriptor that no later sweep could reach.
+  // Stranded permanently.
+
+  it('an accept that discovers expiry still runs the owner continuation', async () => {
+    const r = reg();
+    let reprompted = 0;
+    let rejected = 0;
+    const v = r.create({
+      kind: 'stage-approval', expiresAt: Date.now() - 1,
+      onReject: () => { rejected += 1; },
+      onStale: () => { reprompted += 1; }
+    });
+    const res = await r.accept(v.id, 'system');
+    assert.equal(res.ok, false);
+    assert.equal(res.reason, 'expired');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(reprompted, 1, 'the same continuation the sweep timer would have run');
+    assert.equal(rejected, 0, 'a timeout is not a rejection');
+  });
+
+  it('an accept that discovers expiry of a non-stage kind runs onReject', async () => {
+    const r = reg();
+    let rejectedWith = null;
+    const v = r.create({
+      kind: 'final-review', expiresAt: Date.now() - 1,
+      onReject: (rec, why) => { rejectedWith = why; }
+    });
+    const res = await r.accept(v.id, 'system');
+    assert.equal(res.reason, 'expired');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(rejectedWith, 'expired');
+  });
+
+  it('an accept never approves a checkpoint that has already expired', async () => {
+    const r = reg();
+    let approvals = 0;
+    let commits = 0;
+    const v = r.create({
+      kind: 'stage-approval', expiresAt: Date.now() - 1,
+      commit: () => { commits += 1; return { ok: true }; },
+      onApprove: () => { approvals += 1; }
+    });
+    const res = await r.accept(v.id, 'system');
+    assert.equal(res.ok, false);
+    assert.notEqual(res.reason, 'approved');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(commits, 0, 'no domain write for an expired request');
+    assert.equal(approvals, 0);
+    assert.equal(r.get(v.id).status, 'expired');
+  });
+
+  // The terminal path is reached through the claim, so exactly one caller
+  // settles: one audit record, one publication, one continuation.
+  it('an expiry settled by an accept is not settled again by a later sweep', async () => {
+    const r = reg();
+    let reprompted = 0;
+    const v = r.create({
+      kind: 'stage-approval', expiresAt: Date.now() - 1,
+      onStale: () => { reprompted += 1; }
+    });
+    await r.accept(v.id, 'system');
+    assert.equal(r.sweep(), 0, 'the record is already claimed and finalized');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(reprompted, 1, 'once, not twice');
+    assert.equal(audit._writes.length, 1);
+    assert.equal(bus._emitted().filter((e) => e.type === 'checkpoint.resolved').length, 1);
+  });
+
+  it('repeated sweeps expire each checkpoint exactly once', async () => {
+    const r = reg();
+    let rejected = 0;
+    r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => { rejected += 1; } });
+    assert.equal(r.sweep(), 1);
+    assert.equal(r.sweep(), 0);
+    assert.equal(r.sweep(), 0);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(rejected, 1);
+    assert.equal(audit._writes.length, 1);
+  });
+
+  it('a sweep cannot expire a checkpoint an accept is mid-commit for', async () => {
+    // The record has to expire BETWEEN the claim and the end of the commit, or
+    // the sweep skips it on `isExpired` whether or not it was claimed and this
+    // passes for nothing (review finding 1: the first version created a 30-minute
+    // TTL and asserted a count that was 0 either way).
+    const r = reg();
+    let releaseCommit;
+    const committing = new Promise((resolve) => { releaseCommit = resolve; });
+    const v = r.create({
+      kind: 'stage-approval', expiresAt: Date.now() + 400,
+      commit: () => committing.then(() => ({ ok: true })),
+      onApprove: () => {}
+    });
+    const accepted = r.accept(v.id, 'system');
+    // The claim happened synchronously, before the commit awaited.
+    assert.equal(r.get(v.id), null, 'the claim removed it from pending before the await');
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    assert.equal(r.sweep(), 0, 'a claimed, now-expired record is invisible to the sweep');
+    releaseCommit();
+    const res = await accepted;
+    assert.equal(res.ok, true, 'a late accept must not expire a checkpoint being accepted');
+    assert.equal(res.status, 'approved');
+  });
+
+  it('a sweep quarantines a synchronous throw from its settle path', async () => {
+    // The exact escape: publish() has no try/catch around middleware.
+    bus.use((e) => { if (e.type === 'checkpoint.resolved') throw new Error('middleware boom'); return e; });
+    const r = reg();
+    const a = r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => {} });
+    const b = r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => {} });
+    let n;
+    assert.doesNotThrow(() => { n = r.sweep(); });
+    assert.equal(n, 2, 'one bad publish must not abandon the rest of the sweep');
+    assert.equal(audit._writes.length, 2, 'both were audited before the publish threw');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The SETTLE kind, not the continuation one: a settle that could not publish
+    // is a different event from a continuation that rejects, and 1B pinned the
+    // continuation name for the latter (review finding 2).
+    const anomalies = bus._emitted()
+      .filter((e) => e.payload && e.payload.kind === 'checkpoint-expiry-settle-failed');
+    assert.equal(anomalies.length, 2, 'one sanitized anomaly per record, not a storm');
+    assert.equal(bus._emitted()
+      .filter((e) => e.payload && e.payload.kind === 'checkpoint-expiry-continuation-failed').length, 0,
+    'no continuation ran here, so the continuation kind must not appear');
+    const ids = anomalies.map((e) => e.payload.checkpointId).sort();
+    assert.deepEqual(ids, [a.id, b.id].sort(), 'each anomaly names its checkpoint');
+    for (const e of anomalies) {
+      assert.equal(e.payload.checkpointKind, 'final-review');
+      assert.equal(e.payload.state, 'expired');
+      assert.equal(e.payload.phase, 'settle');
+      assert.match(e.payload.error, /middleware boom/);
+      assert.ok(!('body' in e.payload) && !('feedback' in e.payload), 'sanitized');
+    }
+  });
+
+  it('the containment boundary cannot itself throw', async () => {
+    // reportExpiryFailure emits through the same unguarded middleware chain that
+    // threw in the first place. If that emit were bare, a middleware that throws
+    // on EVERY event would escape the catch block that exists to contain it, and
+    // the sweep would still take the process down — with no anomaly possible.
+    const r = reg();
+    r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => {} });
+    // Installed after create(): `create` publishes checkpoint.created through the
+    // same chain, so this must cover the sweep only.
+    bus.use(() => { throw new Error('every event'); });
+    let n;
+    assert.doesNotThrow(() => { n = r.sweep(); });
+    assert.equal(n, 1, 'the count survives even when nothing can be published');
+    assert.equal(audit._writes.length, 1);
+  });
+
+  it('a re-entrant sweep from an event subscriber cannot settle a checkpoint twice', () => {
+    // A `checkpoint.resolved` subscriber that touches the registry is the one way
+    // `expire()` is reachable for a record another call already claimed: the
+    // outer sweep holds a snapshot taken before the inner one settled it. The
+    // claim is what makes "audits and publishes once" structural rather than a
+    // property of the loop.
+    const r = reg();
+    const a = r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => {} });
+    const b = r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => {} });
+    bus.subscribe('checkpoint.resolved', () => { r.sweep(); });
+    const n = r.sweep();
+    assert.equal(n, 1, 'the outer sweep settles only the record it claimed');
+    assert.equal(audit._writes.length, 2, 'each checkpoint audited exactly once');
+    const settled = bus._emitted().filter((e) => e.type === 'checkpoint.resolved');
+    assert.equal(settled.length, 2, 'each checkpoint published exactly once');
+    assert.deepEqual(settled.map((e) => e.payload.id).sort(), [a.id, b.id].sort());
+  });
+
+  it('two accepts claim a checkpoint once — one audit, one publication', async () => {
+    // The delete in resolve() is a CLAIM, not a check: without it both accepts
+    // pass the `pending.get()` above, both settle, and the registry audits and
+    // publishes the same checkpoint twice. (The domain commit's revision check
+    // would still refuse the second approval, which is why the engagements test
+    // can pass while the registry double-publishes.)
+    const r = reg();
+    let approvals = 0;
+    const v = r.create({ kind: 'final-review', onApprove: () => { approvals += 1; } });
+    const results = await Promise.all([r.accept(v.id, 'system'), r.accept(v.id, 'system')]);
+    assert.equal(results.filter((x) => x.ok).length, 1, 'exactly one accept may win the claim');
+    assert.equal(audit._writes.length, 1, 'the loser must not audit');
+    assert.equal(bus._emitted().filter((e) => e.type === 'checkpoint.resolved').length, 1,
+      'the loser must not publish a second resolution');
+    assert.equal(approvals, 1, 'the continuation runs once');
+  });
+
+  it('a reject that discovers expiry takes the same terminal path', async () => {
+    // resolve() backs BOTH accept and reject, so unifying its expiry branch
+    // widened to reject as well: an expired record now runs its continuation on a
+    // reject too. The old silence stranded the workflow, and this pins the new
+    // behaviour instead of leaving the blast radius untested (review finding 7).
+    const r = reg();
+    let rejectedWith = null;
+    let rejectedCalls = 0;
+    const v = r.create({
+      kind: 'final-review', expiresAt: Date.now() - 1,
+      onReject: (rec, why) => { rejectedCalls += 1; rejectedWith = why; }
+    });
+    const res = await r.reject(v.id, 'system', 'not yet');
+    assert.equal(res.ok, false);
+    assert.equal(res.reason, 'expired');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(rejectedCalls, 1);
+    assert.equal(rejectedWith, 'expired', 'the timeout, not the operator feedback');
+    assert.equal(audit._writes.length, 1);
+    assert.equal(audit._writes[0].decision, 'deny');
+    assert.equal(r.get(v.id).status, 'expired');
+  });
+
+  it('the registry expires at exactly the instant the domain proof refuses', () => {
+    // isExpired was `>` while the domain's proof is `now >= pending.expiresAt`, so
+    // at the shared instant the registry said valid, the accept proceeded into the
+    // commit, and the commit refused it as stale. A fixed clock makes the
+    // comparison testable instead of race-dependent (review finding 5).
+    const realNow = Date.now;
+    const fixed = 1800000000000;
+    Date.now = () => fixed;
+    try {
+      const r = reg();
+      r.create({ kind: 'final-review', expiresAt: fixed, onReject: () => {} });
+      assert.equal(r.sweep(), 1, 'expiry is inclusive at the instant both sides share');
+    } finally {
+      Date.now = realNow;
+    }
+  });
 });
