@@ -21,6 +21,14 @@
 
 const receipts = require('./receipts');
 
+// Stage failure reasons that prove NOTHING was dispatched: a pre-dispatch
+// receipt write that failed, a leash refusal, or a confirm-park. They must not
+// be seeded as pre-1C attempts — the ordinary repair policy owns them (a
+// transient write failure may dispatch once; a deterministic denial exhausts
+// the repairs as before). `awaiting-confirm` belongs to BUG-484's path, not to
+// legacy attempt recovery.
+const PROVEN_ZERO_STAGE_ERROR = /^(receipt-write-failed:|leash-denied:|awaiting-confirm$)/;
+
 function createActionStageRunner(deps) {
   if (!deps) throw new Error('createActionStageRunner requires deps');
   const dispatchAction = deps.dispatchAction;
@@ -73,24 +81,36 @@ function createActionStageRunner(deps) {
       noteLegacyOperation(record.id);
       return await runActionStageLegacy(record, stage, actions);
     }
-    // SPEC §1C step 3 — legacy mid-stage records. A stage persisted BEFORE 1C
-    // with a failed/repairing result was interrupted mid-attempt: actions
-    // before the failure may already have landed and no receipt says which.
-    // Seed one honest uncertain receipt per action so the loop parks instead of
-    // replaying them; nothing is dispatched in this pass. A stage with NO prior
-    // result is fresh and dispatches normally (the loop below decides each
-    // action from the absence of a receipt).
+    // SPEC §1C step 3 — legacy mid-stage records, plus the revision-churn case.
+    // A stage with a prior result but NO receipts under the CURRENT revision
+    // may have dispatched an action with nothing to prove it; the previous
+    // revision's receipts do not describe today's operation identity. Seed one
+    // honest uncertain receipt per action so the loop parks instead of
+    // replaying them; nothing is dispatched in this pass.
+    //
+    // Two deliberate widenings (F2): receipts are scoped to `planRev`, so a
+    // material plan edit treats the stage as needing reconciliation rather
+    // than replaying the old action; and the prior result is NOT restricted to
+    // failed/repairing. A fresh stage has no prior result, and the normal loop
+    // never re-enters a success/verified stage (runStages skips it) — only
+    // verification repair reaches one, and that is exactly the replay this
+    // closes.
+    //
+    // PROVEN-ZERO prior failures (F1) are excluded: a refusal or a receipt
+    // write that failed before any dispatch proves nothing ran, so seeding it
+    // would park work the ordinary repair policy is allowed to retry.
     var live = engagementStore.read(record.id) || record;
     var liveExec = live.execution || {};
     var hasStageReceipts = (liveExec.actionReceipts || []).some(function (r) {
-      return r && r.stageId === stage.id;
+      return r && r.stageId === stage.id && r.planRevision === planRev;
     });
     var prior = null;
     (liveExec.stageResults || []).forEach(function (r) {
       if (r && r.stageId === stage.id) prior = r;
     });
-    var legacyMidAttempt = !hasStageReceipts && prior &&
-      (prior.status === 'failed' || prior.status === 'repairing');
+    var priorProvenZero = !!(prior && typeof prior.error === 'string' &&
+      PROVEN_ZERO_STAGE_ERROR.test(prior.error));
+    var legacyMidAttempt = !!prior && !hasStageReceipts && !priorProvenZero;
     if (legacyMidAttempt) {
       var seeded = await seedLegacyStage(record, stage, actions, planRev);
       if (!seeded.ok) {
@@ -420,13 +440,24 @@ function createActionStageRunner(deps) {
       var attempts = receipt.attempts || [];
       if (receipt.resolution) {
         var lastAttempt = attempts[attempts.length - 1];
-        var newAttemptStarted = attempts.length > receipt.resolution.attemptsAtDecision;
+        // The monotonic attempt NUMBER, not the capped array length (F3):
+        // past ATTEMPT_LIMIT the array stops growing, and comparing its length
+        // would make a spent retry look unspent forever.
+        var newAttemptStarted = receipts.attemptNumber(receipt) > receipt.resolution.attemptsAtDecision;
         var reparkedAfterCrash = !!(exec.reconciliation &&
           exec.reconciliation.state === 'pending' &&
           exec.reconciliation.operationId === operationId);
         var attemptDecidable = newAttemptStarted &&
           (!!(lastAttempt && lastAttempt.settledAt) || reparkedAfterCrash);
         if (!attemptDecidable) return { ok: false, code: 'not-reconcilable' };
+      } else {
+        // A FIRST decision must answer a visible prompt (F6): the park must be
+        // pending and name this operation. Without it a POST could decide an
+        // `attempted` dispatch that is still running.
+        var parkedForThisOperation = !!(exec.reconciliation &&
+          exec.reconciliation.state === 'pending' &&
+          exec.reconciliation.operationId === operationId);
+        if (!parkedForThisOperation) return { ok: false, code: 'not-reconcilable' };
       }
       var at = Date.now();
       var previousResolution = receipt.resolution || null;
@@ -435,9 +466,9 @@ function createActionStageRunner(deps) {
           decision: decision,
           at: at,
           note: receipts.boundedNote(note),
-          // The current length, so `decide` authorises exactly ONE more
+          // The current attempt NUMBER, so `decide` authorises exactly ONE more
           // attempt for this decision (receipts.js's spent/fresh rule).
-          attemptsAtDecision: attempts.length
+          attemptsAtDecision: receipts.attemptNumber(receipt)
         },
         updatedAt: at
       });

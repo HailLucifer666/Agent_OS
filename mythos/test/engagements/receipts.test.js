@@ -102,7 +102,7 @@ test('T15 — the operation identity is stable within a revision, unique per act
 
   // A plan-supplied action id wins over position.
   const byActionId = receipts.operationIdFor(Object.assign({}, base, { actionIndex: 5, actionId: 'act-9' }));
-  assert.match(byActionId, /:id:act-9$/);
+  assert.match(byActionId, /:id:act-9#5$/);
   assert.notEqual(byActionId, receipts.operationIdFor(Object.assign({}, base, { actionIndex: 5 })));
 
   // No revision means no operation identity, and the caller takes the legacy path.
@@ -202,8 +202,80 @@ test('schema validation accepts only well-formed action receipts', () => {
   assert.ok(badState.errors.some(error => error.includes('state must be')),
     'a receipt state outside the enum must be rejected');
 
-  assert.equal(validateEngagement(withReceipts([{ operationId: 'op', state: 'confirmed' }])).ok, true,
-    'a well-formed receipt validates');
+  assert.equal(validateEngagement(withReceipts([{
+    operationId: 'op',
+    state: 'confirmed',
+    attempts: [{ n: 1, at: 1, settledAt: 2, state: 'confirmed', evidence: { ok: true } }]
+  }])).ok, true, 'a well-formed receipt validates');
   assert.equal(validateEngagement(withReceipts([])).ok, true, 'an empty receipts array is ordinary');
   assert.equal(validateEngagement(withReceipts(undefined)).ok, true, 'a legacy record with no receipts is ordinary');
+});
+
+test('F3 — the attempt cap is judged by attemptCount, never by the capped array length', () => {
+  const attempts = [];
+  for (let n = 1; n <= receipts.ATTEMPT_LIMIT; n++) {
+    attempts.push({ n, at: 1, settledAt: 2, state: 'uncertain', evidence: null });
+  }
+  // A retry decided at attempt 20, then one more attempt made it 21: the array
+  // is still 20 long, so an array-length comparison would authorise forever.
+  const capped = {
+    operationId: 'op', state: 'uncertain', attemptCount: 21,
+    attempts: attempts,
+    resolution: { decision: 'retry', attemptsAtDecision: 20 }
+  };
+  assert.equal(receipts.attemptNumber(capped), 21);
+  assert.equal(receipts.decide(capped, false), 'reconcile',
+    'a spent retry at the cap parks, it is not authorised again');
+  assert.equal(receipts.decide(capped, true), 'attempt',
+    'the producer dedupe rule is separate from the spent-retry rule');
+
+  // A genuinely unspent retry (the attempt number still equals the decision)
+  // still authorises exactly one attempt.
+  const unspent = Object.assign({}, capped, { attemptCount: 20 });
+  assert.equal(receipts.decide(unspent, false), 'attempt');
+
+  // A receipt written before attemptCount existed falls back to the array.
+  assert.equal(receipts.attemptNumber({ attempts: [{}, {}] }), 2);
+  assert.equal(receipts.attemptNumber(null), 0);
+});
+
+test('F7 — a receipt history must be an array and terminal states need settled evidence', () => {
+  const withReceipts = value => {
+    const record = createEngagementRecord({ initialIntent: 'receipt schema' });
+    record.execution = Object.assign({}, record.execution, { actionReceipts: value });
+    return record;
+  };
+
+  const noAttempts = validateEngagement(withReceipts([{ operationId: 'op', state: 'confirmed' }]));
+  assert.equal(noAttempts.ok, false);
+  assert.ok(noAttempts.errors.some(error => error.includes('attempts must be an array')),
+    'a confirmed receipt with no history is unauditable');
+
+  const corruptConfirmed = validateEngagement(withReceipts([{
+    operationId: 'op',
+    state: 'confirmed',
+    attempts: [{ n: 1, at: 1, settledAt: null, state: 'attempted', evidence: null }]
+  }]));
+  assert.equal(corruptConfirmed.ok, false);
+  assert.ok(corruptConfirmed.errors.some(error => error.includes('settled attempt with the same state')),
+    'a confirmed receipt needs a settled attempt that says confirmed');
+
+  const mismatched = validateEngagement(withReceipts([{
+    operationId: 'op',
+    state: 'confirmed',
+    attempts: [{ n: 1, at: 1, settledAt: 2, state: 'uncertain', evidence: null }]
+  }]));
+  assert.equal(mismatched.ok, false, 'the settled attempt must record the terminal state');
+
+  const validProven = validateEngagement(withReceipts([{
+    operationId: 'op',
+    state: 'proven-not-applied',
+    attempts: [{ n: 1, at: 1, settledAt: 2, state: 'proven-not-applied', evidence: { notExecuted: true } }]
+  }]));
+  assert.equal(validProven.ok, true, 'a well-formed terminal receipt still validates');
+
+  const validOpen = validateEngagement(withReceipts([{
+    operationId: 'op', state: 'attempted', attempts: [{ n: 1, at: 1, settledAt: null, state: 'attempted', evidence: null }]
+  }]));
+  assert.equal(validOpen.ok, true, 'an open attempt needs no settled evidence yet');
 });

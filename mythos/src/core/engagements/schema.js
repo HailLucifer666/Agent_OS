@@ -3,6 +3,11 @@
 // JSON Schema validation for engagement records
 // ENGAGEMENT-SPEC section 2.1 defines the schema
 
+// One source of truth for receipt states: receipts.js owns the enum, this file
+// validates membership from it. receipts.js requires only util/reason-text, so
+// there is no cycle.
+const { RECEIPT_STATES } = require('./receipts');
+
 var ENGAGEMENT_STATES = [
   'DRAFT',
   'INTERVIEWING',
@@ -160,11 +165,25 @@ function validateEngagement(record) {
         errors.push('execution.actionReceipts must be an array');
       } else {
         record.execution.actionReceipts.forEach(function(r, i) {
+          var label = 'execution.actionReceipts[' + i + ']';
           if (!r || typeof r.operationId !== 'string' || !r.operationId) {
-            errors.push('execution.actionReceipts[' + i + '].operationId is required');
+            errors.push(label + '.operationId is required');
           }
-          if (!r || !/^(attempted|confirmed|proven-not-applied|uncertain)$/.test(r.state)) {
-            errors.push('execution.actionReceipts[' + i + '].state must be attempted, confirmed, proven-not-applied, or uncertain');
+          if (!r || RECEIPT_STATES.indexOf(r.state) === -1) {
+            errors.push(label + '.state must be one of: ' + RECEIPT_STATES.join(', '));
+          }
+          // A receipt's history is its evidence. An absent/non-array `attempts`
+          // makes the record unauditable, and a terminal state with no settled
+          // attempt of the same state is a claim with nothing behind it.
+          if (!r || !Array.isArray(r.attempts)) {
+            errors.push(label + '.attempts must be an array');
+          } else if (r.state === 'confirmed' || r.state === 'proven-not-applied') {
+            var settled = r.attempts.some(function(a) {
+              return a && a.settledAt != null && a.state === r.state;
+            });
+            if (!settled) {
+              errors.push(label + '.state ' + r.state + ' requires a settled attempt with the same state');
+            }
           }
         });
       }

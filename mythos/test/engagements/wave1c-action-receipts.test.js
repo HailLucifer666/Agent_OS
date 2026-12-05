@@ -19,7 +19,8 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { fixture, seedActionStage, restart, waitFor, receiptOf } = require('./wave1c-helpers');
+const { fixture, seedActionStage, restart, waitFor, receiptOf, realHubFixture } = require('./wave1c-helpers');
+const { effectorFromTool } = require('../../src/core/effectors/adapter');
 
 test('a repair after a failed sibling action does not re-dispatch the action that already succeeded', async t => {
   const h = fixture(t, (tool, call, calls) => {
@@ -231,4 +232,147 @@ test('T19 — a dispatch that throws settles the receipt uncertain and is never 
   const stillParked = h.store.read(h.id).execution.reconciliation;
   assert.equal(stillParked.state, 'pending');
   assert.equal(stillParked.operationId, operationId, 'the park still names the same operation');
+});
+
+test('F1a — a one-off pre-dispatch write failure is retried, not seeded as a legacy attempt', async t => {
+  const h = fixture(t, () => ({ ok: true, result: { ok: true } }));
+  seedActionStage(h, [{ tool: 'recover', args: {} }]);
+  const realWrite = h.store.write.bind(h.store);
+  let failed = false;
+  h.store.write = function (rec) {
+    const list = rec && rec.execution && rec.execution.actionReceipts;
+    if (!failed && Array.isArray(list) && list.length) {
+      failed = true;
+      throw new Error('disk-full-once');
+    }
+    return realWrite(rec);
+  };
+  t.after(() => { h.store.write = realWrite; });
+
+  await h.manager.executor.runEngagement(h.id);
+
+  assert.deepEqual(h.calls.map(c => c.tool), ['recover'], 'the repair re-entry dispatched exactly once');
+  const final = h.store.read(h.id);
+  assert.equal(final.execution.reconciliation, undefined, 'a proven-zero failure does not park');
+  const receipt = receiptOf(final, 'recover');
+  assert.equal(receipt.state, 'confirmed');
+  assert.equal(receipt.legacySeed, undefined, 'no synthetic legacy receipt was created');
+  assert.equal(final.execution.stageResults[0].status, 'success');
+  assert.equal(final.execution.stageResults[0].error, undefined,
+    'the success cleared the failure reason it replaced');
+});
+
+test('F1b — a leash denial through runEngagement never becomes a legacy seed', async t => {
+  const h = fixture(t, () => ({ ok: true, result: { ok: true } }), null, {
+    check: () => ({ allow: false, requireConfirm: true, perCallApproval: false, reason: 'tier-3' })
+  });
+  seedActionStage(h, [{ tool: 'guarded', args: {} }]);
+
+  await h.manager.executor.runEngagement(h.id);
+
+  assert.equal(h.calls.length, 0, 'the refusal dispatches nothing');
+  const receipts = h.store.read(h.id).execution.actionReceipts || [];
+  assert.equal(receipts.some(receipt => receipt && receipt.legacySeed), false,
+    'a deterministic denial is proven-zero, not a pre-1C attempt');
+  assert.equal(receipts.length, 0, 'no receipt is invented for a refusal');
+  const failed = h.bus._emitted().filter(e => e.type === 'engagement.stage_failed');
+  assert.ok(failed.length >= 1 && failed.every(e => /leash-denied/.test(String(e.payload.error))),
+    'every failure is the denial itself, never a synthetic attempt');
+});
+
+test('F4 — duplicate action ids keep distinct operation keys and both dispatch', async t => {
+  const h = fixture(t, () => ({ ok: true, result: { ok: true } }));
+  seedActionStage(h, [
+    { id: 'dup', tool: 'one', args: {} },
+    { id: 'dup', tool: 'two', args: {} }
+  ]);
+
+  await h.manager.executor.runEngagement(h.id);
+
+  assert.deepEqual(h.calls.map(c => c.tool), ['one', 'two'], 'both actions dispatch');
+  const receipts = h.store.read(h.id).execution.actionReceipts;
+  assert.equal(receipts.length, 2);
+  assert.notEqual(receipts[0].operationId, receipts[1].operationId,
+    'a duplicate action id does not collapse two different actions into one operation');
+  assert.match(receipts[0].operationId, /:id:dup#0$/);
+  assert.match(receipts[1].operationId, /:id:dup#1$/);
+  assert.equal(receipts[0].actionIndex, 0);
+  assert.equal(receipts[1].actionIndex, 1);
+});
+
+test('F10 — a missing plan revision is minted lazily and the receipt is keyed to it', async t => {
+  const h = fixture(t, () => ({ ok: true, result: { ok: true } }));
+  seedActionStage(h, [{ tool: 'one', args: {} }]);
+  // Strip the revision exactly as a pre-1B record would look on disk.
+  const stripped = h.store.read(h.id);
+  delete stripped.plan.revision;
+  h.fs.writeJSON('Engagements/' + h.id + '.json', stripped);
+  assert.equal(h.store.read(h.id).plan.revision, undefined, 'precondition: no revision on disk');
+
+  await h.manager.executor.runEngagement(h.id);
+
+  assert.deepEqual(h.calls.map(c => c.tool), ['one'], 'the action runs once');
+  const final = h.store.read(h.id);
+  assert.equal(typeof final.plan.revision, 'string', 'a revision was minted and persisted');
+  const receipt = receiptOf(final, 'one');
+  assert.equal(receipt.planRevision, final.plan.revision, 'the receipt is keyed to the minted revision');
+  assert.equal(receipt.state, 'confirmed');
+});
+
+test('F10b — a failed revision mint keeps the legacy loop and logs the anomaly once', async t => {
+  const h = fixture(t, () => ({ ok: true, result: { ok: true } }));
+  seedActionStage(h, [{ tool: 'one', args: {} }]);
+  const stripped = h.store.read(h.id);
+  delete stripped.plan.revision;
+  h.fs.writeJSON('Engagements/' + h.id + '.json', stripped);
+
+  const realWrite = h.store.write.bind(h.store);
+  let threw = false;
+  h.store.write = function (rec) {
+    if (!threw && rec && rec.plan && !rec.plan.revision) {
+      threw = true;
+      throw new Error('mint-disk-full');
+    }
+    return realWrite(rec);
+  };
+  t.after(() => { h.store.write = realWrite; });
+
+  await h.manager.executor.runEngagement(h.id);
+
+  assert.deepEqual(h.calls.map(c => c.tool), ['one'], 'the legacy loop still runs');
+  assert.equal(receiptOf(h.store.read(h.id), 'one'), null, 'no receipt is invented without an identity');
+  const unavailable = h.bus._emitted().filter(event =>
+    event.type === 'health.anomaly' && event.payload.kind === 'engagement-operation-id-unavailable');
+  assert.equal(unavailable.length, 1, 'exactly one legacy anomaly per engagement per process');
+});
+
+test('F11 — the persisted operation key crosses the real hub and adapter for a dedupe', async t => {
+  const keys = [];
+  const recorded = new Map();
+  let effects = 0;
+  const h = realHubFixture(t, hub => {
+    hub.register(effectorFromTool({
+      name: 'dedupe_send', description: 'dedupe probe', params: {}, danger: false,
+      dedupesOperation: true,
+      fn: async (args, ctx) => {
+        const key = ctx && ctx.operationId;
+        keys.push(key);
+        if (recorded.has(key)) return recorded.get(key);
+        effects += 1;
+        recorded.set(key, { ok: true, result: { delivered: true } });
+        return { ok: false, result: 'tool-timeout', effectMayHaveLanded: true };
+      }
+    }));
+  });
+  seedActionStage(h, [{ tool: 'dedupe_send', args: {} }]);
+
+  await h.manager.executor.runEngagement(h.id);
+
+  const receipt = receiptOf(h.store.read(h.id), 'dedupe_send');
+  assert.equal(effects, 1, 'the producer absorbed the replay');
+  assert.equal(keys.length, 2, 'the uncertain action was dispatched once more');
+  assert.ok(keys[0], 'the first dispatch carried an operation key');
+  assert.equal(keys[0], keys[1], 'both dispatches carried the same persisted key');
+  assert.equal(receipt.operationId, keys[0], 'the key on the wire is the receipt identity');
+  assert.equal(receipt.state, 'confirmed');
 });

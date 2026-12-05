@@ -25,17 +25,19 @@ const { effectorFromTool } = require('../../src/core/effectors/adapter');
 // Real manager + real file store, fake effectors. `script(tool, call)` decides
 // each dispatch's result; `calls` is the literal sequence the executor sends.
 // `leash` is optional; the default allows everything (the staged tests assume it).
-function fixture(t, script, capabilities, leash) {
+// `configOverrides` is optional; the command-verification scenarios need a
+// non-empty RUN_COMMAND_ALLOWLIST to reach the runner.
+function fixture(t, script, capabilities, leash, configOverrides) {
   const dir = tempVaultDir();
   t.after(() => cleanupVaultDir(dir));
   const fs = createFsStore(() => dir, null);
   const bus = fakeBus();
-  const config = {
+  const config = Object.assign({
     ENGAGEMENT_TTL_MS: 604800000,
     ENGAGEMENT_MAX_REPAIRS: 2,
     ENGAGEMENT_STAGE_TIMEOUT_MS: 10000,
     RUN_COMMAND_ALLOWLIST: ''
-  };
+  }, configOverrides || {});
   const store = createEngagementStore({ fs, config });
   const calls = [];
   const caps = capabilities || {};
@@ -159,4 +161,31 @@ function hubFixture(t, tool) {
   return { id, manager, store, hub, invoked: () => invoked };
 }
 
-module.exports = { fixture, seedActionStage, restart, waitFor, receiptOf, hubFixture };
+// A real-hub manager whose tools the caller registers. Used where the point is
+// that a contract crosses adapter.js -> hub.js -> dispatch-action.js (the
+// dedupe key), not that the executor handles a fake.
+function realHubFixture(t, registerTools) {
+  const dir = tempVaultDir();
+  t.after(() => cleanupVaultDir(dir));
+  const fs = createFsStore(() => dir, null);
+  const bus = fakeBus();
+  const config = {
+    ENGAGEMENT_TTL_MS: 604800000,
+    ENGAGEMENT_MAX_REPAIRS: 2,
+    ENGAGEMENT_STAGE_TIMEOUT_MS: 10000,
+    RUN_COMMAND_ALLOWLIST: ''
+  };
+  const store = createEngagementStore({ fs, config });
+  const hub = createEffectorHub({ bus, config });
+  if (typeof registerTools === 'function') registerTools(hub);
+  const manager = createEngagementManager({
+    bus, config, memory: { fs }, engagementStore: store,
+    leash: { check: () => ({ allow: true }) }, effectors: hub
+  });
+  const { id } = manager.engagement.create({ initialIntent: 'real hub fixture' });
+  return { id, manager, store, hub, bus, config };
+}
+
+module.exports = {
+  fixture, seedActionStage, restart, waitFor, receiptOf, hubFixture, realHubFixture
+};

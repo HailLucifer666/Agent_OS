@@ -45,14 +45,25 @@ const { reasonText } = require('../util/reason-text');
 // not verification-evidence.js's hash: the revision is frozen for the authored
 // plan and every material edit mints a new one. Position is safe as an
 // identity ONLY because the revision freezes it — any edit or reorder mints a
-// new revision and therefore new keys. When the plan supplies an action id,
-// that wins over the position.
+// new revision and therefore new keys.
+//
+// When the plan supplies an action id, the id PLUS the position is used:
+// a duplicate id must not collapse two different actions into one operation.
+// The position still disambiguates under a frozen revision, where order cannot
+// change without minting a new revision anyway.
+//
+// A revised plan therefore treats the current action stage as needing
+// reconciliation rather than replaying it: the old receipts are scoped to the
+// previous revision, so the executor seeds the stage under the new revision
+// and parks instead of re-dispatching an action that may already have landed.
 //
 // The key is opaque by contract: nothing parses it. The receipt carries
 // stageId/actionIndex/actionId for display and for humans reading the record.
 function operationIdFor({ engagementId, planRevision, stageId, actionIndex, actionId }) {
   if (!engagementId || !planRevision || !stageId) return null;
-  const identity = actionId ? 'id:' + actionId : 'a' + Number(actionIndex);
+  const identity = actionId
+    ? 'id:' + actionId + '#' + Number(actionIndex)
+    : 'a' + Number(actionIndex);
   return 'op1:' + engagementId + ':' + planRevision + ':' + stageId + ':' + identity;
 }
 
@@ -73,6 +84,16 @@ function classify(result) {
   return 'uncertain';
 }
 
+// The honest number of attempts made for this operation. `attempts[]` is
+// capped at ATTEMPT_LIMIT (20), so its LENGTH stops growing past the cap and
+// must never be compared against a decision's `attemptsAtDecision`; the
+// monotonic `attemptCount` is the attempt number. A receipt written before
+// attemptCount existed falls back to the array length.
+function attemptNumber(receipt) {
+  if (!receipt) return 0;
+  return Number.isInteger(receipt.attemptCount) ? receipt.attemptCount : (receipt.attempts || []).length;
+}
+
 // May this action be dispatched again?
 //
 // `attempted` and `uncertain` share one branch because a crash after the
@@ -81,16 +102,17 @@ function classify(result) {
 // destination documents same-key deduplication AND receives the same persisted
 // key; otherwise it parks for reconciliation.
 //
-// A resolution authorises exactly ONE attempt: `attempts.length` must equal
+// A resolution authorises exactly ONE attempt: the attempt NUMBER must equal
 // `resolution.attemptsAtDecision`. Once that attempt has been spent the row
-// falls back to the ordinary uncertain rule.
+// falls back to the ordinary uncertain rule. The attempt number, never the
+// capped array length, is the comparison.
 function decide(receipt, dedupesOperation) {
   if (!receipt) return 'attempt';
   if (receipt.resolution && receipt.resolution.decision === 'abandon') return 'skip';
   if (receipt.state === 'confirmed') return 'skip';
   if (receipt.state === 'proven-not-applied') return 'attempt';
   if (receipt.resolution && receipt.resolution.decision === 'retry' &&
-      (receipt.attempts || []).length === receipt.resolution.attemptsAtDecision) {
+      attemptNumber(receipt) === receipt.resolution.attemptsAtDecision) {
     return 'attempt';
   }
   return dedupesOperation === true ? 'attempt' : 'reconcile';
@@ -245,6 +267,7 @@ module.exports = {
   operationIdFor,
   classify,
   decide,
+  attemptNumber,
   findReceipt,
   evidenceOf,
   beginAttempt,

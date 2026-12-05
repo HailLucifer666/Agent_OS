@@ -272,6 +272,9 @@ function createEffectorHub({ bus, config }) {
     }
 
     if (!breakers.allow(resolvedName)) {
+      // Deliberately NO `notExecuted` here: dispatch-action.js's breaker check
+      // runs first in the same synchronous turn (so the engagement receipt
+      // path never lands here), and four tests deepEqual this exact shape.
       return { ok: false, result: 'circuit-open' };
     }
 

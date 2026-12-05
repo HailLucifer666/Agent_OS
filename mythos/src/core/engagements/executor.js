@@ -106,8 +106,7 @@ function createEngagementExecutor(deps) {
     ttlMs: (config && config.CHECKPOINT_TTL_MS) || 1800000
   });
 
-  // Wave 1C: the action stage's receipt flow lives in action-stage.js (the
-  // stage loop, budget and transitions stay here); runStage delegates below.
+  // Wave 1C: the action stage's receipt flow lives in action-stage.js.
   const actionStage = createActionStageRunner({
     dispatchAction: dispatchAction,
     effectors: effectors || null,
@@ -156,13 +155,10 @@ function createEngagementExecutor(deps) {
 
     for (; idx < stages.length; idx++) {
       var stage = stages[idx];
-      // Wave 1C (2026-12-05): a pending reconciliation stops the runner at the
-      // stage it parked on, BEFORE the stage is announced or touched — so a
-      // restart re-parks with zero calls, never reaching the repair loop. The
-      // stage comparison is load-bearing: a park for stage 2 must not block a
-      // different stage (the park names one operation, not the whole plan).
-      // Refreshed from disk because the park may have been written by an
-      // earlier entry of this same runner (runStage direct) or another one.
+      // Wave 1C: a pending reconciliation stops the runner at the stage it
+      // parked on, before the stage is announced. The stage comparison is
+      // load-bearing (one operation, not the whole plan), and the read is fresh
+      // because an earlier entry of this runner may have written the park.
       var latest = engagementStore.read(engagementId);
       if (latest) record = latest;
       var reconcilePending = record.execution && record.execution.reconciliation;
@@ -195,11 +191,9 @@ function createEngagementExecutor(deps) {
       // (c) execute the stage
       var outcome = await runStage(record, stage);
 
-      // Wave 1C: an uncertain action parked the stage for a human. This is NOT
-      // a stage failure — no stage_failed, no REPAIRING, no repair budget, no
-      // block — and the ordinary repair loop must not be entered (it would
-      // re-enter the same uncertain action and burn budget). The park write
-      // already recorded the visible reason on the record.
+      // Wave 1C: a park is NOT a stage failure — no stage_failed, no
+      // REPAIRING, no budget, no block — and the repair loop must not re-enter
+      // the action. The park write already recorded the visible reason.
       if (outcome && outcome.reconciliationRequired) return;
 
       // (d) record outcome + advance
@@ -227,7 +221,9 @@ function createEngagementExecutor(deps) {
       // exhaustion. The loop is bounded by MAX_REPAIRS; each iteration either
       // succeeds (continue the outer stage loop) or burns a budget unit. When
       // the budget runs out we transition repairExhausted→BLOCKED and stop.
-      upsertStageResult(engagementId, stage.id, 'failed');
+      // The reason rides on the stage result so the re-entry can tell a
+      // proven-zero failure from a pre-1C interrupted attempt (F1).
+      upsertStageResult(engagementId, stage.id, 'failed', outcome.error);
       events.createEngagementStageFailed({
         engagementId: engagementId, stageId: stage.id, error: outcome.error || 'failed',
         repairCount: repairUsed(record) + 1, bus: bus
@@ -249,9 +245,8 @@ function createEngagementExecutor(deps) {
         // re-run the stage
         record = engagementStore.read(engagementId);
         var retry = await runStage(record, stage);
-        // Wave 1C: the repair re-entry hit an action it may not repeat without
-        // a human decision. Park (the reason is already on the record) without
-        // another stage_failed, another REPAIRING transition or more budget.
+        // Wave 1C: the repair re-entry hit a parked action. Stop without
+        // another stage_failed, REPAIRING transition or budget unit.
         if (retry && retry.reconciliationRequired) return;
         if (retry.ok) {
           recordStageSuccess(engagementId, stage, retry);
@@ -259,7 +254,7 @@ function createEngagementExecutor(deps) {
           break;
         }
         // still failing — loop and check budget again before another repair
-        upsertStageResult(engagementId, stage.id, 'failed');
+        upsertStageResult(engagementId, stage.id, 'failed', retry.error);
         events.createEngagementStageFailed({
           engagementId: engagementId, stageId: stage.id, error: retry.error || 'failed',
           repairCount: repairUsed(record) + 1, bus: bus
@@ -690,9 +685,8 @@ function createEngagementExecutor(deps) {
       goalId: record.goalId,
       tier: 0,
       channel: 'engagement',
-      // Wave 1C: forwarded by dispatch-action.js to the effector so a producer
-      // that declares dedupesOperation can absorb a replay of the same action.
-      // Null for the legacy path and for checks-only command verification.
+      // Wave 1C: forwarded to the effector so a producer that declares
+      // dedupesOperation can absorb a replay of the same action.
       operationId: operationId || null
     };
   }
@@ -705,21 +699,32 @@ function createEngagementExecutor(deps) {
     return null;
   }
 
-  function upsertStageResult(engagementId, stageId, status) {
+  function upsertStageResult(engagementId, stageId, status, error) {
     var rec = engagementStore.read(engagementId);
     if (!rec) return;
     var exec = rec.execution || { stageResults: [], currentStageId: stageId, repairBudget: { used: 0, max: MAX_REPAIRS } };
     exec = Object.assign({}, exec);
     exec.stageResults = (exec.stageResults || []).slice();
+    // Wave 1C (F1): persist the reason so a proven-zero failure is not mistaken
+    // for a pre-1C attempt. Bounded; a success clears it (the error describes
+    // the current outcome, not the stage's history).
+    var detail = typeof error === 'string' && error ? error.slice(0, 300) : null;
     var found = false;
     for (var i = 0; i < exec.stageResults.length; i++) {
       if (exec.stageResults[i].stageId === stageId) {
-        exec.stageResults[i] = Object.assign({}, exec.stageResults[i], { status: status });
+        var next = Object.assign({}, exec.stageResults[i], { status: status });
+        if (detail) next.error = detail;
+        else delete next.error;
+        exec.stageResults[i] = next;
         found = true;
         break;
       }
     }
-    if (!found) exec.stageResults.push({ stageId: stageId, status: status });
+    if (!found) {
+      var entry = { stageId: stageId, status: status };
+      if (detail) entry.error = detail;
+      exec.stageResults.push(entry);
+    }
     exec.currentStageId = stageId;
     var now = Date.now();
     var updated = Object.assign({}, rec, { execution: exec, updatedAt: now });
@@ -742,13 +747,10 @@ function createEngagementExecutor(deps) {
 
   // ---- init(): crash recovery (forge pattern) ----
   // Re-arms stage-approval checkpoints for AWAITING_STAGE_APPROVAL records.
-  // For an EXECUTING record mid-stage-at-crash: resumes the runner. Wave 1C: an
-  // action that already dispatched is skipped (confirmed) or parked (unclear,
-  // not resumable) from its durable receipt; a receipt with no revision to key
-  // it is the legacy path and still re-runs the stage from its start, which is
-  // exactly the pre-1C behaviour. The plan revision is minted lazily by the
-  // first action dispatch, so init() is not — and must not be — the only mint
-  // point (a REST approve/unblock resume reaches the same code). Returns counts.
+  // For an EXECUTING record mid-crash: resumes the runner; a durable receipt
+  // skips or parks an action that already dispatched. The plan revision is
+  // minted lazily by the first action dispatch, so init() is not the only mint
+  // point. Returns counts.
   function init() {
     var rearmed = 0;
     var retried = 0;
