@@ -113,6 +113,44 @@ input bug. Raw evidence stays gitignored under
   (passthrough args, offline, driver error) and backend-message test; mutation
   probes recorded in test headers. Update BUG-483 row/table.
 
+**Progress 2026-12-17 — COMPLETE locally on branch `feat/cua-pointer-acts`
+(stacked on `feat/cua-tool-surface` @ `836840d2`, not pushed).** The four acts
+live in `from-cua-pointer.js` (a factory injected from `from-cua.js`, keeping
+that file at 783 lines under the 800-line ratchet and preserving the
+mocked-adapter require seam): T3/T3/T3 in `tiers.js` (matching click_at,
+right_click_at, drag), `cua_scroll` T2 with scroll_at; adapter
+`INPUT_INJECTING_TOOLS` covers double_click/right_click/drag/scroll;
+`input-target.js` SHAPES are pid-addressed via `cuaWindowOf`; Live allowlist
+and `ACT_TOOL_READ_COUNTERPARTS` carry all four. `launch_app` stays deferred in
+BUG-483 (no live probe shows it beating pc-child's `launch_app`, which already
+resolves the real windowed process — commit `30385d7`). Every delivered call
+returns `evidence.unverified`; local refusals cover missing pid, both/neither
+addressing modes, bad coordinates and bad direction.
+
+Mutation probes (recorded in `test/cua-pointer-acts.test.js`): 7 applied,
+verified, red on the named tests, restored — window_id passthrough (4 red),
+drag `steps` (1), bare `ok` instead of `evidence.unverified` (5),
+`INPUT_INJECTING_TOOLS` minus drag (2), `TIER_TABLE` minus `cua_drag` (3),
+`SHAPES` minus `cua_scroll` (1), `DEFAULT_ALLOWLIST` minus `cua_scroll` (3).
+Full suite: **9,066 tests, 9,062 pass, 0 fail, 4 skipped**; `docs:check`
+green after regenerating README catalog (199 effectors, from-cua.js 14),
+index.html register/capability map and ROADMAP counts.
+
+Live (cua-driver 0.12.6, isolated mshta HTA scratch host, killed by the probe):
+- direct effector probe: `cua_double_click` background → title `DBL_OK`;
+  `cua_right_click` background → `RIGHT_OK`; `cua_drag` background → `DRAG_OK`;
+  `cua_scroll` background returned ok with NO visible effect on the HTA host,
+  foreground fallback → `SCROLL_OK` (the unverified receipt is what tells the
+  model to escalate).
+- through the running app's WS test hatch (port 4489, leash + dispatchAction):
+  tiers 3/3/3/2, same title oracles all matched.
+- Not exercised live: element_index/element_token addressing (the HTA UIA tree
+  exposed only window chrome) and a Chromium/Electron host (Slice 0 page is
+  gone; background pointer delivery to Chromium is known to be dropped, which
+  is why `delivery_mode` is exposed). Evidence:
+  `mythos/.cache/desktop-audit-2026-12-16/pointer-live-run3.json` and
+  `pointer-app-results.json`.
+
 ## Slice 2 — OpenSky controls port: bounded snapshot + numbered tools
 
 Port (not fork) `app/controls/windows.js` + `numbers.js` under MIT; retain notice

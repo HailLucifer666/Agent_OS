@@ -264,6 +264,7 @@ const TIER_TABLE = {
   'move_window':           2,  // non-destructive window move/resize
   'snap_window':           2,  // non-destructive window snap/min/max/restore
   'scroll_at':             2,  // non-destructive wheel scroll at a point
+  'cua_scroll':            2,  // Phase 3 (2026-12-17) — mirrors scroll_at: non-destructive scroll in a named window
   'show_desktop':          2,  // 2026-07-24 fix sweep (FIX 5) — bulk-minimizes every window,
                                // same non-destructive/reversible risk class as snap_window's
                                // own 'minimize' position; unmapped names fail-safe to T3 via
@@ -310,6 +311,13 @@ const TIER_TABLE = {
   'ui_type':               3,  // ELEVATED — same reasoning
   'click_at':              3,  // ELEVATED — autonomous clicking unpredictable
   'cua_click':             3,  // BUG-102 — same blast radius as click_at above
+  // Phase 3 (2026-12-17) — the cua pointer acts, same tiers as their pc-child
+  // counterparts: a double-click is a click (click_at:3); right-click and drag
+  // mirror right_click_at:3 and drag:3 (context menus and drop targets are
+  // unpredictable). cua_scroll sits with scroll_at in T2 above.
+  'cua_double_click':      3,
+  'cua_right_click':       3,
+  'cua_drag':              3,
   // Phase 2 (2026-11-10) — the cua value-writes. T3, matching every other
   // value-write in this table (ui_type, browser_type, browser_fill_form,
   // browser_select_option) rather than the T2 the plan proposed: addressing one

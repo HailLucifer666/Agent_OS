@@ -226,7 +226,9 @@ describe('gate: 100 registered count', () => {
     // + 6 cua_* tools (2026-11-10 — the read-only trio list_apps/health_report/
     // get_accessibility_tree, plus the semantic acts set_value/press_key/
     // type_text, wired from cua-driver 0.12.6's surface) = 115.
-    assert.equal(hub.count(), 115);
+    // + 4 cua_* pointer acts (2026-12-17, Phase 3 — double_click, right_click,
+    // drag, scroll, from from-cua-pointer.js) = 119.
+    assert.equal(hub.count(), 119);
   });
 });
 

@@ -204,7 +204,8 @@ const CLAIM_CATEGORIES = [
     // BUGS.md). Matching the claimed target to the action's args is the next
     // step if that residual is measured to matter.
     name: 'clicking',
-    tools: ['browser_click', 'ui_click', 'click_at', 'right_click_at', 'see_and_click', 'cua_click'],
+    tools: ['browser_click', 'ui_click', 'click_at', 'right_click_at', 'see_and_click', 'cua_click',
+      'cua_double_click', 'cua_right_click'],
     backedByDispatch: true, // B2b-2, operator 2026-09-26: a DELIVERED click makes "I clicked" true (header)
     re: /\b(?:i(?:'ve| have) |i )(clicked|tapped)\b/i,
   },

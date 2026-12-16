@@ -92,12 +92,16 @@ describe('cua tool surface — the exact wired set', () => {
     assert.deepEqual(wired, [
       'cua_bring_to_front',
       'cua_click',
+      'cua_double_click',
+      'cua_drag',
       'cua_get_accessibility_tree',
       'cua_get_window_state',
       'cua_health_report',
       'cua_list_apps',
       'cua_list_windows',
       'cua_press_key',
+      'cua_right_click',
+      'cua_scroll',
       'cua_set_value',
       'cua_type_text',
     ], 'the wired cua_* set changed — update this list deliberately, and check the new tool is '
@@ -155,6 +159,11 @@ describe('cua tool surface — tiers are explicit choices', () => {
     assert.equal(tierOf('cua_press_key'), TIER_TABLE.send_key);
     assert.equal(tierOf('cua_set_value'), TIER_TABLE.ui_type);
     assert.equal(tierOf('cua_type_text'), TIER_TABLE.ui_type);
+    // Phase 3 pointer acts: same blast-radius class as their pc-child twins.
+    assert.equal(tierOf('cua_double_click'), TIER_TABLE.click_at);
+    assert.equal(tierOf('cua_right_click'), TIER_TABLE.right_click_at);
+    assert.equal(tierOf('cua_drag'), TIER_TABLE.drag);
+    assert.equal(tierOf('cua_scroll'), TIER_TABLE.scroll_at);
   });
 
   it('every new tool has its OWN TIER_TABLE entry, not just a tierOf() that happens to be 3', () => {
@@ -162,7 +171,8 @@ describe('cua tool surface — tiers are explicit choices', () => {
     // false green BUG-102 was: it cannot distinguish "chosen T3" from
     // "nobody chose anything". hasOwn is the question that matters.
     for (const name of ['cua_list_apps', 'cua_health_report', 'cua_get_accessibility_tree',
-      'cua_set_value', 'cua_press_key', 'cua_type_text']) {
+      'cua_set_value', 'cua_press_key', 'cua_type_text',
+      'cua_double_click', 'cua_right_click', 'cua_drag', 'cua_scroll']) {
       assert.ok(Object.hasOwn(TIER_TABLE, name),
         name + ' has no TIER_TABLE entry — it is resolving to the T3 fail-safe, not a decision');
     }

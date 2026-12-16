@@ -24,20 +24,24 @@ describe('effectors/from-cua — registration', function() {
     };
     var fromCua = require('../src/core/effectors/from-cua');
     var out = fromCua.registerFromCua(fakeHub);
-    assert.equal(out.count, 10);
-    assert.equal(registered.length, 10);
+    assert.equal(out.count, 14);
+    assert.equal(registered.length, 14);
     // effectorFromTool wraps the tool into the canonical Effector shape whose
     // identifier field is .id (adapter.js:12), so assert against that.
     var ids = registered.map(function(t) { return t.id; }).sort();
     assert.deepEqual(ids, [
       'cua_bring_to_front',
       'cua_click',
+      'cua_double_click',
+      'cua_drag',
       'cua_get_accessibility_tree',
       'cua_get_window_state',
       'cua_health_report',
       'cua_list_apps',
       'cua_list_windows',
       'cua_press_key',
+      'cua_right_click',
+      'cua_scroll',
       'cua_set_value',
       'cua_type_text'
     ]);
@@ -88,5 +92,22 @@ describe('effectors/from-cua — OFFLINE HONESTY', function() {
     var r = await click.fn({ element_index: 0, pid: 1234 });
     assert.equal(r.ok, false);
     assert.equal(typeof r.result, 'string');
+  });
+
+  it('the four pointer acts return ok:false with a hint while offline', async function() {
+    var fromCua = require('../src/core/effectors/from-cua');
+    var calls = {
+      cua_double_click: { pid: 1234, element_index: 0, window_id: 77 },
+      cua_right_click: { pid: 1234, element_index: 0, window_id: 77 },
+      cua_drag: { pid: 1234, from_x: 1, from_y: 1, to_x: 2, to_y: 2 },
+      cua_scroll: { pid: 1234, direction: 'down' },
+    };
+    for (var name of Object.keys(calls)) {
+      var tool = fromCua.TOOLS.filter(function(t) { return t.name === name; })[0];
+      var r = await tool.fn(calls[name]);
+      assert.equal(r.ok, false, name + ' must not report success while OFFLINE');
+      assert.equal(typeof r.result, 'string');
+      assert.match(r.result, /cua-driver is OFFLINE/, name + ' must name the offline state');
+    }
   });
 });

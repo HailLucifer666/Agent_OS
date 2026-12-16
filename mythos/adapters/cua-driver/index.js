@@ -63,7 +63,7 @@ const COMMAND_TIMEOUT_MS = 15000;
 // `bring_to_front` is deliberately NOT here. It moves foreground focus, so it is
 // not read-only, but it injects nothing and is idempotent: running it twice
 // leaves the same window in front. The set is input injection, not side effects.
-const INPUT_INJECTING_TOOLS = new Set(['click', 'press_key', 'type_text']);
+const INPUT_INJECTING_TOOLS = new Set(['click', 'double_click', 'right_click', 'drag', 'scroll', 'press_key', 'type_text']);
 // `set_value` is deliberately NOT in that set, and the distinction is the whole
 // reason the set exists. It writes through UIA's ValuePattern: a pattern call on
 // an addressed element, with no keystrokes and no pointer movement. Nothing is

@@ -623,10 +623,16 @@ describe('forward guards', () => {
   });
 
   test('every desktop input tool the prompt covers maps to a gated command, and is a real tool', () => {
-    for (const name of ['ui_type', 'ui_click', 'click_at', 'right_click_at', 'scroll_at', 'drag', 'send_key', 'see_and_click', 'cua_click']) {
+    const cuaTools = ['cua_click', 'cua_double_click', 'cua_right_click', 'cua_drag', 'cua_scroll'];
+    for (const name of ['ui_type', 'ui_click', 'click_at', 'right_click_at', 'scroll_at', 'drag', 'send_key', 'see_and_click', ...cuaTools]) {
       assert.ok(Object.prototype.hasOwnProperty.call(inputTarget.SHAPES, name), name + ' has a prompt shape');
       assert.ok(TIER_TABLE[name] !== undefined, name + ' is a real tool');
-      for (const args of (name === 'cua_click' ? [{ pid: 5 }] : [{}, { pid: 5 }])) assert.ok(GUARDED.includes(inputTarget.SHAPES[name](args).cmd), name + ' -> ' + inputTarget.SHAPES[name](args).cmd);
+      // cua-driver tools are pid-addressed: with no pid their shape is null
+      // (the prompt reports it cannot check), and the adapter's own door refuses.
+      for (const args of (cuaTools.includes(name) ? [{ pid: 5 }] : [{}, { pid: 5 }])) assert.ok(GUARDED.includes(inputTarget.SHAPES[name](args).cmd), name + ' -> ' + inputTarget.SHAPES[name](args).cmd);
+    }
+    for (const name of cuaTools) {
+      assert.equal(inputTarget.SHAPES[name]({}), null, name + ' must not silently judge the foreground with no pid');
     }
   });
 

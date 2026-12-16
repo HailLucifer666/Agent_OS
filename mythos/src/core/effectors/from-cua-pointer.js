@@ -1,0 +1,246 @@
+'use strict';
+
+// effectors/from-cua-pointer.js — Phase 3 (2026-12-17) of the cua-driver tool
+// surface: the four pointer acts beyond `click` — double_click, right_click,
+// drag and scroll (BUG-483's "scheduled next" class).
+//
+// WHY ITS OWN MODULE. from-cua.js sits at 761 lines against the 800-line
+// ratchet in test/file-size-guard.test.js and is not an exception; four tool
+// declarations plus their argument builders would have pushed it over. The
+// factory takes its collaborators from from-cua.js instead of requiring the
+// adapter itself: test/cua-tool-surface-expansion.test.js swaps the adapter by
+// deleting from-cua.js from the require cache, so a second module holding its
+// own require-time adapter binding would keep the real adapter and the mock
+// would never reach these tools.
+//
+// EVIDENCE. Each act here returns evidence.unverified(ok(...), reason): the
+// driver accepting the request proves delivery to the driver, not a changed
+// world, and there is no oracle for a pointer act in this module. (Slice 4
+// adds an optional expect that runs an OCR settleForChange.)
+//
+// ARGUMENT SCHEMA comes from `cua-driver describe <tool>` on 0.12.6, not from
+// memory. pid is absent from drag/scroll's driver-required sets (they accept a
+// desktop scope), but the adapter's input gate refuses every non-read tool
+// without a pid — exposing a pid-less mode here would only produce a refusal
+// one layer down, with a worse sentence.
+//
+// Fields deliberately NOT exposed: `session` (MYTHOS has no session concept),
+// `from_zoom` (the driver's `zoom` tool is deferred, so no caller can produce
+// the zoom image those flags refer to), `scope: 'desktop'` (pid-less; the input
+// gate refuses it), and on scroll `element_index`/`element_token` (the driver's
+// own schema documents both as a no-op on Windows).
+
+function makeCuaPointerTools(deps) {
+  var cuaDriver = deps.cuaDriver;
+  var evidence = deps.evidence;
+  var coerceWindowId = deps.coerceWindowId;
+  var windowGuidance = deps.windowGuidance;
+  var fetchAndCacheWindows = deps.fetchAndCacheWindows;
+  var formatWindowList = deps.formatWindowList;
+  var cuaErrText = deps.cuaErrText;
+  var offlineFail = deps.offlineFail;
+  var requireOnline = deps.requireOnline;
+
+  function ok(result) { return { ok: true, result: result }; }
+  function fail(result) { return { ok: false, result: result }; }
+
+  // Common fields every pointer act carries. `pid` is validated by each caller
+  // before this runs; window_id is coerced the same way cua_click does so the
+  // numeric string "854628" becomes an integer (BUG-109).
+  function baseArgs(p) {
+    var args = { pid: p.pid };
+    if (p.window_id !== undefined && p.window_id !== null) args.window_id = coerceWindowId(p.window_id);
+    if (p.delivery_mode) args.delivery_mode = p.delivery_mode;
+    return args;
+  }
+
+  function missingPid(toolName) {
+    return fail(toolName + ' requires pid — the window has to be identified before pointer input goes into it. ' + windowGuidance());
+  }
+
+  // double_click and right_click share one addressing contract from the
+  // driver: EITHER element_index (plus window_id; element_token takes
+  // precedence when both are given) OR x and y in window-local screenshot
+  // pixels — never both. Validating here turns a driver round-trip into a
+  // sentence the model can act on before any input is sent.
+  function clickArgs(toolName, p) {
+    var args = baseArgs(p);
+    var hasIndex = p.element_index !== undefined && p.element_index !== null;
+    var hasToken = typeof p.element_token === 'string' && p.element_token !== '';
+    var hasX = p.x !== undefined && p.x !== null;
+    var hasY = p.y !== undefined && p.y !== null;
+    if ((hasIndex || hasToken) && (hasX || hasY)) {
+      return { error: toolName + ' takes either element_index/element_token or x and y, not both.' };
+    }
+    if (hasIndex || hasToken) {
+      if (hasIndex) args.element_index = p.element_index;
+      if (hasToken) args.element_token = p.element_token;
+      return { args: args };
+    }
+    if (hasX || hasY) {
+      if (typeof p.x !== 'number' || typeof p.y !== 'number') {
+        return { error: toolName + ' requires both x and y as numbers (window-local screenshot pixels).' };
+      }
+      args.x = p.x;
+      args.y = p.y;
+      return { args: args };
+    }
+    return { error: toolName + ' requires element_index (from cua_get_window_state, with window_id) or both x and y (window-local screenshot pixels).' };
+  }
+
+  // The one door for a pointer act's driver call: driver error unwrapped with
+  // live-window guidance, then evidence.unverified — the driver accepting the
+  // request is not an oracle for what the pointer did.
+  async function sendPointer(driverTool, args, didWhat) {
+    var r = await cuaDriver.invoke(driverTool, args);
+    if (!r || !r.ok) {
+      var guidanceWindows = await fetchAndCacheWindows();
+      return fail(cuaErrText(r && r.result, 'cua-driver ' + driverTool + ' failed')
+        + (guidanceWindows ? ' ' + formatWindowList(guidanceWindows) : ''));
+    }
+    return evidence.unverified(ok(r.result),
+      didWhat + ' — the driver accepted the request, but nothing here reads back what it did');
+  }
+
+  async function cua_double_click(params) {
+    if (!requireOnline()) return offlineFail();
+    var p = params || {};
+    if (p.pid === undefined || p.pid === null) return missingPid('cua_double_click');
+    var built = clickArgs('cua_double_click', p);
+    if (built.error) return fail(built.error);
+    var where = built.args.element_index !== undefined
+      ? 'element ' + built.args.element_index
+      : (built.args.element_token ? 'element ' + built.args.element_token : '(' + built.args.x + ',' + built.args.y + ')');
+    return sendPointer('double_click', built.args, 'double-clicked ' + where + ' in pid ' + p.pid);
+  }
+
+  async function cua_right_click(params) {
+    if (!requireOnline()) return offlineFail();
+    var p = params || {};
+    if (p.pid === undefined || p.pid === null) return missingPid('cua_right_click');
+    var built = clickArgs('cua_right_click', p);
+    if (built.error) return fail(built.error);
+    var where = built.args.element_index !== undefined
+      ? 'element ' + built.args.element_index
+      : (built.args.element_token ? 'element ' + built.args.element_token : '(' + built.args.x + ',' + built.args.y + ')');
+    return sendPointer('right_click', built.args, 'right-clicked ' + where + ' in pid ' + p.pid);
+  }
+
+  async function cua_drag(params) {
+    if (!requireOnline()) return offlineFail();
+    var p = params || {};
+    if (p.pid === undefined || p.pid === null) return missingPid('cua_drag');
+    if (typeof p.from_x !== 'number' || typeof p.from_y !== 'number'
+      || typeof p.to_x !== 'number' || typeof p.to_y !== 'number') {
+      return fail('cua_drag requires from_x, from_y, to_x and to_y as numbers (window-local screenshot pixels).');
+    }
+    var args = baseArgs(p);
+    args.from_x = p.from_x;
+    args.from_y = p.from_y;
+    args.to_x = p.to_x;
+    args.to_y = p.to_y;
+    if (p.button) args.button = p.button;
+    if (typeof p.duration_ms === 'number') args.duration_ms = p.duration_ms;
+    if (typeof p.steps === 'number') args.steps = p.steps;
+    return sendPointer('drag', args,
+      'dragged from (' + p.from_x + ',' + p.from_y + ') to (' + p.to_x + ',' + p.to_y + ') in pid ' + p.pid);
+  }
+
+  var SCROLL_DIRECTIONS = ['up', 'down', 'left', 'right'];
+
+  async function cua_scroll(params) {
+    if (!requireOnline()) return offlineFail();
+    var p = params || {};
+    if (p.pid === undefined || p.pid === null) return missingPid('cua_scroll');
+    if (SCROLL_DIRECTIONS.indexOf(p.direction) === -1) {
+      return fail('cua_scroll requires direction: up, down, left or right.');
+    }
+    if (p.by !== undefined && p.by !== null && p.by !== 'line' && p.by !== 'page') {
+      return fail('cua_scroll by must be "line" or "page".');
+    }
+    var hasX = p.x !== undefined && p.x !== null;
+    var hasY = p.y !== undefined && p.y !== null;
+    if ((hasX || hasY) && (typeof p.x !== 'number' || typeof p.y !== 'number')) {
+      return fail('cua_scroll requires both x and y as numbers (window-local screenshot pixels) when either is given.');
+    }
+    var args = baseArgs(p);
+    args.direction = p.direction;
+    if (typeof p.amount === 'number') args.amount = p.amount;
+    if (p.by) args.by = p.by;
+    if (hasX) {
+      args.x = p.x;
+      args.y = p.y;
+    }
+    return sendPointer('scroll', args, 'scrolled ' + p.direction + ' in pid ' + p.pid);
+  }
+
+  // Params use the repo's param-spec convention: "(optional)" marks a field
+  // the voice layer omits from `required`; everything else is required there
+  // and presence-checked by adapter.validate().
+  var TOOLS = [
+    {
+      name: 'cua_double_click',
+      description: 'Double-click a control in a named window via the cua-driver. Address it with element_index from cua_get_window_state (with window_id, or the snapshot-scoped element_token), or with x and y in the window\'s screenshot pixels. pid is required: the window has to be identified before input goes into it. Reports unverified — nothing here reads back the effect of a double-click.',
+      params: {
+        pid: 'number - window process ID',
+        window_id: 'string (optional) - window identifier; required by the driver when element_index is given',
+        element_index: 'number (optional) - element index from cua_get_window_state',
+        element_token: 'string (optional) - snapshot-scoped element handle from cua_get_window_state; carries its own window_id',
+        x: 'number (optional) - window-local screenshot x coordinate; pair with y instead of element_index',
+        y: 'number (optional) - window-local screenshot y coordinate; pair with x',
+        delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
+      },
+      danger: true, driver_tool: 'double_click', read_only: false, injects_input: true, fn: cua_double_click,
+    },
+    {
+      name: 'cua_right_click',
+      description: 'Right-click a control in a named window via the cua-driver. Address it with element_index from cua_get_window_state (with window_id, or the snapshot-scoped element_token), or with x and y in the window\'s screenshot pixels. pid is required: the window has to be identified before input goes into it. Reports unverified — nothing here reads back the effect of a right-click.',
+      params: {
+        pid: 'number - window process ID',
+        window_id: 'string (optional) - window identifier; required by the driver when element_index is given',
+        element_index: 'number (optional) - element index from cua_get_window_state',
+        element_token: 'string (optional) - snapshot-scoped element handle from cua_get_window_state; carries its own window_id',
+        x: 'number (optional) - window-local screenshot x coordinate; pair with y instead of element_index',
+        y: 'number (optional) - window-local screenshot y coordinate; pair with x',
+        delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
+      },
+      danger: true, driver_tool: 'right_click', read_only: false, injects_input: true, fn: cua_right_click,
+    },
+    {
+      name: 'cua_drag',
+      description: 'Press-drag-release gesture inside one named window via the cua-driver, from (from_x, from_y) to (to_x, to_y) in window-local screenshot pixels. pid is required. Optional button (left, right, middle), duration_ms, steps, window_id and delivery_mode. Reports unverified — nothing here reads back where the drag ended.',
+      params: {
+        pid: 'number - window process ID',
+        from_x: 'number - drag-start x in window-local screenshot pixels',
+        from_y: 'number - drag-start y in window-local screenshot pixels',
+        to_x: 'number - drag-end x in window-local screenshot pixels',
+        to_y: 'number - drag-end y in window-local screenshot pixels',
+        window_id: 'string (optional) - window identifier',
+        button: 'string (optional) - left (default), right or middle',
+        duration_ms: 'number (optional) - wall-clock duration of the drag path, default 500',
+        steps: 'number (optional) - intermediate move events, default 20',
+        delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
+      },
+      danger: true, driver_tool: 'drag', read_only: false, injects_input: true, fn: cua_drag,
+    },
+    {
+      name: 'cua_scroll',
+      description: 'Scroll the focused region of a named window via the cua-driver. direction is required: up, down, left or right. Optional amount (ticks, default 3), by (line or page), x and y in window-local screenshot pixels to target a nested scroll surface, window_id and delivery_mode. pid is required. Reports unverified — nothing here reads back that the content moved.',
+      params: {
+        pid: 'number - window process ID',
+        direction: 'string - up, down, left or right',
+        window_id: 'string (optional) - window identifier',
+        amount: 'number (optional) - scroll ticks, 1 to 50, default 3',
+        by: 'string (optional) - line (default) or page',
+        x: 'number (optional) - window-local screenshot x coordinate of a nested scroll surface; pair with y',
+        y: 'number (optional) - window-local screenshot y coordinate; pair with x',
+        delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
+      },
+      danger: false, driver_tool: 'scroll', read_only: false, injects_input: true, fn: cua_scroll,
+    },
+  ];
+
+  return TOOLS;
+}
+
+module.exports = { makeCuaPointerTools };

@@ -69,6 +69,11 @@ function pidOf(v) {
 // foreground when the input is sent, after that focus. Without a pid, the
 // input goes to whatever is in front, and that is what is judged.
 function toWindowOf(pid) { return pid ? { cmd: 'ui_click', pid } : { cmd: 'send_key', key: 'x' }; }
+// cua-driver tools are pid-addressed, never foreground-addressed: the window
+// that receives their input is the pid's window. No pid -> null, so the prompt
+// reports that it could not check even though cua-driver's own door refuses it
+// first; judging the foreground here is the B2e bug (see cua_click's note).
+function cuaWindowOf(a) { const pid = pidOf(a.pid); return pid ? { cmd: 'ui_click', pid } : null; }
 const SHAPES = {
   ui_type: (a) => toWindowOf(pidOf(a.pid) || implicitTarget.get()),
   send_key: (a) => toWindowOf(pidOf(a.pid)),
@@ -85,7 +90,14 @@ const SHAPES = {
   // nothing true to show the operator (B2e review, 2026-09-30: judging the
   // foreground let a click reach a background HUD). cua-driver's own door
   // (adapters/cua-driver/index.js) refuses the same call.
-  cua_click: (a) => (pidOf(a.pid) ? { cmd: 'ui_click', pid: pidOf(a.pid) } : null),
+  cua_click: cuaWindowOf,
+  // Phase 3 (2026-12-17) pointer acts: same pid-addressed window as cua_click,
+  // so the same shape — a missing pid yields null and the prompt says why
+  // rather than silently judging the foreground.
+  cua_double_click: cuaWindowOf,
+  cua_right_click: cuaWindowOf,
+  cua_drag: cuaWindowOf,
+  cua_scroll: cuaWindowOf,
 };
 // Keystroke tools whose approved window must be brought forward before they run:
 // the operator's click on Approve leaves MYTHOS's own window in front, where the

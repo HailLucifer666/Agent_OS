@@ -39,6 +39,11 @@ test('acting cua tools keep the tier of their pc-child equivalents', () => {
   // session-grantable) — autonomous clicking stays elevated.
   assert.equal(tierOf('cua_bring_to_front'), TIER_TABLE.focus_window);
   assert.equal(tierOf('cua_click'), TIER_TABLE.click_at);
+  // Phase 3 (2026-12-17) pointer acts: same class as their pc-child twins.
+  assert.equal(tierOf('cua_double_click'), TIER_TABLE.click_at);
+  assert.equal(tierOf('cua_right_click'), TIER_TABLE.right_click_at);
+  assert.equal(tierOf('cua_drag'), TIER_TABLE.drag);
+  assert.equal(tierOf('cua_scroll'), TIER_TABLE.scroll_at);
 });
 
 test('every registered cua_* tool has an explicit TIER_TABLE entry', () => {

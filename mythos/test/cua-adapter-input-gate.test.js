@@ -105,6 +105,22 @@ describe('input-injection classification — the timeout-kill budget charges the
     assert.equal(child.killed, true);
   });
 
+  it('kills the driver for the pointer acts — pointer input in flight cannot be recalled', async () => {
+    for (const [tool, args] of [
+      ['double_click', { pid: 1, element_index: 4, window_id: 1 }],
+      ['right_click', { pid: 1, element_index: 4, window_id: 1 }],
+      ['drag', { pid: 1, from_x: 1, from_y: 2, to_x: 3, to_y: 4 }],
+      ['scroll', { pid: 1, direction: 'down' }],
+    ]) {
+      const { r, child } = await wedgeAndTimeOut(tool, args);
+      assert.equal(r.ok, false, tool + ' should time out against a wedged driver');
+      assert.equal(r.timedOut, true);
+      assert.equal(child.killed, true,
+        tool + ' is input-injecting — a wedged call must kill the driver so it cannot land after the caller was told it failed');
+      adapter.shutdownCuaDriver();
+    }
+  });
+
   it('does NOT kill the driver for set_value — a ValuePattern write is not input in flight', async () => {
     const { r, child } = await wedgeAndTimeOut('set_value', { pid: 1, value: 'x' });
     assert.equal(r.ok, false);
@@ -171,6 +187,10 @@ describe('the adapter refuses an act aimed at MYTHOS\'s own window', () => {
       ['type_text', { text: 'hi', pid: 7 }],
       ['press_key', { key: 'return', pid: 7 }],
       ['set_value', { pid: 7, value: 'x' }],
+      ['double_click', { pid: 7, element_index: 4, window_id: 2 }],
+      ['right_click', { pid: 7, element_index: 4, window_id: 2 }],
+      ['drag', { pid: 7, from_x: 1, from_y: 2, to_x: 3, to_y: 4 }],
+      ['scroll', { pid: 7, direction: 'down' }],
     ];
     for (const [tool, args] of calls) {
       const r = await adapter.invoke(tool, args);

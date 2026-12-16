@@ -192,6 +192,11 @@ const DEFAULT_ALLOWLIST = [
   // sends the model to a tool it cannot call.
   'cua_list_apps','cua_health_report','cua_get_accessibility_tree',
   'cua_press_key','cua_set_value','cua_type_text',
+  // Phase 3 (2026-12-17) — the cua pointer acts, reachable on the same rule:
+  //   cua_double_click/cua_right_click/cua_drag/cua_scroll <- click_at,
+  //   right_click_at, drag, scroll_at — all reachable twins. Their counterpart
+  //   read tools (cua_list_windows, cua_get_window_state) are already above.
+  'cua_double_click','cua_right_click','cua_drag','cua_scroll',
   // whatsapp_send was missing while its sibling gmail_send was present, so MYTHOS
   // truthfully answered "I don't currently have a tool to send WhatsApp messages"
   // and then improvised with ui_type into whatever box had focus. app_reply is the
@@ -427,6 +432,10 @@ const ACT_TOOL_READ_COUNTERPARTS = {
   see_and_click: ['ui_elements'],
   cua_click: ['cua_list_windows', 'cua_get_window_state'],
   cua_bring_to_front: ['cua_list_windows', 'cua_get_window_state'],
+  cua_double_click: ['cua_list_windows', 'cua_get_window_state'],
+  cua_right_click: ['cua_list_windows', 'cua_get_window_state'],
+  cua_drag: ['cua_list_windows', 'cua_get_window_state'],
+  cua_scroll: ['cua_list_windows', 'cua_get_window_state'],
   set_volume: ['get_volume'],
   media_key: ['get_volume'],
   // 2026-08-14: write_file joined the allowlist so "save it as X" is expressible
