@@ -1,0 +1,254 @@
+# PLAN — Desktop/CUA parity (2026-12-16)
+
+Slice plan for the desktop/CUA targeting loop in MYTHOS. This is a working plan, not
+a fourth roadmap; the three roadmap documents in `mythos/Plans/` keep precedence for
+existing scope. Base branch: `feat/cua-tool-surface` (two unmerged commits
+`a73c9dd9`, `c75186d0`). Operator owns merges, tags and pushes.
+
+## Operator decisions (already taken)
+
+- Live screen frames: **opt-in + burst**. Default stays off; no always-on streaming.
+- OpenSky: **port code with MIT notice** — do not replace cua-driver and do not fork
+  the OpenSky app.
+- Model-facing controls: **numbered list only** — no on-screen badge overlay.
+
+## Non-goals
+
+- Do not replace cua-driver or fork the OpenSky app.
+- Do not add a Skydive-style annotation/drawing overlay, audio-streaming changes, or
+  macOS/Linux desktop support.
+- Do not wire cua's browser-family tools (`from-browser.js` owns CDP).
+- Do not change `main`; every slice is its own branch/PR stacked on
+  `feat/cua-tool-surface`, merge order bottom-up. One purpose per PR.
+- Leave unrelated open rows (BUG-469, 477, 476, 472) alone.
+
+## Process
+
+- Read `kee` / `devteam` implement playbook; run gates A–F and `/kee preflight`
+  before calling any slice PR ready.
+- Each slice: contract with executable acceptance checks, failing test watched red
+  for the stated reason, mutation probes recorded in the test header, full suite
+  with `MYTHOS_PORT=4999 EDGE_TTS_PORT=5099 EDGE_TTS_URL=http://127.0.0.1:5099`
+  and long-form `TEMP`/`TMP`, `npm run docs:check`, and a live check.
+- Never alter the harness or hand-edit test counts; run
+  `node scripts/sync-test-count.js --write` when counts change.
+
+---
+
+## Slice 0 — Measure the premise / reproduce (COMPLETE 2026-12-16; no production code)
+
+Baseline before any slice: `cd mythos && node --test` (with the env overrides
+above) = **9,046 tests, 9,042 pass, 0 fail, 4 skipped, 0 todo, exit 0, 165.9 s**.
+Evidence: `mythos/.cache/desktop-audit-2026-12-16/baseline-full-suite.log`.
+Documentation gate after the BUGS rows and this plan: `cd mythos && npm run docs:check`
+exit 0, full suite 9,046/9,042/0/4, with the generated `index.html` register and
+capability-map islands rewritten (`docs-check-final2.log`).
+
+Live setup: `node src/main.js` with `MYTHOS_TEST_HATCH=1` on loopback (port 4478),
+cua-driver binary 0.12.6, pc-child ONLINE, isolated Brave profile against a local
+probe page (`chromium-probe.html`: en-dash title, `Watch video` button with a
+visible result, nested deep control, below-the-fold target at y≈3170) and blank
+Notepad. All probes went through the running app's WS test hatch →
+`dispatchAction`, except the independent PowerShell controls used to isolate the
+input bug. Raw evidence stays gitignored under
+`mythos/.cache/desktop-audit-2026-12-16/`.
+
+### Reproduction table (2026-12-16, live)
+
+| Probe | Result (measured) | Verdict / mechanism |
+|---|---|---|
+| `cua-driver health_report` | 247 ms; `overall: ok`, version 0.12.6, 8 checks, platform win32; binary version check passes. | Driver healthy. |
+| Live screen config (`/api/config/s2s`) | `LIVE_SCREEN_SHARE_ENABLED=false` (default), `LIVE_SCREEN_FPS=0.5` (default), quality 0.6; all keys origin `default`, no `.env` override. | Premise confirmed: screen sharing off and 0.5 fps baseline. |
+| `cua_get_window_state` latency (Brave 32 elements) | First call after focus **10,429 ms**; next two **410 ms**, **398 ms**. Notepad (44 elements): **693 ms**. | A cold snapshot reproduces the 10–14 s latency window from BUG-439. |
+| `cua_click` across batches (fresh state → later call) | Fresh snapshot element 24 (`Got it`); separate call `cua_click` 777 ms → post_message click at (905,119); OCR afterwards has no `Got it`. Also a 50 ms-concurrent `cua_get_window_state` + `cua_click`: state 699 ms, click 1,027 ms, no stale error; click reported `effect:unverifiable`, OCR still showed `Deep action idle`. | Sequential cross-batch click after a fresh snapshot works and dismisses its target. Concurrent probe did not reproduce the stale-index error; ordering latch still required (Slice 4). |
+| `ui_elements` shallow vs deep (Chromium) | depth 2: 109 ms, 3 elements, `truncated:1`, max path 1. depth 16: 540 ms, 74 elements, max path 9; `Deep Chromium Action` is a Hyperlink at path `["1","0","0","1","1","0","1","4"]`. | Shallow walk truncates before web content; depth 16 reaches it. |
+| `ui_click` on deep Chromium control | `ui_click({pid, name:"Deep Chromium Action"})`: 2,435 ms, `ok:true`, `unverified:true`, reason `invoke-side-effect ... before windows 1, children 2 ... after windows 1, children 2 ...`. OCR immediately after: `Deep Chromium Action Activated`. Same for `Watch video`: `unverified:true` but OCR shows `Now watching: Zoom Zoom`. | Invoke path reaches the Chromium control and works, but the UIA oracle only watches top-level window/child counts and reports a false negative. New BUG-486. |
+| `see_and_click` on Chromium (`Watch video`, `expect:"Now watching: Zoom Zoom"`) | 1,949 ms then 1,676 ms; `ok:true`, `unverified:true`, `clicked:"Watch video"` at (172,376); reason "screen reads exactly the same afterwards". OCR confirms the status text never appeared. | Grounding succeeded; delivery failed. Root cause BUG-485 (`click_at` is a no-op). |
+| `see_and_click` on Chromium en-dash title (query hyphen) | 1,740 ms; matched `Tyga, Ariana Grande – Zoom Zoom` at (393,213), `unverified:true`. | Current shared normalizer folds the dash on this sample; no "cannot see" failure. |
+| `see_and_click` on Notepad | 1,551 ms; `clicked:"Untitled"` at (1366,260), `unverified:true`; OCR unchanged. | Found label and reported no change (click no-op). Note: Win11 Notepad restored pre-existing operator tabs alongside the new active `Untitled` document; only the active blank tab was read, never any other tab. |
+| `click_at` at visible title, `expect:"Below Fold Target Activated"` | 2,035 ms (3 attempts); `ok:true`, `unverified:true`; cursor was not at the target and OCR was identical. | `click_at` reports `clicked:true` while no click is delivered (BUG-485). |
+| `click_at` at below-fold target coordinates (202,3200) | 7 ms; `ok:false`, `target-refused: Nothing was sent: the window under the point could not be identified (no window is there).` | Truthful refusal for an off-screen point. |
+| `click_at` with description `expect:"Video starts playing"` | 2,999 ms; `ok:true`, `unverified:true`; reason includes `"Video starts playing" reads like a description ... not checkable`. | Description-expect wording is honest (Slice 3 keeps it). |
+| Root cause of missed clicks | PowerShell 5.1: constructing `NativeInput+INPUT` elements and assigning `$inputs[0].type` / `$inputs[0].u.mi.dx` does not persist (readback `type=0 flags=0 dx=0`); `SendInput` still returned 3, `Click-AtScreenCoords` ignores the return, `Handle-ClickAt` returns `clicked:true`. Standalone `SetCursorPos` + `mouse_event` at the same point changed the page text. | New BUG-485. Same construction is used by `Send-VkKey*`, `Send-VkCombo`, `Handle-ScrollAt`, `Handle-RightClickAt` and `Handle-Drag`. |
+| `screen_look` latency | 849 ms, `ok:false`: "Vision providers are offline — cannot describe the screen." Log: Mistral 429 rate limit; Ollama vision models `400 does not support chat`; 3 attempts, 697 ms vision.call. | Vision latency not measurable in this session; environment limit, not a code regression. |
+
+### Measurement-side lessons
+
+- The original BUG-471 "dash mismatch" did not reproduce on this fixture: the
+  current `normalizeOcrText` already folds en dash to hyphen. The missed clicks
+  reproduced for a different, deeper reason (BUG-485).
+- `ui_click`'s reported unverified state on Chromium is a false negative for the
+  action (OCR proves the DOM change), so Slice 4's evidence work must not treat
+  `unverified` as proof the click failed.
+- Slice 3/4 live verification of `see_and_click` / `click_at` is blocked until
+  BUG-485 is fixed; its PowerShell struct construction fix belongs before or with
+  the click-at work.
+- The Notepad target is not isolated by pid on Win11: `launch_app("notepad")`
+  restored the operator's pre-existing tabs and added a fresh `Untitled` tab.
+  Future probes must scope to the active blank tab or use an owned scratch host,
+  never a title/pid match (same class as BUG-482).
+
+---
+
+## Slice 1 — Wire cua pointer acts (BUG-483 "scheduled next")
+
+- `mythos/src/core/effectors/from-cua.js`: add `cua_double_click`,
+  `cua_right_click`, `cua_drag`, `cua_scroll` using exact driver tool names from
+  `cua-driver list-tools` (`double_click`, `right_click`, `drag`, `scroll`) and
+  driver argument schema. Keep `launch_app` deferred unless a live probe shows it
+  beats pc-child's `launch_app`; record the decision in BUG-483's class table.
+- `mythos/adapters/cua-driver/index.js`: add input-injecting names to
+  `INPUT_INJECTING_TOOLS`; keep `READ_ONLY_TOOLS`/`CUA_NOT_INPUT` derived equality
+  intact.
+- `mythos/src/core/effectors/input-target.js` `SHAPES`: add pid-required shapes
+  mirroring `cua_click`; no silent null.
+- `mythos/src/core/leash/tiers.js` `TIER_TABLE`: explicit entries mirroring
+  pc-child counterparts (`right_click_at:3`, `drag:3`, scroll tier as `scroll_at`);
+  cua-coverage and tier-conformance tests force this.
+- `mythos/src/core/voice/live-tools.js`: add to `DEFAULT_ALLOWLIST` and
+  `ACT_TOOL_READ_COUNTERPARTS` (`→ cua_list_windows`, `cua_get_window_state`).
+- Tests: update `test/from-cua.test.js` exact id list/count,
+  `test/cua-tool-surface-expansion.test.js` wired-set/declaration assertions,
+  `test/cua-adapter-input-gate.test.js`; add behavior tests with mocked driver
+  (passthrough args, offline, driver error) and backend-message test; mutation
+  probes recorded in test headers. Update BUG-483 row/table.
+
+## Slice 2 — OpenSky controls port: bounded snapshot + numbered tools
+
+Port (not fork) `app/controls/windows.js` + `numbers.js` under MIT; retain notice
+in adapted files; add OpenSky entry in `mythos/THIRD_PARTY_NOTICES.md` (URL, MIT,
+copyright, what was adapted).
+
+- **PS (`mythos/adapters/pc-child/ps-automation.ps1`)** — add commands next to
+  existing `Walk-UIA`/`Handle-UiElements`/`Handle-UiClick`, reusing
+  `Resolve-TargetWindow`/`Find-UIAWindow` and the pattern ladder:
+  - `controls_snapshot`: active window (`GetForegroundWindow`) or given pid/hwnd;
+    bounded walk (600 ms budget, ≤512 nodes, depth 32, ≤96 returned, role allowlist
+    Button/Hyperlink/TabItem/CheckBox/RadioButton/MenuItem/Switch; exclude
+    disabled/offscreen/password/Edit/ComboBox/Spinner); returns `snapshotId`, window
+    `{pid,title,hwnd}`, controls `[{index, token, role, name, rect}]` with stable
+    hashed identity; snapshot in PS process memory, 20 s TTL; new snapshot
+    supersedes old.
+  - `controls_click {snapshot, index, token}`: input gate via existing
+    `Test-InputAllowed`/`Test-InputLandingAllowed` (register in cmd lists by
+    shape); re-validate snapshot alive + window still foreground/same + hit-test
+    matches cached identity + enabled; invoke via existing UIA pattern ladder;
+    return `ui-pattern-state` oracle evidence; structured stale/refusal errors,
+    never fabricated success.
+  - Dispatch arms; `Write-Response` id echo unchanged.
+- **JS** — new `mythos/src/core/effectors/from-desktop-pick.js` + pure
+  `desktop-pick-model.js` (numbering, cap 48, collision skip 36×32px, expiry,
+  unique-match validation) and shared `desktop-snapshot.js` registry (maps
+  snapshotId → pid/hwnd for input-target):
+  - `desktop_controls` (T0 read; optional `pid`/`hwnd`): compact numbered list
+    (cap names; mark truncation structurally like `ui-target.truncationAdvice`);
+    register in `mythos/src/main.js`.
+  - `desktop_click` (T3 act; `snapshot`, `index`, optional `expect`):
+    `input-target.js` SHAPES resolves snapshot→pid; delegates to pc-child; if
+    `expect`, reuse `see-and-click-settle.settleForChange` + `clickVerdict` for
+    OCR proof; otherwise trust only PS UIA oracle, else `evidence.unverified` with
+    reason. Add to `tiers.js`, `live-tools.js` allowlist + counterpart
+    (`desktop_click → desktop_controls`), reuse existing oracles (`ui-pattern-state`,
+    `ocr`) — no new oracle unless provably needed.
+- Tests: pure model unit tests (48 cap, expiry, collision, ambiguous/mismatched
+  index, bad token); effector tests mocked pc-child (offline, stale snapshot,
+  refusal surfaces, verified/unverified shape); PS source-shape tests via
+  `psFunctionBody` pinning bounded constants/role allowlist; mutations (a)-(n)
+  recorded. Live probe: Chromium page (YouTube) and Notepad — snapshot → click →
+  oracle proves; two rapid snapshots force stale-token refusal; record in plan doc
+  + BUG row.
+
+## Slice 3 — Strict OCR matching + `see_and_click`/`click_at` fixes (BUG-471)
+
+- Port `pointing.js` matching rules into `mythos/src/core/effectors/ocr-text-match.js`
+  and `see-and-click-match.js`: normalize (lowercase, non-alphanumerics→space,
+  trim), strip leading "the", accept full phrase or phrase minus trailing
+  button/tab/link, match on full OCR line first (then normalized prefix/includes
+  fallback), require unique match, reject too-short/non-ASCII-excluded targets, keep
+  `looksLikeOutcomeDescription` refused. Windows.Media.Ocr has no per-word confidence,
+  so OpenSky's 0.78 gate is not portable without a new OCR dependency — do not add
+  one.
+- Fix BUG-471 failure modes measured in Slice 0: **BUG-485** (`click_at` no-op
+  from PowerShell INPUT struct construction — fix before live-verifying this slice),
+  exact line preference (title vs thumbnail), dash/quote normalization, `expect`
+  description handling. Reuse `click-at-evidence.makeClickAt`/`settleForChange`;
+  add regression tests matching the 2026-09-25 scenario (dash, quotes, ambiguous
+  title); mutation probes; live-verify with the app and update BUG-471.
+
+## Slice 4 — One honest action loop + ordering (BUG-439, BUG-441, BUG-468, BUG-486)
+
+- Extend evidence contract to new/cua acts: every input act returns `verifiedOk`
+  only with a real oracle; optional `expect` on cua acts runs `settleForChange`;
+  otherwise `evidence.unverified` with reason. Keep adapter/voice refusal wording
+  classes intact (tests may pin; update deliberately). Address BUG-486's
+  Chromium false-negative oracle rather than narrating a working click as failed.
+- BUG-439: reproduce first; make ordering unrepresentable — a per-cua-session
+  pending-read latch (in `from-cua.js` or the adapter's one door) so any `cua_*`
+  act waits for an in-flight `get_window_state`/`list_windows` promise before
+  dispatch; retain coded self-heal; unit-test with fake timers + mutation;
+  live-verify. Slice 0 measured a 10.4 s cold state and no reproduced stale error
+  in short probes; the latch is still required.
+- BUG-441: live-verify the coded narration fix in an attended session; if still
+  reproducing, fix in `narration-claims.js`/`live-tool-adapter.js` against the
+  operator's 2026-09-26 decision; add regression test.
+- BUG-468: make `open_web` YouTube newtab either produce a surface or refuse
+  honestly with a remedy (no newtab card without surface) — decide from code;
+  test; verify live.
+
+## Slice 5 — Live screen burst (opt-in + burst)
+
+- `mythos/src/core/config/schema.js`: add `LIVE_SCREEN_BURST_FPS` (number, default
+  2, min 1, max 4) and `LIVE_SCREEN_BURST_TAIL_MS` (number, default 3000, min 0,
+  max 30000). Keep `LIVE_SCREEN_SHARE_ENABLED` default false and `LIVE_SCREEN_FPS`
+  0.5. Document both in `.env.example` next to the Live screen-share block.
+- Server (`mythos/server/index.js`, `routes/config.js` `/api/config/s2s`): track
+  burst state around desktop-tool dispatch (derived selector: tool entries declare
+  `desktop: true`, exposed through `adapter.js` `describeMeta` and read from hub
+  catalog — not a typed list). On burst start/stop when a Live session is open and
+  sharing enabled, send WS rate message; `live-session.js` `sendVideoFrame` uses
+  burst interval while active and never arms idle. Cap/validation tests for bad
+  config.
+- Renderer (`mythos/ui/public/js/voice/screen-share.js`, `s2s-bridge.js`, `app.js`):
+  accept rate message, adjust capture timer (clamped to schema), burst tail
+  timer, clean stop on live-close; no capture-source change.
+- Tests: server burst start/tail/stop state machine, rate clamping, config schema
+  bounds, renderer pure timer logic; mutation probes; attended live check (log
+  shows 2 fps during a desktop tool, back to 0.5 after tail).
+
+## Slice 6 — Closeout
+
+- Update `BUGS.md` rows (BUG-483 table, 479/480 unchanged, 471, 439, 441, 468,
+  new rows including 485/486), `mythos/THIRD_PARTY_NOTICES.md` (OpenSky MIT),
+  this plan, `RESUME.md` pointer if applicable; run
+  `node scripts/sync-test-count.js --write` and `npm run docs:check`; final
+  full-suite counts; `/kee preflight` + independent reviewer agent on each PR.
+
+---
+
+## Verification (every slice)
+
+- Failing test first, watched red for the stated reason; mutation probes recorded
+  in the test header (target, expected failing test, adjacent cases that stay
+  green).
+- Targeted: `cd mythos && node --test <files>`; full:
+  `cd mythos && MYTHOS_PORT=4999 EDGE_TTS_PORT=5099 EDGE_TTS_URL=http://127.0.0.1:5099 node --test`
+  with long-form `TEMP`/`TMP`; `npm run docs:check`;
+  `node scripts/sync-test-count.js --write`.
+- Live: launch the Electron app and exercise each changed path —
+  `desktop_controls`/`desktop_click` on Chromium and Notepad; `cua_*` pointer
+  acts; `see_and_click` title/video; burst frames visible in
+  `mythos-server.log` + WS trace; re-run BUG-439/441/471/468 scenarios.
+- `/kee preflight` (`bash ~/.claude/skills/kee/scripts/preflight.sh --base <parent>`)
+  with every CHECK row answered by command+result; independent read-only reviewer
+  agent; no merge/push without operator.
+
+## Known limits (state in the write-up)
+
+- Windows-only; macOS/Linux desktop unchanged.
+- No OCR confidence gate (Windows OCR lacks it); no on-screen numbered badges; no
+  Skydive annotation/drawing.
+- Burst vision consumes billed image tokens only while enabled; default stays off.
+- Slice 3/4 live results depend on an attended session; anything not live-verified
+  stays `coded`/`blocked` in BUGS.md, not claimed fixed.
+- Slice 0 screen_look vision latency was unmeasurable because all configured
+  vision providers were offline (Mistral 429, Ollama models do not support chat).

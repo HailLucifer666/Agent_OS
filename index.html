@@ -343,7 +343,7 @@
 
 <script type="application/json" id="map-data">
 {
-  "generated": "2026-11-10",
+  "generated": "2026-12-17",
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
@@ -365,21 +365,21 @@
       "label": "withheld from voice",
       "tone": "warn",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-11-10"
+      "measuredAt": "2026-12-17"
     },
     "registered": {
       "value": 195,
       "label": "registered tools",
       "tone": "ok",
       "source": "computeEffectorTools()",
-      "measuredAt": "2026-11-10"
+      "measuredAt": "2026-12-17"
     },
     "voiceReachable": {
       "value": 134,
       "label": "reachable by voice",
       "tone": "ok",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-11-10"
+      "measuredAt": "2026-12-17"
     },
     "untriaged": {
       "value": 1,
@@ -650,7 +650,7 @@
         "screen_look"
       ],
       "ok": 7,
-      "f": 0,
+      "f": 1,
       "note": "LIVE 2026-09-25: found the requested video every time, in 3.5 to 4.6 s. All 6 results still arrived as injected text (it is on SLOW_TOOLS) and cut MYTHOS mid-sentence (BUG-457 residual). Vision over the screen. GREEN WITH CAVEAT: every recorded failure is historical and 26 consecutive calls have succeeded. The caveat is the free-tier daily cap.",
       "ev": "RE-MEASURED 2026-08-27 (Track D-3) against the live vault: 52 ok / 11 fail, not 49/11 -- and ALL ELEVEN FAILURES FALL BETWEEN 2026-08-06 AND 2026-08-18. Newest failure 2026-08-18T11:38:48; newest success 2026-08-24T20:12:01. Since 2026-08-19 there have been 26 look calls (screen_look + camera_look) across five separate days with 26 ok and 0 fail. Cause of the historical failures and why they stopped: B1 (2026-08-14) fixed two things -- an attempt hitting its own per-attempt timeout now feeds the cooldown decision (it previously matched none of the 429/5xx/network arms), and per-(provider,model) breakers escalate with x2 backoff so an all-day outage is skipped for minutes rather than re-paid every few minutes. The vision lane head is now google/gemini-3.5-flash-lite with NIM demoted to position 3; the 8s-per-look precedent the work order cites was NIM at position 0. Caveat, per the no-spend decision: google free tier caps at 10/day, so a heavy day still falls through to mistral."
     },
@@ -661,8 +661,8 @@
       "tools": [
         "screen_read_text"
       ],
-      "ok": 3,
-      "f": 0,
+      "ok": 20,
+      "f": 1,
       "note": "OCR of the screen. Used to verify page loads the browser could not confirm.",
       "ev": "21 ok / 1 fail"
     },
@@ -685,7 +685,7 @@
       "tools": [
         "see_and_click"
       ],
-      "ok": 0,
+      "ok": 4,
       "f": 0,
       "note": "LIVE 2026-09-25: could not find \"Tyga, Ariana Grande – Zoom Zoom\" seconds after screen_look read it. An en dash in the vision answer is the likely text mismatch (BUG-471). Find a named thing on screen and click it. Cannot locate elements; the text it reads back is fragmented.",
       "ev": "1 ok / 5 fail over the last three days.\n\"I cannot see 'Video call' on screen. What I can read: MYTHOS | File Edit View | Window | WhatsApp | VOICE | unavailable | 21:12 ...\""
@@ -786,7 +786,7 @@
       "tools": [
         "list_windows"
       ],
-      "ok": 10,
+      "ok": 15,
       "f": 0,
       "note": "Window enumeration. The recovery step every other desktop tool points at.",
       "ev": "88 ok / 1 fail"
@@ -798,7 +798,7 @@
       "tools": [
         "launch_app"
       ],
-      "ok": 14,
+      "ok": 15,
       "f": 2,
       "note": "Opens applications and resolves the real windowed process, not the activation stub.",
       "ev": "14 ok / 0 fail over the last three days"
@@ -810,7 +810,7 @@
       "tools": [
         "focus_window"
       ],
-      "ok": 4,
+      "ok": 6,
       "f": 4,
       "note": "DISPOSITION CLOSED 2026-08-28, and it stays warn on purpose: the escalation ladder is exhausted, Windows refuses deliberately, and no fourth rung may be added. Every failure now names a recovery.",
       "ev": "DISPOSITION 2026-08-28 (Track C-2, BUG-385). THE PREVIOUS NOTE HERE WAS WRONG ABOUT ITS OWN EVIDENCE. It read \"Five of six failures are stale PIDs it created itself. One is a genuine OS refusal.\" Re-derived from the union of both vault roots, the six failures are THREE classes, not two: 3 stale pid (\"Cannot focus PID 18832: ... That pid no longer exists, so nothing was focused. Call list_windows again\"), 2 no-main-window (\"Process 4420 has no main window.\"), 1 foreground-lock (\"...blocked by the OS foreground-lock; tried thread-attach, lock-timeout override and minimize/restore\"). Two corrections: the count is 3/2/1, and \"stale PIDs it created itself\" is false for at least one — the model asked to focus PID 1, which focus_window never handed out. THE DISPOSITION: the ladder (thread-attach, then a foreground-lock-timeout override that is restored in a finally so it never leaks a machine-wide setting, then minimize/restore) is exhausted. Root CLAUDE.md records that the question of whether the denial reproduces in real voice-driven use was CLOSED on 2026-08-17 and the answer is yes; the alternatives are unreliable or user-hostile. A test now asserts the ladder has EXACTLY three rungs, that the refusal names all three, and that the saved timeout is restored inside a finally. ONE REAL GAP FIXED: of the three failure classes, no-main-window was the only one that told the caller nothing to do next, so the model retries the same pid. It now names list_windows, for the same reason the stale-pid failure does — list_windows enumerates WINDOWED processes, so a pid missing from it settles the question. STAYS WARN because it genuinely fails sometimes, for a reason nobody can fix; the failures are honest, not absent."
@@ -834,7 +834,7 @@
       "tools": [
         "send_key"
       ],
-      "ok": 1,
+      "ok": 2,
       "f": 0,
       "note": "Some failures are the safety guard working. Others are all four delivery mechanisms exhausted.",
       "ev": "\"tried sendinput-vk, wm-key-post, uia-invoke-focused, wm-char-post and the focused control is unchanged.\"\n\"Refusing to press Enter in WhatsApp.Root: nothing has been verifiably typed into it this session.\""
@@ -851,7 +851,7 @@
         "drag",
         "scroll_at"
       ],
-      "ok": 2,
+      "ok": 12,
       "f": 1,
       "note": "LIVE 2026-09-25: click_at was delivered three times and honestly reported unverified; it landed on title text, not the video. Each carried a descriptive expect (\"Video starts playing\") that can never verify (BUG-471). OPEN after 2026-08-27 triage. Needs a MEASURED desktop run against a fixed target script, not a code change. 10 calls is too small to mean anything.",
       "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED, and the work order says why: \"needs a MEASURED run against a fixed target script, not a code change. The ladder went 2 rungs to 5 on 08-20 and 10 calls is too small to mean anything.\" Measured: 5 ok / 5 fail across 4 distinct failure reasons, newest failure 2026-08-01 — nearly a month old, and 10 calls total. A 50% rate over 10 samples has a confidence interval wide enough to contain almost anything, so both \"it is broken\" and \"it is fine\" are unsupported. Any code change here would be tuning against noise. Needs the operator at a desktop with a fixed target script; the harness in scripts/verify-dark-nodes.js deliberately does not attempt it, because clicking real windows is not something a test run should do unattended."
@@ -877,7 +877,7 @@
         "move_window",
         "show_desktop"
       ],
-      "ok": 3,
+      "ok": 4,
       "f": 0,
       "note": "Tiling and restore. Never failed.",
       "ev": "14 ok / 0 fail"
@@ -1359,7 +1359,7 @@
       ],
       "note": "OPEN after 2026-08-27 triage. Needs >=5 real boots before anything is touched; a harness cannot supply them.",
       "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED. D-6 is explicit about why: \"Add a first-line ready handshake with a timestamp; sample >=5 boots before touching the timeout — one run is not a mechanism.\" That instruction is the blocker. The observation is two live boots minutes apart on the same commit, one OFFLINE on a startup handshake that timed out and one fine, which is a sample of two and cannot distinguish a race from a slow machine. Changing the timeout on that evidence would be exactly the \"one run is not a mechanism\" mistake the work order warns against. Needs the operator to boot the driver >=5 times; then the handshake timestamp is worth adding, because it would say WHERE the time went. 2026-11-10: the tool surface grew from 4 to 10 (driver 0.12.6's read-only trio, the two ValuePattern writes and PostMessage press_key) — that is wiring, not evidence, and it does not move this node off OPEN.",
-      "ok": 7,
+      "ok": 21,
       "f": 0
     },
     {
@@ -5814,7 +5814,7 @@
         },
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[CODED 2026-09-16; refresh once then fail with the fresh label, no auto-retry; 2026-09-23 not exercised — the model used the Spotify media tool; retry with a button that has no dedicated tool] cua_click failed twice with \"Element 100 not in cache for hwnd=329782. Call get_window_state first.\" The model DID call it. Timeline: cua_get_window_state dispatched 11:12:12.773, cua_click dispatched 11:12:15.720 in a SEPARATE batch, the state result arrived 11:12:27.108 — the click went out 11.4s before the refresh it depends on returned. live-tool-adapter.js:595 serialises calls WITHIN a batch on purpose; nothing orders them ACROSS batches, and Gemini streams a second call before the first outcome is injected. cua_get_window_state itself took 14.3s, which widens the window. Both cua_click batches carry the same batchHash 4d454baba3f9; BUG-120 dedup missed it because that is scoped to one turn and these were turns 39 and 43. Consumers: live-tool-adapter batch dispatch; from-cua element cache. Remaining evidence: whether cua-driver exposes a refresh cheap enough for cua_click to self-heal on a miss, which is the fix shape that makes the bad state unrepresentable rather than detectable.",
+          "evidence": "[RE-MEASURED 2026-12-16, Slice 0: cold cua_get_window_state 10,429 ms, then 410/398 ms; a 50 ms-concurrent cua_get_window_state+cua_click ended state 699 ms / click 1,027 ms with no stale error; sequential cross-batch click after fresh state dismissed its target in 777 ms. Race not reproduced in these probes; the 10.4 s cold read confirms the widened window.] [CODED 2026-09-16; refresh once then fail with the fresh label, no auto-retry; 2026-09-23 not exercised — the model used the Spotify media tool; retry with a button that has no dedicated tool] cua_click failed twice with \"Element 100 not in cache for hwnd=329782. Call get_window_state first.\" The model DID call it. Timeline: cua_get_window_state dispatched 11:12:12.773, cua_click dispatched 11:12:15.720 in a SEPARATE batch, the state result arrived 11:12:27.108 — the click went out 11.4s before the refresh it depends on returned. live-tool-adapter.js:595 serialises calls WITHIN a batch on purpose; nothing orders them ACROSS batches, and Gemini streams a second call before the first outcome is injected. cua_get_window_state itself took 14.3s, which widens the window. Both cua_click batches carry the same batchHash 4d454baba3f9; BUG-120 dedup missed it because that is scoped to one turn and these were turns 39 and 43. Consumers: live-tool-adapter batch dispatch; from-cua element cache. Remaining evidence: whether cua-driver exposes a refresh cheap enough for cua_click to self-heal on a miss, which is the fix shape that makes the bad state unrepresentable rather than detectable.",
           "source": "mythos/src/core/voice/live-tool-adapter.js:595; mythos/src/core/effectors/from-cua.js"
         }
       },
@@ -6264,7 +6264,7 @@
         "excerpt": "**Status:** 🐞 OPEN — filed 2026-09-25 from the attended run (build fee97e18). Evidence from `.cache/windows-operator/attended-2026-09-25/` and the mic-gate recorder windows (gitignored, this machine only); times are local. **Evidence.** - **The clicks.** From 02:17:21 to 02:19:05, asked to play the fourth YouTube video, `screen_look` found \"Xiaomi made an iPhone Duo\". `click_at` then went to (834,186) and twice to (661,296). Each was delivered and reported unverified; the screen changed on the second only. The operator was asked whether the video started; not confirmed. - **The expectations.** Each click carried `expect: \"Video starts playing\"` or \"Playing video…\", which are descriptions, not text that appears on screen. verify() matches text, so these can never pass. - **The text match.** At 02:22:11 `see_and_click(\"Tyga, Ariana Grande – Zoom Zoom\")` failed with \"I cannot see … on scre…",
         "campaign": {
           "disposition": "currently reproduced",
-          "evidence": "[FILED 2026-09-25 from the attended run] Clicking what MYTHOS read on screen misses. click_at landed on title text three times, and each expect was a description, which can never verify. see_and_click could not find a title screen_look had just read (an en dash is the likely mismatch). Remaining evidence: the thumbnail position and the OCR text for that title.",
+          "evidence": "[RE-MEASURED 2026-12-16, Slice 0: dash normalizer matched the en-dash title on a local Chromium page; see_and_click found the label but every click missed because click_at is a no-op (BUG-485). Description expects are flagged \"not checkable\"; below-fold coordinates truthfully refused.] [FILED 2026-09-25 from the attended run] Clicking what MYTHOS read on screen misses. click_at landed on title text three times, and each expect was a description, which can never verify. see_and_click could not find a title screen_look had just read (an en dash is the likely mismatch). Remaining evidence: the thumbnail position and the OCR text for that title.",
           "source": "mythos/src/core/effectors (see_and_click, click_at verify)"
         }
       },
@@ -6417,18 +6417,46 @@
           "evidence": "[RECORDED 2026-11-10] Which of the driver's desktop tools MYTHOS wires, and why the rest are named. Property: a desktop tool is wired when it gives a capability no existing effector has, or is the driver's own version of an existing effector at equal-or-better evidence and lower blast radius. Wired 10 of 40 (4 pre-existing, 3 reads, 3 acts); the other 30 are deferred by class in the row's table — scheduled next (5), browser surface owned by from-browser.js (2), driver lifecycle/cosmetics plus replay_trajectory's tier bypass (14), driver config (2), duplicate-with-worse-evidence or no consumer (6), diagnostics (3) — and the 10 browser-family tools are a separate transport. Remaining evidence: none; this row is the decision, the wired set is pinned by the declaration test, and wiring any deferred tool must edit this table.",
           "source": "mythos/test/cua-tool-surface-expansion.test.js; mythos/src/core/effectors/from-cua.js"
         }
+      },
+      {
+        "n": 485,
+        "shape": "entry",
+        "state": "open",
+        "title": "click_at and see_and_click report `clicked:true` while the PowerShell INPUT structs are zeroed and SendInput injects nothing (filed 2026-12-16; reproduced live)",
+        "detail": {
+          "cause": "`ps-automation.ps1`'s `Click-AtScreenCoords` builds `NativeInput+INPUT` values with `$inputs[0].type = ...` and `$inputs[0].u.mi.dx = ...`. PowerShell 5.1 copies value types on array/property access, so those nested field assignments never persist; a readback of the constructed element is `type=0 flags=0 dx=0`. `SendInput` accepts the three all-zero INPUT structs and returns 3, `Click-AtScreenCoords` discards the return value, and `Handle-ClickAt` returns `clicked:true`. `Send-VkKey`, `Send-VkKeyDown`, `Send-VkKeyUp`, `Send-VkCombo`, `Handle-ScrollAt`, `Handle-RightClickAt` and `Handle-Drag` use the same construction."
+        },
+        "campaign": {
+          "disposition": "currently reproduced",
+          "evidence": "[MEASURED 2026-12-16, Slice 0 desktop/CUA parity] `click_at` and `see_and_click` never deliver the click: PowerShell 5.1 builds `NativeInput+INPUT` structs by assigning nested fields on array elements (`$inputs[0].type = ...`, `$inputs[0].u.mi.dx = ...`), and those value-type mutations do not persist (readback `type=0 flags=0 dx=0`). `SendInput` still returns 3, `Click-AtScreenCoords` ignores the return, and `Handle-ClickAt` returns `clicked:true`. Live: `click_at` at a Brave button (172,376) returned `ok:true, clicked:true` while the cursor stayed at 500,500 and OCR was unchanged; standalone `SetCursorPos` + `mouse_event` at the same point changed the page text. The same construction is used by `Send-VkKey*`, `Send-VkCombo`, `Handle-ScrollAt`, `Handle-RightClickAt` and `Handle-Drag`. Consumers: `click_at`, `see_and_click`, `right_click_at`, `drag`, `scroll_at`, and the `send_key`/`media_key` SendInput legs. Remaining evidence: fix the INPUT construction and re-run the live click/key probes; pin the source shape and an executable probe. Evidence: `mythos/.cache/desktop-audit-2026-12-16/`.",
+          "source": "mythos/adapters/pc-child/ps-automation.ps1"
+        }
+      },
+      {
+        "n": 486,
+        "shape": "entry",
+        "state": "open",
+        "title": "ui_click on Chromium invokes the control but reports unverified because its oracle watches only top-level window/child counts (filed 2026-12-16; reproduced live)",
+        "detail": {
+          "cause": "The invoke path succeeds (mechanism `invoke`), but the `ui-pattern-state` check compares only top-level window and child counts, which do not change for an in-page DOM update. The result is a false negative, not a failed click."
+        },
+        "campaign": {
+          "disposition": "currently reproduced",
+          "evidence": "[MEASURED 2026-12-16, Slice 0 desktop/CUA parity] `ui_click` on a deep Chromium control invokes the right element but reports `unverified:true` because its `ui-pattern-state` oracle compares only top-level window/child counts. Live on a Brave probe page: `ui_elements` depth 2 = 3 elements, `truncated:1`; depth 16 = 74 elements, max path length 9, `Deep Chromium Action` a `ControlType.Hyperlink` at path `[\"1\",\"0\",\"0\",\"1\",\"1\",\"0\",\"1\",\"4\"]`. `ui_click({name:\"Deep Chromium Action\"})` returned `ok:true, unverified:true`, reason `invoke-side-effect ... before windows 1, children 2 ... after windows 1, children 2`; OCR immediately after read `Deep Chromium Action Activated`. Same for `Watch video`: `unverified:true` but OCR read `Now watching: Zoom Zoom`. Consumers: `ui_click` evidence reporting and voice narration of unverified actions. Remaining evidence: a DOM-level oracle for Chromium/Electron or an explicitly weaker contract; a false negative must not be narrated as a failure.",
+          "source": "mythos/src/core/effectors/from-pc.js; mythos/adapters/pc-child/ps-automation.ps1"
+        }
       }
     ],
     "counts": {
       "verified": 95,
       "fixed": 185,
-      "open": 39,
+      "open": 41,
       "coded": 9,
       "diagnosed": 1,
       "duplicate": 2,
       "unrecorded": 0
     },
-    "total": 331,
+    "total": 333,
     "openDeclared": [
       274,
       275,
@@ -6468,7 +6496,9 @@
       473,
       476,
       477,
-      478
+      478,
+      485,
+      486
     ],
     "pointerOnly": 11,
     "generatedFrom": "BUGS.md"
