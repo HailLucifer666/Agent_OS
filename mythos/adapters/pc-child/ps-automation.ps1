@@ -2743,11 +2743,15 @@ function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd, $
                 # top-level windows, same window children, same foreground. The
                 # UIA subtree under the window DOES change (a label appears, a
                 # panel swaps), so a bounded re-read of it is the missing signal.
+                # Scoped to the invoked element's Document ancestor when it has
+                # one (Chromium/Electron web content), so browser-CHROME churn
+                # (Brave's tab "Memory usage ..." tooltip) cannot fake a click.
                 # The first read warms Chromium's lazily-built accessibility tree;
                 # the baseline is the second read, so an incomplete first walk
                 # cannot look like a change afterwards.
-                $null = Get-UiaSubtreeSignature $TargetPid $Hwnd
-                $subtreeBefore = Get-UiaSubtreeSignature $TargetPid $Hwnd
+                $sigRoot = Get-UiaDocumentRoot $el
+                $null = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot
+                $subtreeBefore = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot
                 $invokePattern.Invoke()
                 $windowsAfter = Wait-ForWindowCountChange $TargetPid $windowsBefore 900
                 $childrenAfter = Get-WindowChildCount $TargetPid $Hwnd
@@ -2762,16 +2766,33 @@ function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd, $
                 $subtreeBeforeNote = ''
                 $subtreeAfterNote = ''
                 if ($changed.Count -eq 0) {
-                    $subtreeAfter = Get-UiaSubtreeSignature $TargetPid $Hwnd
-                    if ($subtreeBefore.ok -and $subtreeAfter.ok) {
+                    $subtreeBeforeNote = ', subtree unreadable'
+                    $subtreeAfterNote = ', subtree unreadable'
+                    $subtreeAfter = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot
+                    if ($subtreeBefore.ok) {
                         $limitedMark = ''
-                        if ($null -ne $subtreeBefore.limitedBy -or $null -ne $subtreeAfter.limitedBy) {
-                            $limitedMark = ' (partial)'
-                        } elseif ($subtreeBefore.hash -ne $subtreeAfter.hash) {
+                        if ($null -ne $subtreeBefore.limitedBy) { $limitedMark = ' (partial)' }
+                        $subtreeBeforeNote = ', subtree ' + $subtreeBefore.count + ' nodes ' + $subtreeBefore.hash.Substring(0, 8) + $limitedMark
+                    }
+                    if ($subtreeAfter.ok) {
+                        $limitedMark = ''
+                        if ($null -ne $subtreeAfter.limitedBy) { $limitedMark = ' (partial)' }
+                        $subtreeAfterNote = ', subtree ' + $subtreeAfter.count + ' nodes ' + $subtreeAfter.hash.Substring(0, 8) + $limitedMark
+                    }
+                    if ($subtreeBefore.ok -and $subtreeAfter.ok -and $null -eq $subtreeBefore.limitedBy -and $null -eq $subtreeAfter.limitedBy -and $subtreeBefore.hash -ne $subtreeAfter.hash) {
+                        # Reviewer finding 4 (2026-12-18): a ticking clock / video-time label
+                        # changes the subtree with no click at all. A change the click caused
+                        # stays put; a page still changing 1.2 s later is NOT attributed to the
+                        # click (false positive). Slower than the slowest common 1 Hz ticker.
+                        Start-Sleep -Milliseconds 1200
+                        $subtreeStable = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot
+                        if (-not ($subtreeStable.ok -and $null -eq $subtreeStable.limitedBy)) {
+                            $subtreeAfterNote = $subtreeAfterNote + ' (re-read failed)'
+                        } elseif ($subtreeStable.hash -ne $subtreeAfter.hash) {
+                            $subtreeAfterNote = $subtreeAfterNote + ' (still changing: ' + $subtreeStable.count + ' nodes ' + $subtreeStable.hash.Substring(0, 8) + ')'
+                        } else {
                             $changed += 'uia-subtree'
                         }
-                        $subtreeBeforeNote = ', subtree ' + $subtreeBefore.count + ' nodes ' + $subtreeBefore.hash.Substring(0, 8) + $limitedMark
-                        $subtreeAfterNote = ', subtree ' + $subtreeAfter.count + ' nodes ' + $subtreeAfter.hash.Substring(0, 8) + $limitedMark
                     }
                 }
                 $oracle = @{
@@ -5418,15 +5439,18 @@ function Get-WindowChildCount($TargetPid, $Hwnd) {
 # invoke oracle was missing for Chromium/Electron in-page updates (BUG-486: an
 # in-page DOM change leaves windows, window children and foreground untouched,
 # so ui_click reported a working invoke as confirmed:false). Deliberately
-# bounded like the controls snapshot: depth 16, 240 nodes, 600 ms. A read that
-# hits any bound says limitedBy so the caller never compares a partial hash.
+# bounded like the controls snapshot: depth 16, 240 nodes, 600 ms. Offscreen
+# subtrees are skipped (they cannot be what a click on a visible control
+# changed, and they are most of a long page's tree). A read that hits ANY bound
+# (time, nodes, depth, unreadable) says limitedBy so the caller never compares
+# a partial hash.
 $Script:UIA_SUBTREE_SIG_MAX_DEPTH = 16
 $Script:UIA_SUBTREE_SIG_MAX_NODES = 240
 $Script:UIA_SUBTREE_SIG_BUDGET_MS = 600
 
 function Add-UiaSignatureNodes($Node, $Depth, $State) {
     if ($State.Aborted) { return }
-    if ($Depth -gt $Script:UIA_SUBTREE_SIG_MAX_DEPTH) { return }
+    if ($Depth -gt $Script:UIA_SUBTREE_SIG_MAX_DEPTH) { $State.Truncated = $true; return }
     if ($State.Count -ge $Script:UIA_SUBTREE_SIG_MAX_NODES) { $State.Truncated = $true; return }
     if ([DateTime]::UtcNow -gt $State.Deadline) { $State.Aborted = $true; return }
     $children = $null
@@ -5441,6 +5465,9 @@ function Add-UiaSignatureNodes($Node, $Depth, $State) {
         if ($State.Count -ge $Script:UIA_SUBTREE_SIG_MAX_NODES) { $State.Truncated = $true; return }
         if ([DateTime]::UtcNow -gt $State.Deadline) { $State.Aborted = $true; return }
         $child = $children[$i]
+        $offscreen = $false
+        try { $offscreen = [bool]$child.Current.IsOffscreen } catch { $offscreen = $false }
+        if ($offscreen) { continue }
         $childName = ''
         try { $childName = [string]$child.Current.Name } catch { $childName = '' }
         $State.Count = $State.Count + 1
@@ -5450,10 +5477,35 @@ function Add-UiaSignatureNodes($Node, $Depth, $State) {
     }
 }
 
-function Get-UiaSubtreeSignature($TargetPid, $Hwnd) {
+function Get-UiaDocumentRoot($Element) {
+    # BUG-486 (Slice 4): the nearest Document ancestor of the invoked element,
+    # or $null when the element is not inside one (native Win32/WinForms/etc.).
+    # Scoping the subtree signature here keeps browser chrome (tab tooltips such
+    # as Brave's changing "Memory usage ...") out of an in-page click's oracle.
+    if ($null -eq $Element) { return $null }
     try {
-        $found = Find-UIAWindow $TargetPid $Hwnd
-        if ($found.error) { return @{ ok = $false; error = [string]$found.error } }
+        $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+        $cur = $Element
+        $hops = 0
+        while ($null -ne $cur -and $hops -lt 40) {
+            try {
+                if ($cur.Current.ControlType.ProgrammaticName -eq 'ControlType.Document') { return $cur }
+            } catch { return $null }
+            try { $cur = $walker.GetParent($cur) } catch { return $null }
+            $hops = $hops + 1
+        }
+    } catch { }
+    return $null
+}
+
+function Get-UiaSubtreeSignature($TargetPid, $Hwnd, $RootElement = $null) {
+    try {
+        $root = $RootElement
+        if ($null -eq $root) {
+            $found = Find-UIAWindow $TargetPid $Hwnd
+            if ($found.error) { return @{ ok = $false; error = [string]$found.error } }
+            $root = $found.element
+        }
         $state = @{
             Names = New-Object System.Text.StringBuilder
             Count = 0
@@ -5463,10 +5515,10 @@ function Get-UiaSubtreeSignature($TargetPid, $Hwnd) {
             Deadline = [DateTime]::UtcNow.AddMilliseconds($Script:UIA_SUBTREE_SIG_BUDGET_MS)
         }
         $rootName = ''
-        try { $rootName = [string]$found.element.Current.Name } catch { $rootName = '' }
+        try { $rootName = [string]$root.Current.Name } catch { $rootName = '' }
         [void]$state.Names.Append($rootName.Replace("`r", ' ').Replace("`n", ' '))
         [void]$state.Names.Append("`n")
-        Add-UiaSignatureNodes $found.element 0 $state
+        Add-UiaSignatureNodes $root 0 $state
 
         $limitedBy = $null
         if ($state.Aborted) { $limitedBy = 'time' }

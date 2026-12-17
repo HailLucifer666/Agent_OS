@@ -99,8 +99,8 @@ function psFunctionBody(fnName) {
 describe('BUG-486 — the invoke oracle reads a bounded UIA subtree signature (source shape)', () => {
   it('Get-UiaSubtreeSignature is bounded, says when a read was partial, and hashes names', () => {
     const body = psFunctionBody('Get-UiaSubtreeSignature');
-    assert.match(body, /Add-UiaSignatureNodes \$found\.element 0 \$state/,
-      'the signature must walk from the window root through the shared bounded walker');
+    assert.match(body, /Add-UiaSignatureNodes \$root 0 \$state/,
+      'the signature must walk from the chosen root through the shared bounded walker');
     assert.match(body, /UIA_SUBTREE_SIG_BUDGET_MS/);
     assert.match(body, /if \(\$state\.Aborted\) \{ \$limitedBy = 'time' \}/,
       'a time-limited read must be distinguishable');
@@ -112,36 +112,67 @@ describe('BUG-486 — the invoke oracle reads a bounded UIA subtree signature (s
     assert.match(body, /Update|Append|ComputeHash/);
     assert.match(body, /if \(\$found\.error\) \{ return @\{ ok = \$false/,
       'a missing window is an honest failure, never an empty signature');
+    assert.match(body, /if \(\$null -eq \$root\) \{/);
+    assert.match(body, /\$root = \$found\.element/);
     assert.match(body, /catch \{\s*return @\{ ok = \$false/);
   });
 
-  it('Add-UiaSignatureNodes enforces depth, node cap, time budget, and unreadable marking', () => {
+  it('Add-UiaSignatureNodes enforces depth, node cap, time budget, offscreen skip and unreadable marking', () => {
     const body = psFunctionBody('Add-UiaSignatureNodes');
     assert.match(body, /UIA_SUBTREE_SIG_MAX_DEPTH/);
+    assert.match(body, /if \(\$Depth -gt \$Script:UIA_SUBTREE_SIG_MAX_DEPTH\) \{ \$State\.Truncated = \$true; return \}/,
+      'hitting the depth bound must be marked, not silently treated as a leaf');
     assert.match(body, /UIA_SUBTREE_SIG_MAX_NODES/);
     assert.match(body, /UtcNow -gt \$State\.Deadline/);
     assert.match(body, /\$State\.Truncated = \$true/);
     assert.match(body, /\$State\.Aborted = \$true/);
     assert.match(body, /\$State\.Unreadable = \$true/, 'a FindAll throw must be marked, not silently skipped');
+    assert.match(body, /IsOffscreen/);
+    assert.match(body, /if \(\$offscreen\) \{ continue \}/, 'offscreen subtrees are skipped (most of a long page, and cannot show a visible click)');
     assert.match(body, /Append\(\$childName/, 'every visited node contributes its visible name');
+  });
+
+  it('Get-UiaDocumentRoot scopes the signature to web content, keeping browser chrome out', () => {
+    const doc = psFunctionBody('Get-UiaDocumentRoot');
+    assert.match(doc, /\[System\.Windows\.Automation\.TreeWalker\]::ControlViewWalker/);
+    assert.match(doc, /if \(\$cur\.Current\.ControlType\.ProgrammaticName -eq 'ControlType\.Document'\) \{ return \$cur \}/);
+    assert.match(doc, /return \$cur/);
+    assert.match(doc, /return \$null/);
+    assert.match(doc, /\$hops -lt 40/, 'bounded walk up the parent chain');
+    assert.match(doc, /if \(\$null -eq \$Element\) \{ return \$null \}/);
   });
 
   it('the invoke rung warms and baselines before Invoke, and compares only when both reads were complete', () => {
     const body = psFunctionBody('Handle-UiClick');
     const rung = body.slice(0, body.indexOf('$togglePattern'));
+    assert.match(rung, /\$sigRoot = Get-UiaDocumentRoot \$el/);
     // warm-up + baseline BEFORE the invoke; order matters.
-    const warmIdx = rung.indexOf('$null = Get-UiaSubtreeSignature $TargetPid $Hwnd');
+    const warmIdx = rung.indexOf('$null = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot');
     assert.ok(warmIdx > -1, 'the warm-up read is missing (Chromium builds its tree lazily)');
-    const baseIdx = rung.indexOf('$subtreeBefore = Get-UiaSubtreeSignature $TargetPid $Hwnd');
+    const baseIdx = rung.indexOf('$subtreeBefore = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot');
     const invokeIdx = rung.indexOf('$invokePattern.Invoke()');
     assert.ok(baseIdx > warmIdx, 'the baseline must follow the warm-up read');
     assert.ok(invokeIdx > baseIdx, 'baseline must be read before the element is invoked');
-    assert.match(rung, /\$subtreeAfter = Get-UiaSubtreeSignature \$TargetPid \$Hwnd/);
+    assert.match(rung, /\$subtreeAfter = Get-UiaSubtreeSignature \$TargetPid \$Hwnd \$sigRoot/);
     assert.match(rung, /if \(\$changed\.Count -eq 0\) \{/,
       'the subtree read only runs when the cheap signals did not already confirm the click');
-    assert.match(rung, /if \(\$null -ne \$subtreeBefore\.limitedBy -or \$null -ne \$subtreeAfter\.limitedBy\) \{\s*\$limitedMark = ' \(partial\)'/);
-    assert.match(rung, /elseif \(\$subtreeBefore\.hash -ne \$subtreeAfter\.hash\) \{\s*\$changed \+= 'uia-subtree'/,
-      'a digest change is the new signal — and only when neither read was partial');
+    assert.match(rung, /if \(\$null -ne \$subtreeBefore\.limitedBy\) \{ \$limitedMark = ' \(partial\)' \}/);
+    assert.match(rung, /if \(\$null -ne \$subtreeAfter\.limitedBy\) \{ \$limitedMark = ' \(partial\)' \}/);
+    assert.match(rung, /if \(\$subtreeBefore\.ok -and \$subtreeAfter\.ok -and \$null -eq \$subtreeBefore\.limitedBy -and \$null -eq \$subtreeAfter\.limitedBy -and \$subtreeBefore\.hash -ne \$subtreeAfter\.hash\) \{/,
+      'a digest change is only a candidate when both reads were complete');
+    assert.match(rung, /Start-Sleep -Milliseconds 1200/,
+      'stability re-read after the slowest common 1 Hz ticker (reviewer finding 4)');
+    assert.match(rung, /\$subtreeStable = Get-UiaSubtreeSignature \$TargetPid \$Hwnd \$sigRoot/);
+    assert.match(rung, /if \(-not \(\$subtreeStable\.ok -and \$null -eq \$subtreeStable\.limitedBy\)\) \{/);
+    assert.match(rung, /if \(\$subtreeBefore\.ok\) \{/);
+    assert.match(rung, /if \(\$subtreeAfter\.ok\) \{/);
+    assert.match(rung, /elseif \(\$subtreeStable\.hash -ne \$subtreeAfter\.hash\) \{\s*\$subtreeAfterNote = \$subtreeAfterNote \+ ' \(still changing: '/,
+      'a page still changing after the stability window is not attributed to the click');
+    assert.match(rung, /\} else \{\s*\$changed \+= 'uia-subtree'/,
+      'only a stable digest change becomes the signal');
+    assert.match(rung, /subtreeAfterNote = \$subtreeAfterNote \+ ' \(re-read failed\)'/);
+    assert.match(rung, /\$subtreeBeforeNote = ', subtree unreadable'/,
+      'a failed signature read is named in the oracle, not silently omitted');
     assert.match(rung, /confirmed = \(\$changed\.Count -gt 0\)/);
     // The old signals must all still be here.
     assert.match(rung, /\$windowsBefore = Get-TopLevelWindowCount/);

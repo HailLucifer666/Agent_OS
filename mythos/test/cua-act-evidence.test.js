@@ -191,6 +191,52 @@ describe('cua-act-evidence — the unit contract (injected collaborators)', () =
     assert.equal(h.settles.length, 0);
   });
 
+  it('a failed baseline read keeps the act\'s own unverified reason in front (reviewer finding 3)', async () => {
+    const h = harness({
+      screenSeq: [{ ok: false, error: 'PC automation is OFFLINE' }],
+      fnResult: { ok: true, unverified: true, reason: 'typed "hi" — the driver could not confirm it (verify=unreadable)' },
+    });
+    const res = await h.wrapped({ pid: 1, key: 'return', expect: 'Done' });
+    assert.equal(res.unverified, true);
+    assert.match(res.reason, /^typed "hi" — the driver could not confirm it/);
+    assert.match(res.reason, /could not be read beforehand/);
+    assert.equal(h.settles.length, 0);
+  });
+
+  it('expect already visible BEFORE the action is not proof (reviewer finding 1)', async () => {
+    // before and after both contain the expected word: a dead click must not be
+    // verified by text that was already on screen — and the settle is not even run.
+    const h = harness({
+      settleKind: 'expected',
+      screenSeq: [{ ok: true, text: 'Play' }, { ok: true, text: 'Play' }],
+    });
+    const res = await h.wrapped({ pid: 1, key: 'return', expect: 'Play' });
+    assert.equal(res.ok, true);
+    assert.equal(res.unverified, true);
+    assert.match(res.reason, /already on screen beforehand/);
+    assert.equal(h.settles.length, 0, 'the baseline check short-circuits before settleForChange');
+  });
+
+  it('the scoped screen read passes the act\'s pid to readScreenText (reviewer finding 2)', async () => {
+    const pids = [];
+    const act = createCuaActEvidence({
+      settleForChange: async (opts) => {
+        assert.equal(opts.beforeText, 'Idle');
+        const after = await opts.read();
+        assert.equal(after.text, 'Now watching');
+        return { kind: 'expected', attempts: 1 };
+      },
+      readScreenText: async (pid) => {
+        pids.push(pid);
+        return { ok: true, text: pid === 77 && pids.length > 1 ? 'Now watching' : 'Idle' };
+      },
+    });
+    const wrapped = act.wrap(async () => ({ ok: true, result: {} }), 'cua_click');
+    const res = await wrapped({ pid: 77, expect: 'Now watching' });
+    assert.equal(res.unverified, false);
+    assert.deepEqual(pids, [77, 77], 'both the baseline and the settle re-read must carry the act pid');
+  });
+
   it('an unchanged screen with a description-style expect says it was not checkable', async () => {
     const h = harness({ settleKind: 'unchanged' });
     const res = await h.wrapped({ pid: 1, key: 'return', expect: 'Video starts playing' });
@@ -301,6 +347,20 @@ describe('cua-act-evidence — the default screen read (pc-child) error paths', 
       assert.match(r.error, /pipe died/);
     });
   });
+
+  it('passes pid to screen_read_text when given and omits it otherwise', async () => {
+    const sent = [];
+    const mock = { getStatus: () => ({ state: 'ONLINE' }), sendCommand: async (cmd) => { sent.push(cmd); return { ok: true, result: { text: 'x' } }; } };
+    await withPcRequire(mock, async () => {
+      const act = defaultAct([]);
+      const r1 = await act.readScreenText(4242);
+      assert.equal(r1.ok, true);
+      assert.equal(sent[0].cmd, 'screen_read_text');
+      assert.equal(sent[0].pid, 4242);
+      await act.readScreenText();
+      assert.equal(Object.hasOwn(sent[1], 'pid'), false, 'no pid means the whole-desktop read');
+    });
+  });
 });
 
 describe('cua-act-evidence — wired through from-cua.js (mocked driver + pc-child)', () => {
@@ -343,7 +403,9 @@ describe('cua-act-evidence — wired through from-cua.js (mocked driver + pc-chi
       const click = calls.find((c) => c.tool === 'click');
       assert.ok(click, 'the click must still be delivered');
       assert.equal(Object.hasOwn(click.args, 'expect'), false, 'expect is ours, not a driver field');
-      assert.equal(pc.calls.filter((c) => c.cmd === 'screen_read_text').length, 2);
+      const reads = pc.calls.filter((c) => c.cmd === 'screen_read_text');
+      assert.equal(reads.length, 2);
+      assert.ok(reads.every((c) => c.pid === 4242), 'both OCR reads are scoped to the act pid');
     });
   });
 

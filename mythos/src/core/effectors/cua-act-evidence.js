@@ -23,10 +23,10 @@
 function createCuaActEvidence(deps) {
   const evidence = (deps && deps.evidence) || require('./evidence');
   const settleForChange = (deps && deps.settleForChange) || require('./see-and-click-settle').settleForChange;
-  const { expectMissNote } = require('./ocr-text-match');
+  const { expectMissNote, expectProblem, normalizeOcrText } = require('./ocr-text-match');
   const readScreenText = (deps && deps.readScreenText) || defaultReadScreenText;
 
-  async function defaultReadScreenText() {
+  async function defaultReadScreenText(pid) {
     let pcChild;
     try {
       pcChild = require('../../../adapters/pc-child');
@@ -39,12 +39,23 @@ function createCuaActEvidence(deps) {
         + (st && st.hint ? ' — ' + st.hint : '') };
     }
     try {
-      const resp = await pcChild.sendCommand({ cmd: 'screen_read_text' });
+      // Scope the OCR read to the target window when pid is known (BUG-108's
+      // lesson: an unscoped whole-desktop read can match MYTHOS's own HUD or an
+      // unrelated window and "verify" an action that changed nothing).
+      const cmd = { cmd: 'screen_read_text' };
+      const n = Number(pid);
+      if (Number.isInteger(n) && n > 0) cmd.pid = n;
+      const resp = await pcChild.sendCommand(cmd);
       if (!resp || !resp.ok) return { ok: false, error: String((resp && (resp.error || resp.result)) || 'screen OCR failed') };
       return { ok: true, text: String((resp.result && resp.result.text) || '') };
     } catch (err) {
       return { ok: false, error: String((err && err.message) || err) };
     }
+  }
+
+  function priorReason(res) {
+    return (res.unverified === true && typeof res.reason === 'string' && res.reason.trim())
+      ? res.reason.trim() + ' — ' : '';
   }
 
   // Wording for a settle outcome. Deliberately parallel to ui-target.js's
@@ -75,7 +86,7 @@ function createCuaActEvidence(deps) {
       // (The read runs before the act's own local validation, so a refused call
       // that carried an expect has paid one read-only OCR pass; it still returns
       // the refusal unchanged and never triggers a post-action settle.)
-      const before = want ? await readScreenText() : null;
+      const before = want ? await readScreenText(p.pid) : null;
       const res = await fn(p);
       if (!res || !res.ok) return res; // refusal/failure: never unverified, never read after
 
@@ -87,12 +98,21 @@ function createCuaActEvidence(deps) {
 
       if (want) {
         if (!before || !before.ok) {
-          return evidence.unverified(res,
+          return evidence.unverified(res, priorReason(res) +
             'the action was delivered, but the screen could not be read beforehand, so there is nothing to compare against '
             + 'and I cannot confirm the effect' + expectMissNote(want));
         }
+        // Reviewer finding 1 (2026-12-18): settleForChange only checks that
+        // `want` is on screen AFTER. If it was already there before the action,
+        // a no-op click would be "proven" by text it did not cause.
+        const wantKey = expectProblem(want) ? '' : normalizeOcrText(want);
+        if (wantKey && normalizeOcrText(before.text).includes(wantKey)) {
+          return evidence.unverified(res, priorReason(res) + didWhat + ' was delivered, but "' + want
+            + '" was already on screen beforehand, so its presence afterwards cannot prove the action caused it'
+            + expectMissNote(want));
+        }
         const settled = await settleForChange({
-          read: () => readScreenText(),
+          read: () => readScreenText(p.pid),
           beforeText: before.text,
           expect: want,
         });
@@ -103,9 +123,7 @@ function createCuaActEvidence(deps) {
         if (v.verified) {
           return evidence.verifiedOk(withAttempts, { oracle: 'ocr', expected: want, observed: v.observed });
         }
-        const prior = (res.unverified === true && typeof res.reason === 'string' && res.reason.trim())
-          ? res.reason.trim() + ' — ' : '';
-        return evidence.unverified(withAttempts, prior + v.reason);
+        return evidence.unverified(withAttempts, priorReason(res) + v.reason);
       }
 
       // Each act's own unverified wording (pointer / press_key / type_text) is
