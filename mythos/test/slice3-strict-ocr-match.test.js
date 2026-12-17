@@ -29,10 +29,15 @@
 //   O-c trailing button/tab/link rule disabled                 -> reds role-suffix cases (5)
 //   O-d too-short rejection disabled                           -> reds "rejects too-short targets"
 //   O-e non-ASCII rejection disabled                           -> reds the non-ASCII cases (incl. matchRegions)
+//   O-f empty-query branch disabled                            -> reds "empty / whitespace query is invalid without throwing"
 //   M-a exact full-line tier disabled                          -> reds "exact full-line match beats..."
 //   M-b prefix tier disabled                                   -> reds "prefix tier beats a deeper substring"
 //   M-c includes fallback disabled                             -> reds "prefix fallback then includes fallback..."
 //   M-d labelMissReason disabled                               -> reds the too-short/non-ASCII refusal wording (3)
+//   M-e matchRegions null-names guard disabled                 -> reds "rejects non-ASCII targets and does not match them by accident" (TypeError)
+//   M-f labelMissReason null-problem guard disabled            -> see-and-click.test.js: "a label that is not on screen fails honestly..."
+//   M-g empty wording branch disabled                          -> reds "empty / whitespace query is invalid without throwing"
+//   M-h too-short wording branch disabled                      -> reds "rejects too-short targets"
 //   F-a ambiguity refusal in from-pc.js disabled               -> reds "an ambiguous title is refused..."
 // Adjacent cases that stayed green: the tests not named by each single mutation;
 // the exact tier still won under M-b/M-c, and the old tests in
@@ -129,6 +134,10 @@ describe('ocrLabelNames / ocrLabelProblem — OpenSky target rules', () => {
   test('empty / whitespace query is invalid without throwing', () => {
     assert.equal(ocrLabelNames('   '), null);
     assert.equal(ocrLabelProblem('   '), 'empty');
+    // Preflight P2 (2026-12-17): the empty-query wording branch must be pinned
+    // by a test that fails without it; previously nothing exercised it.
+    assert.match(labelMissReason('   '), /empty/i);
+    assert.match(labelMissReason(''), /Nothing was clicked/i);
   });
 });
 
