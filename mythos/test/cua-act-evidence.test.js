@@ -49,6 +49,16 @@
 //   E89 baseline guard -> `if (false) {` -> 4 red.
 //   E103 `if (v.verified) {` -> `if (false) {` -> 3 red.
 //   E114 own-wording return -> `if (false) return res;` -> 1 red.
+// Reviewer-fix probes, 2026-12-18 (.cache/slice4/p2-probes2.js), all red on
+// this file and restored byte-exact:
+//   R47 pid pass `if (Number.isInteger(n) && n > 0) cmd.pid = n;` -> `if (false)`
+//      -> 2 red: "passes pid to screen_read_text when given..." + integration
+//      "cua_click with expect proves the click by OCR..." (pid assertions).
+//   R109 baseline-already-visible check -> `if (false) {` -> 1 red: "expect
+//      already visible BEFORE the action is not proof".
+//   Rprior priorReason condition -> `return (false)` -> 2 red: "a failed baseline
+//      read keeps the act's own unverified reason in front" + "an act that
+//      already said unverified keeps that reason in front".
 // See the block at the bottom of this file for the full transcript.
 
 const { describe, it } = require('node:test');

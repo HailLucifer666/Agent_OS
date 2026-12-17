@@ -38,6 +38,16 @@
 //      -> 2 red: this file's "confirmed:true from a subtree change is
 //      verifiedOk" and bug-397's "an invoke that opened a window IS a confirmed
 //      click"; the confirmed:false test stayed green (adjacent).
+// Reviewer-fix PS probes, 2026-12-18 (.cache/slice4/p2-probes2.js; each red on
+// the named source-shape tests in this file, restored byte-exact): P-depth
+// (depth bound drops Truncated), P-offscreen (skip removed), P-root (root
+// fallback dropped), P-doc (Document comparison disabled), P-docnull (null
+// element guard dropped), P-limb/P-lima (partial mark dropped), P-stable
+// (1200 ms -> 0), P-stablecond (stability guard disabled), P-changing
+// (`-ne` -> `-eq`), P-changed (signal renamed), P-reread (re-read-failed note
+// dropped), P-unreadable (, subtree unreadable -> x), P-beforeok/P-afterok
+// (note branches disabled), P-complete (full comparison condition false),
+// P-hops (parent walk bound 40 -> 1).
 // See the block at the bottom of this file for the full transcript.
 
 const { describe, it } = require('node:test');
