@@ -15,14 +15,15 @@
 //
 // THE FIX. The NativeInput C# type exposes MakeMouse / MakeKey factories that
 // populate the struct on the C# side (where a local struct variable is
-// addressable). PowerShell only builds arrays of returned structs. Every
-// SendInput call site that uses mouse/key INPUTs now records the injected count
-// and the handlers return an honest failure string when it is short.
+// addressable). PowerShell only builds arrays of returned structs. Every mouse
+// SendInput handler records the injected count and returns an honest failure
+// string when it is short; the key callers already treat a 0 $script:LastVkSent
+// as failure (partial key injection below the full count is not checked here).
 //
 // NEGATIVE CONTROL: the executable probe below also reproduces the old
 // PowerShell nested-field construction in the SAME PowerShell 5.1 process and
-// asserts it still reads zero — so the positive assertions prove the factory
-// works, not merely that the shell is new.
+// asserts its nested union fields still read zero — so the positive assertions
+// prove the factory works, not merely that the shell is new.
 //
 // MUTATION PROBES — run 2026-12-17 on this branch (each applied as one exact
 // replacement, sha256-verified before and restored byte-exact, named test red,
@@ -33,6 +34,8 @@
 //   P-d MakeMouse `mi.dx = dx` deleted -> reds the executable PowerShell 5.1 probe (dx read back 0, not 17696)
 //   P-e Handle-ScrollAt `-lt 2` -> `-lt 0` -> reds "scroll, right-click and drag also fail honestly..."
 //   P-f Handle-Drag `-lt $inputs.Count` -> `-lt 0` -> reds the same test
+//   P-g Click-AtScreenCoords gate refusal `return [uint32]0` -> `return` -> reds "Click-AtScreenCoords returns..."
+//   P-h Handle-ClickAt drops `$null -eq $sent` -> reds the same test
 // Adjacent cases that stayed green: the eight SendInput call sites / input-gate
 // count and the other handlers under each single-site mutation.
 //
@@ -89,8 +92,8 @@ describe('BUG-485 — NativeInput construction is C#-owned, not PowerShell-neste
 
   it('no PowerShell field-by-field INPUT construction remains anywhere in the script', () => {
     const code = codeLines(SOURCE).join('\n');
-    assert.doesNotMatch(code, /New-Object\s+'NativeInput\+INPUT'/,
-      'a New-Object INPUT construction would zero on PowerShell 5.1 — use MakeMouse/MakeKey');
+    assert.doesNotMatch(code, /NativeInput\+INPUT/,
+      'no PowerShell INPUT construction may bypass MakeMouse/MakeKey (New-Object, [NativeInput+INPUT]::new, etc.)');
     assert.doesNotMatch(code, /\.u\.mi\.(dx|dy|mouseData|dwFlags)\s*=/,
       'nested .u.mi field assignment does not persist on PowerShell 5.1');
     assert.doesNotMatch(code, /\.u\.ki\.(wVk|wScan|dwFlags)\s*=/,
@@ -99,15 +102,28 @@ describe('BUG-485 — NativeInput construction is C#-owned, not PowerShell-neste
       'all mouse INPUT constructions must go through MakeMouse');
     assert.ok((code.match(/\[NativeInput\]::MakeKey\(/g) || []).length >= 4,
       'all keyboard INPUT constructions must go through MakeKey');
+    // Property-based guard (reviewer finding 5): every SendInput site must build
+    // its structs with the C# factories, not merely avoid one New-Object spelling.
+    for (const fn of ['Send-VkKey', 'Send-UnicodeText', 'Send-VkKeyDown', 'Send-VkKeyUp', 'Click-AtScreenCoords', 'Handle-ScrollAt', 'Handle-RightClickAt', 'Handle-Drag']) {
+      const body = psFunctionBody(fn);
+      const makeAt = body.search(/\[NativeInput\]::Make(?:Mouse|Key)\(/);
+      const sendAt = body.indexOf('[NativeInput]::SendInput(');
+      assert.ok(makeAt > -1, fn + ' must build INPUTs with MakeMouse/MakeKey');
+      assert.ok(sendAt > -1, fn + ' must call SendInput');
+      assert.ok(makeAt < sendAt, fn + ' must build the structs before SendInput');
+    }
   });
 
   it('Click-AtScreenCoords returns SendInput\'s injected count and Handle-ClickAt fails on a short count', () => {
     const click = psFunctionBody('Click-AtScreenCoords');
+    assert.match(click, /Test-InputLandingAllowed 'point' \$x \$y\)\) \{ return \[uint32\]0 \}/,
+      'a gate refusal must return 0 so the handler cannot report clicked:true');
     assert.match(click, /\$sent\s*=\s*\[NativeInput\]::SendInput\(\s*3\s*,/, 'click must capture SendInput\'s return');
     assert.match(click, /\breturn\s+\$sent\b/, 'click must return the injected count to its handler');
 
     const handler = psFunctionBody('Handle-ClickAt');
     assert.match(handler, /\$sent\s*=\s*Click-AtScreenCoords/, 'handler must read the injected count');
+    assert.match(handler, /\$null\s+-eq\s+\$sent/, 'handler must fail when Click-AtScreenCoords returned nothing');
     assert.match(handler, /SendInput injected/, 'handler must surface a short injection instead of clicked:true');
     assert.match(handler, /-lt\s+3\b/, 'three INPUT events are required for the click');
   });
@@ -143,16 +159,16 @@ describe('BUG-485 — executable PowerShell 5.1 probe', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mythos-bug485-'));
     const script = path.join(dir, 'probe.ps1');
     const body = [
-      "$bad = New-Object 'NativeInput+INPUT'",
-      '  $bad.type = [NativeInput]::INPUT_MOUSE',
-      '  $bad.u.mi.dx = 1234',
-      '  $bad.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_ABSOLUTE',
+      "$bad = @((New-Object 'NativeInput+INPUT'))",
+      '  $bad[0].type = [NativeInput]::INPUT_KEYBOARD',
+      '  $bad[0].u.mi.dx = 1234',
+      '  $bad[0].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_ABSOLUTE',
       '  $m = [NativeInput]::MakeMouse(17696, 2819, -360, [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE)',
       '  $k = [NativeInput]::MakeKey(65, 0, [NativeInput]::KEYEVENTF_KEYUP)',
       '  $u = [NativeInput]::MakeKey(0, 0x41, [NativeInput]::KEYEVENTF_UNICODE)',
       '  $arr = @($m, $k, $u)',
       '  $result = @{',
-      '    old = @{ type = $bad.type; dx = $bad.u.mi.dx; flags = $bad.u.mi.dwFlags }',
+      '    old = @{ type = $bad[0].type; dx = $bad[0].u.mi.dx; flags = $bad[0].u.mi.dwFlags }',
       '    mouse = @{ type = $arr[0].type; dx = $arr[0].u.mi.dx; dy = $arr[0].u.mi.dy; flags = $arr[0].u.mi.dwFlags; data = $arr[0].u.mi.mouseData }',
       '    key = @{ type = $arr[1].type; vk = $arr[1].u.ki.wVk; flags = $arr[1].u.ki.dwFlags }',
       '    unicode = @{ type = $arr[2].type; scan = $arr[2].u.ki.wScan; flags = $arr[2].u.ki.dwFlags }',
@@ -168,9 +184,14 @@ describe('BUG-485 — executable PowerShell 5.1 probe', () => {
       assert.ok(line, 'probe produced no JSON; stderr: ' + String(res.stderr || '').slice(0, 500));
       const got = JSON.parse(line);
 
-      // Negative control: the pre-fix construction reads zero in this same shell.
-      assert.equal(Number(got.old.type), 0, 'negative control: old nested construction must read type=0');
-      assert.equal(Number(got.old.dx), 0, 'negative control: old nested construction must read dx=0');
+      // Negative control: in this same shell the old construction loses its
+      // NESTED union fields (the actual BUG-485 mechanism): assigning dx/flags
+      // on an array element reads back 0 (top-level .type can persist when
+      // assigned non-zero — INPUT_MOUSE is 0, so the old type=0 readback was
+      // not by itself evidence of loss).
+      assert.equal(Number(got.old.type), 1, 'top-level .type persists when assigned INPUT_KEYBOARD');
+      assert.equal(Number(got.old.dx), 0, 'negative control: nested dx assignment is lost');
+      assert.equal(Number(got.old.flags), 0, 'negative control: nested dwFlags assignment is lost');
 
       // Positive: factory-built structs survive array indexing with every field intact.
       assert.equal(Number(got.mouse.type), 0, 'mouse type must be INPUT_MOUSE');

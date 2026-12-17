@@ -39,7 +39,7 @@
 
 // Three post-click attempts. Raising this widens the false-positive window
 // described above — see the block comment before changing it.
-const { normalizeOcrText } = require('./ocr-text-match.js'); // BUG-471
+const { normalizeOcrText, expectProblem } = require('./ocr-text-match.js'); // BUG-471
 
 const SETTLE_ATTEMPTS = 3;
 const SETTLE_BACKOFF_MS = 500;
@@ -73,7 +73,11 @@ async function settleForChange(opts) {
     ? options.attempts : SETTLE_ATTEMPTS;
   const backoffMs = Number.isFinite(options.backoffMs) ? options.backoffMs : SETTLE_BACKOFF_MS;
   const wait = options.wait || sleep;
-  const want = options.expect ? normalizeOcrText(options.expect) : '';
+  // Reviewer finding (2026-12-17): an expect that the ASCII clean cannot
+  // compare safely (non-ASCII like "Café", or no letters/digits) must not be
+  // truncated into a fragment that includes-matches another word. Treat it as
+  // no oracle here; clickVerdict/expectMissNote reports it as not checkable.
+  const want = (options.expect && !expectProblem(options.expect)) ? normalizeOcrText(options.expect) : '';
 
   let after = null;
   // Slice 2 (2026-12-17) live probe: when `expect` was given, an unrelated

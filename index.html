@@ -347,7 +347,7 @@
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
-      "value": 9168,
+      "value": 9174,
       "label": "tests",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
@@ -661,7 +661,7 @@
       "tools": [
         "screen_read_text"
       ],
-      "ok": 23,
+      "ok": 25,
       "f": 1,
       "note": "OCR of the screen. Used to verify page loads the browser could not confirm.",
       "ev": "21 ok / 1 fail"
@@ -685,7 +685,7 @@
       "tools": [
         "see_and_click"
       ],
-      "ok": 8,
+      "ok": 10,
       "f": 0,
       "note": "LIVE 2026-09-25: could not find \"Tyga, Ariana Grande – Zoom Zoom\" seconds after screen_look read it. An en dash in the vision answer is the likely text mismatch (BUG-471). Find a named thing on screen and click it. Cannot locate elements; the text it reads back is fragmented.",
       "ev": "1 ok / 5 fail over the last three days.\n\"I cannot see 'Video call' on screen. What I can read: MYTHOS | File Edit View | Window | WhatsApp | VOICE | unavailable | 21:12 ...\""
@@ -811,7 +811,7 @@
         "focus_window"
       ],
       "ok": 6,
-      "f": 6,
+      "f": 7,
       "note": "DISPOSITION CLOSED 2026-08-28, and it stays warn on purpose: the escalation ladder is exhausted, Windows refuses deliberately, and no fourth rung may be added. Every failure now names a recovery.",
       "ev": "DISPOSITION 2026-08-28 (Track C-2, BUG-385). THE PREVIOUS NOTE HERE WAS WRONG ABOUT ITS OWN EVIDENCE. It read \"Five of six failures are stale PIDs it created itself. One is a genuine OS refusal.\" Re-derived from the union of both vault roots, the six failures are THREE classes, not two: 3 stale pid (\"Cannot focus PID 18832: ... That pid no longer exists, so nothing was focused. Call list_windows again\"), 2 no-main-window (\"Process 4420 has no main window.\"), 1 foreground-lock (\"...blocked by the OS foreground-lock; tried thread-attach, lock-timeout override and minimize/restore\"). Two corrections: the count is 3/2/1, and \"stale PIDs it created itself\" is false for at least one — the model asked to focus PID 1, which focus_window never handed out. THE DISPOSITION: the ladder (thread-attach, then a foreground-lock-timeout override that is restored in a finally so it never leaks a machine-wide setting, then minimize/restore) is exhausted. Root CLAUDE.md records that the question of whether the denial reproduces in real voice-driven use was CLOSED on 2026-08-17 and the answer is yes; the alternatives are unreliable or user-hostile. A test now asserts the ladder has EXACTLY three rungs, that the refusal names all three, and that the saved timeout is restored inside a finally. ONE REAL GAP FIXED: of the three failure classes, no-main-window was the only one that told the caller nothing to do next, so the model retries the same pid. It now names list_windows, for the same reason the stale-pid failure does — list_windows enumerates WINDOWED processes, so a pid missing from it settles the question. STAYS WARN because it genuinely fails sometimes, for a reason nobody can fix; the failures are honest, not absent."
     },
@@ -853,7 +853,7 @@
         "desktop_controls",
         "desktop_click"
       ],
-      "ok": 16,
+      "ok": 17,
       "f": 1,
       "note": "LIVE 2026-09-25: click_at was delivered three times and honestly reported unverified; it landed on title text, not the video. Each carried a descriptive expect (\"Video starts playing\") that can never verify (BUG-471). OPEN after 2026-08-27 triage. Needs a MEASURED desktop run against a fixed target script, not a code change. 10 calls is too small to mean anything.",
       "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED, and the work order says why: \"needs a MEASURED run against a fixed target script, not a code change. The ladder went 2 rungs to 5 on 08-20 and 10 calls is too small to mean anything.\" Measured: 5 ok / 5 fail across 4 distinct failure reasons, newest failure 2026-08-01 — nearly a month old, and 10 calls total. A 50% rate over 10 samples has a confidence interval wide enough to contain almost anything, so both \"it is broken\" and \"it is fine\" are unsupported. Any code change here would be tuning against noise. Needs the operator at a desktop with a fixed target script; the harness in scripts/verify-dark-nodes.js deliberately does not attempt it, because clicking real windows is not something a test run should do unattended."
@@ -6431,11 +6431,11 @@
         "title": "click_at and see_and_click report `clicked:true` while the PowerShell INPUT structs are zeroed and SendInput injects nothing (filed 2026-12-16; reproduced live)",
         "detail": {
           "cause": "`ps-automation.ps1`'s `Click-AtScreenCoords` builds `NativeInput+INPUT` values with `$inputs[0].type = ...` and `$inputs[0].u.mi.dx = ...`. PowerShell 5.1 copies value types on array/property access, so those nested field assignments never persist; a readback of the constructed element is `type=0 flags=0 dx=0`. `SendInput` accepts the three all-zero INPUT structs and returns 3, `Click-AtScreenCoords` discards the return value, and `Handle-ClickAt` returns `clicked:true`. `Send-VkKey`, `Send-VkKeyDown`, `Send-VkKeyUp`, `Send-VkCombo`, `Handle-ScrollAt`, `Handle-RightClickAt` and `Handle-Drag` use the same construction.",
-          "verification": "`test/bug-485-ps-input-struct.test.js`: source-shape guards (factories present, zero `New-Object` / nested assignments, all 8 SendInput sites + short-count checks) plus an executable PowerShell 5.1 probe that compiles the real `NativeInput` block and asserts it reproduces the old zeroing as a negative control and that the factories' fields survive array indexing; `test/slice3-strict-ocr-match.test.js`; 21 mutation probes (P-a..P-f, O-a..O-f, M-a..M-h, F-a) applied, sha256-verified, red on their named tests, restored byte-exact; full suite 9168 tests / 9164 pass / 0 fail / 4 skipped; docs gates green."
+          "verification": "`test/bug-485-ps-input-struct.test.js`: source-shape guards (factories present, zero `New-Object` / nested assignments, all 8 SendInput sites + short-count checks) plus an executable PowerShell 5.1 probe that compiles the real `NativeInput` block and asserts it reproduces the old zeroing as a negative control and that the factories' fields survive array indexing; `test/slice3-strict-ocr-match.test.js`; 28 mutation probes (P-a..P-h, O-a..O-i, M-a..M-i, F-a..F-b) applied, sha256-verified, red on their named tests, restored byte-exact; full suite 9174 tests / 9170 pass / 0 fail / 4 skipped; docs gates green."
         },
         "campaign": {
           "disposition": "currently verified",
-          "evidence": "[LIVE 2026-12-17, Slice 3 desktop/CUA parity] PowerShell 5.1 zeroed every `NativeInput+INPUT` because `$inputs[0].type = ...` / `$inputs[0].u.mi.dx = ...` never persisted. Fixed with C# `NativeInput.MakeMouse`/`MakeKey` factories; all 8 SendInput sites use them, and click/scroll/right-click/drag handlers capture the injected count and return a failure string when short. Live 2026-12-17: pc-child `right_click_at` -> title RIGHT_OK, `drag` -> DRAG_OK, `scroll_at` -> SCROLL_OK, `click_at` -> SECOND, `send_key` -> KEY_OK; app-hatch `see_and_click` confirmed `Title clicked` and `Now watching: Zoom Zoom`, `click_at` confirmed `Second pressed` by OCR. Tests: source shape + executable PS 5.1 probe (with the old nested pattern as a negative control) + 21 mutation probes red/restored; full suite 9168 tests / 9164 pass / 0 fail / 4 skipped. Remaining: media_key's SMTC fallback was not separately live-probed (its Send-VkKey fallback shares the tested factory). Evidence: `mythos/.cache/desktop-audit-2026-12-16/slice3-live-results.json`, `slice3-key-probe.js`.",
+          "evidence": "[LIVE 2026-12-17, Slice 3 desktop/CUA parity] PowerShell 5.1 lost every nested `NativeInput+INPUT` union field assigned via `$inputs[0].u.mi.dx = ...` / `.u.ki...` (readback dx=0 flags=0; top-level `.type` persists when assigned non-zero), so SendInput injected no-op events. Fixed with C# `NativeInput.MakeMouse`/`MakeKey` factories; all 8 SendInput sites use them, and click/scroll/right-click/drag handlers capture the injected count and return a failure string when short. Live 2026-12-17: pc-child `right_click_at` -> title RIGHT_OK, `drag` -> DRAG_OK, `scroll_at` -> SCROLL_OK, `click_at` -> SECOND, `send_key` -> KEY_OK; app-hatch `see_and_click` confirmed `Title clicked` and `Now watching: Zoom Zoom`, `click_at` confirmed `Second pressed` by OCR. Tests: source shape (all `NativeInput+INPUT` forms banned, per-function factory-before-SendInput check, refusal-count branches pinned) + executable PS 5.1 probe (old nested pattern as negative control on nested dx/flags) + 28 mutation probes red/restored; full suite 9174 tests / 9170 pass / 0 fail / 4 skipped. Remaining: media_key's SMTC fallback was not separately live-probed (its Send-VkKey fallback shares the tested factory); key callers still test `$script:LastVkSent -lt 1` rather than a partial 1-of-2 injection. Evidence: `mythos/.cache/desktop-audit-2026-12-16/slice3-live-results.json`, `slice3-key-probe-results.json`.",
           "source": "mythos/adapters/pc-child/ps-automation.ps1; mythos/test/bug-485-ps-input-struct.test.js; mythos/test/slice3-strict-ocr-match.test.js"
         }
       },

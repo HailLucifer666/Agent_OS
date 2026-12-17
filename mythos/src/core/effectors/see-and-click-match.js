@@ -20,6 +20,7 @@ const { normalizeOcrText, ocrLabelNames, ocrLabelProblem } = require('./ocr-text
 function matchRegions(regions, query) {
   const names = ocrLabelNames(query); // null for empty / too-short / non-ASCII targets
   if (!names) return [];
+  const full = names[0];
   const usable = (regions || []).filter((r) =>
     r && typeof r.x === 'number' && typeof r.y === 'number' &&
     r.width > 0 && r.height > 0 && String(r.text || '').trim());
@@ -28,18 +29,18 @@ function matchRegions(regions, query) {
   // 1. Full OCR line exact match (OpenSky's rule; regions are line-level boxes
   //    from screen_read_text). The accepted names include the query minus a
   //    trailing button/tab/link word, and the leading "the" is stripped.
+  //    Full-phrase exact hits win over clipped bare-label hits: "the copy link"
+  //    must pick "Copy link" over a separate "Copy".
+  const fullExact = usable.filter((r) => norm(r) === full);
+  if (fullExact.length) return fullExact;
   const exact = usable.filter((r) => names.includes(norm(r)));
   if (exact.length) return exact;
-  // 2. Normalised prefix (MYTHOS's existing looser tier), then includes.
-  const startsWith = usable.filter((r) => {
-    const text = norm(r);
-    return names.some((name) => text.startsWith(name));
-  });
+  // 2. Prefix/includes use the FULL phrase only. A clipped trailing-role stem
+  //    ("watch video" from "Watch video button") must not turn a looser tier
+  //    into a wrong-target match on a different line ("Watch video later").
+  const startsWith = usable.filter((r) => norm(r).startsWith(full));
   if (startsWith.length) return startsWith;
-  return usable.filter((r) => {
-    const text = norm(r);
-    return names.some((name) => text.includes(name));
-  });
+  return usable.filter((r) => norm(r).includes(full));
 }
 
 // Refusal wording for a target the OpenSky rules reject outright — fail loud
@@ -55,7 +56,8 @@ function labelMissReason(query) {
       + '(at least 2 letters or digits are needed after dropping a trailing button/tab/link word).';
   }
   return 'Nothing was clicked: "' + want + '" contains characters the OCR matcher cannot compare '
-    + 'safely (only ASCII letters and digits, after folding dashes and quotes, are supported).';
+    + 'safely (only ASCII letters and digits, after folding dashes, quotes and other visually '
+    + 'equivalent Unicode forms, are supported).';
 }
 
 function centreOf(r) {

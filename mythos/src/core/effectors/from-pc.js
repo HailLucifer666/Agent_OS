@@ -1111,8 +1111,8 @@ function reasonOf(res) {
 
 async function see_and_click({ text, occurrence, expect, pid }) {
   const want = String(text || '').trim();
-  if (!want) return fail('What text should I click? Give the label as it appears on screen.');
-
+  const miss = want ? labelMissReason(want) : 'What text should I click? Give the label as it appears on screen.';
+  if (miss) return fail(miss);
   // BUG-108: same optional window target as screen_read_text, threaded into both
   // reads. Unscoped, the matcher is shown every window on screen at once — which
   // is how a click meant for a YouTube page was matched inside MYTHOS's own HUD.
@@ -1176,9 +1176,9 @@ async function see_and_click({ text, occurrence, expect, pid }) {
     // BUG-398 row 9 (history in ui-target.js): the remedy named no window.
     const remedy = await scopedMissRemedy(coercePid(pid), focusNote,
       () => delegate({ cmd: 'list_windows' }));
-    return fail(labelMissReason(want) || ('I cannot see "' + want + '" on screen. ' + remedy + ' ' + (before.regions.length
+    return fail('I cannot see "' + want + '" on screen. ' + remedy + ' ' + (before.regions.length
       ? 'What I can read: ' + sample + (before.regions.length > 12 ? ' …' : '')
-      : 'OCR returned no text regions at all — the screen may be blank, or this text may be an image or an icon rather than rendered text.')));
+      : 'OCR returned no text regions at all — the screen may be blank, or this text may be an image or an icon rather than rendered text.'));
   }
 
   // Ambiguity is refused, not guessed — same rule as resolveRecipient() in

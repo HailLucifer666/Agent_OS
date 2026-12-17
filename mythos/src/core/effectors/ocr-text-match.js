@@ -30,9 +30,10 @@
 //     link" or a "Copy" link).
 //  3. Reject too-short targets (< 2 characters after the trailing-word rule)
 //     and targets containing non-ASCII characters that REMAIN after folding the
-//     visual dash/quote families (so an en-dash title still matches, while a
-//     script the comparator cannot safely fold is refused instead of mangled
-//     by the `[^a-z0-9]` strip).
+//     visual dash/quote families (NFKC also folds fullwidth and ligature forms).
+//     So an en-dash title still matches, while a script the comparator cannot
+//     safely fold is refused instead of mangled by the `[^a-z0-9]` strip. The
+//     same check applies to `expect` (see expectProblem below).
 //  4. Windows.Media.Ocr has NO per-word confidence (unlike WinRT OCR's words on
 //     other platforms), so OpenSky's 0.78 confidence gate is not ported and no
 //     OCR dependency was added.
@@ -99,6 +100,19 @@ function ocrLabelProblem(query) {
   return analyzeLabelQuery(query).problem;
 }
 
+// An `expect` is literal on-screen text too, so it follows the same non-ASCII
+// safety rule as a label target: the `[^a-z0-9]` clean would truncate "Café"
+// to "caf" (including-matching "Cafeteria menu") and turn "播放" into "", so a
+// string that cannot be compared is reported as not checkable rather than
+// silently matched as a fragment or skipped. Returns null when comparable.
+function expectProblem(expect) {
+  const folded = foldVisualEquivalents(expect);
+  if (!folded.trim()) return null; // absent/blank expect is the caller's normal no-expect path
+  if (/[^\x00-\x7f]/.test(folded)) return 'non-ascii';
+  if (!normalizeOcrText(folded)) return 'empty';
+  return null;
+}
+
 // An `expect` is checked as LITERAL text on screen. Some callers pass a
 // description of the outcome instead ("Video starts playing", "Playing video…")
 // — nothing on a screen reads that, so it can never match, and the old wording
@@ -128,6 +142,16 @@ function looksLikeOutcomeDescription(expect) {
 
 // Appended to an unverified/unconfirmed reason when `expect` was not found.
 function expectMissNote(expect) {
+  const problem = expectProblem(expect);
+  if (problem === 'non-ascii') {
+    return '. Note: "' + String(expect).trim() + '" contains characters the OCR matcher cannot compare '
+      + 'safely (non-ASCII after folding dashes and quotes), so it was not checkable; pass ASCII text that '
+      + 'literally appears on screen, or omit expect';
+  }
+  if (problem === 'empty') {
+    return '. Note: "' + String(expect).trim() + '" has no letters or digits the OCR matcher can compare, '
+      + 'so it was not checkable; pass words that literally appear on screen, or omit expect';
+  }
   if (!looksLikeOutcomeDescription(expect)) return '';
   return '. Note: "' + String(expect).trim() + '" reads like a description of what should happen, '
     + 'not text that appears on screen, so it was not checkable; pass words that are literally '
@@ -138,6 +162,7 @@ module.exports = {
   normalizeOcrText,
   ocrLabelNames,
   ocrLabelProblem,
+  expectProblem,
   looksLikeOutcomeDescription,
   expectMissNote,
 };

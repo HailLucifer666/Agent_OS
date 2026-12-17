@@ -26,19 +26,24 @@
 // results in .cache/desktop-audit-2026-12-16/slice3-mutation-results.json):
 //   O-a normaliser punctuation -> '' (delete) instead of space -> 7 reds incl. normalize cases
 //   O-b leading "the" strip disabled                           -> reds "strips a leading \"the\""
-//   O-c trailing button/tab/link rule disabled                 -> reds role-suffix cases (5)
+//   O-c trailing button/tab/link rule disabled                 -> reds role-suffix cases
 //   O-d too-short rejection disabled                           -> reds "rejects too-short targets"
 //   O-e non-ASCII rejection disabled                           -> reds the non-ASCII cases (incl. matchRegions)
 //   O-f empty-query branch disabled                            -> reds "empty / whitespace query is invalid without throwing"
-//   M-a exact full-line tier disabled                          -> reds "exact full-line match beats..."
+//   O-g expect non-ASCII guard disabled                        -> reds "a non-ASCII expect is not stripped..."
+//   O-h expect no-comparable-content guard disabled            -> reds "expectMissNote covers non-ASCII..."
+//   O-i expect blank guard disabled                            -> reds "expectMissNote covers non-ASCII..."
+//   M-a exact full-line tier disabled                          -> reds exact/role cases
 //   M-b prefix tier disabled                                   -> reds "prefix tier beats a deeper substring"
 //   M-c includes fallback disabled                             -> reds "prefix fallback then includes fallback..."
-//   M-d labelMissReason disabled                               -> reds the too-short/non-ASCII refusal wording (3)
-//   M-e matchRegions null-names guard disabled                 -> reds "rejects non-ASCII targets and does not match them by accident" (TypeError)
+//   M-d labelMissReason disabled                               -> reds the too-short/non-ASCII refusal wording
+//   M-e matchRegions null-names guard disabled                 -> reds "rejects non-ASCII targets..."
 //   M-f labelMissReason null-problem guard disabled            -> see-and-click.test.js: "a label that is not on screen fails honestly..."
 //   M-g empty wording branch disabled                          -> reds "empty / whitespace query is invalid without throwing"
 //   M-h too-short wording branch disabled                      -> reds "rejects too-short targets"
+//   M-i full-phrase exact preference disabled                  -> reds "full-phrase exact match beats the clipped..."
 //   F-a ambiguity refusal in from-pc.js disabled               -> reds "an ambiguous title is refused..."
+//   F-b early invalid-query refusal disabled                   -> reds "a too-short or non-ASCII query is refused..."
 // Adjacent cases that stayed green: the tests not named by each single mutation;
 // the exact tier still won under M-b/M-c, and the old tests in
 // bug-471-click-text-match.test.js / see-and-click.test.js stayed green.
@@ -49,10 +54,11 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 const {
-  normalizeOcrText, ocrLabelNames, ocrLabelProblem,
+  normalizeOcrText, ocrLabelNames, ocrLabelProblem, expectMissNote,
 } = require('../src/core/effectors/ocr-text-match.js');
 const { matchRegions, labelMissReason } = require('../src/core/effectors/see-and-click-match.js');
 const { settleForChange } = require('../src/core/effectors/see-and-click-settle.js');
+const { clickVerdict } = require('../src/core/effectors/ui-target.js');
 
 const region = (text, x = 10, y = 10, width = 100, height = 20) => ({ text, x, y, width, height });
 const noWait = async () => {};
@@ -174,12 +180,35 @@ describe('matchRegions — full OCR line first, then prefix, then includes', () 
     const hits = matchRegions(regs, 'Mousumi');
     assert.deepEqual(hits.map((r) => r.x), [10], 'startsWith must win over includes');
   });
+  // Reviewer finding 1 (2026-12-17): the clipped trailing-role name ("watch
+  // video" from "Watch video button") must be EXACT-tier only. Before this fix
+  // it leaked into prefix/includes and matched a different line.
+  test('a trailing-role query does not match a different line by its clipped stem', () => {
+    assert.deepEqual(matchRegions([region('Watch video later')], 'Watch video button'), []);
+    assert.deepEqual(matchRegions([region('Save changes')], 'Save button'), []);
+    assert.deepEqual(matchRegions([region('Google')], 'Go tab'), []);
+  });
+  test('full-phrase exact match beats the clipped bare-label exact match', () => {
+    const regs = [region('Copy', 10), region('Copy link', 200)];
+    const hits = matchRegions(regs, 'the copy link');
+    assert.deepEqual(hits.map((r) => r.text), ['Copy link'],
+      '"the copy link" must pick Copy link over the clipped bare Copy');
+  });
   test('rejects non-ASCII targets and does not match them by accident', () => {
     assert.deepEqual(matchRegions([region('Café')], 'Café'), []);
     assert.deepEqual(matchRegions([region('播放')], '播放'), []);
   });
   test('rejects one-character targets even when the character is on screen', () => {
     assert.deepEqual(matchRegions([region('a')], 'a'), []);
+  });
+  // Deliberate OpenSky-clean disposition, pinned so it cannot drift silently:
+  // screen text accents become separators just like query accents, so an ASCII
+  // query can match the ASCII stem of an accented line ("caf" → "Café menu").
+  // This is the ported clean rule; non-ASCII QUERY/TARGETS are refused above.
+  test('an ASCII query may match the ASCII stem of an accented screen line (pinned disposition)', () => {
+    const hits = matchRegions([region('Café menu')], 'caf');
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].text, 'Café menu');
   });
   test('multiple exact lines are all returned so the caller can refuse or use occurrence', () => {
     const regs = [region('Watch video', 100), region('Watch video', 400)];
@@ -200,6 +229,28 @@ describe('settleForChange — expect uses the same normaliser (colon vs period O
       read: reading('Tyga - Zoom Zoom'), beforeText: 'old', expect: 'Tyga – Zoom Zoom', wait: noWait,
     });
     assert.equal(r.kind, 'expected');
+  });
+  // Reviewer finding 2 (2026-12-17): the `[^a-z0-9]` clean turned "Café" into
+  // "caf", which includes-matched "Cafeteria menu" and falsely confirmed.
+  test('a non-ASCII expect is not stripped into an ASCII fragment that matches another word', async () => {
+    const r = await settleForChange({
+      read: reading('Cafeteria menu'), beforeText: 'old', expect: 'Café', wait: noWait,
+    });
+    assert.notEqual(r.kind, 'expected', '"Café" must not confirm on "Cafeteria menu"');
+  });
+  test('clickVerdict explains a non-ASCII expect was not checkable', () => {
+    const v = clickVerdict('changed', 'Café', 10, 20);
+    assert.equal(v.verified, false);
+    assert.match(v.reason, /not checkable/i);
+    assert.match(v.reason, /cannot compare/i);
+  });
+  test('expectMissNote covers non-ASCII and no-comparable-content expects', () => {
+    assert.match(expectMissNote('Café'), /not checkable/i);
+    assert.match(expectMissNote('Café'), /cannot compare/i);
+    assert.match(expectMissNote('播放'), /cannot compare/i);
+    assert.match(expectMissNote('+++'), /no letters or digits/i);
+    assert.equal(expectMissNote(''), '');
+    assert.equal(expectMissNote('   '), '');
   });
 });
 
@@ -283,6 +334,7 @@ describe('see_and_click — the 2026-09-25 scenario, end to end', () => {
       assert.equal(nonAscii.ok, false);
       assert.match(String(nonAscii.result), /Nothing was clicked/i);
       assert.equal(calls.filter((c) => c.cmd === 'click_at').length, 0);
+      assert.equal(calls.length, 0, 'an invalid target must be refused before any focus/OCR/list_windows call');
     });
   });
 
