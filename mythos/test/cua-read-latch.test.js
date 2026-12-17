@@ -33,6 +33,13 @@
 //   M4 cua-read-latch.js wrap(): `return track(...)` -> `return fn.apply(...)`
 //      (reads untracked) -> 3 red: the three ordering tests; the pure latch
 //      test stayed green (it exercises track() directly).
+//   L28 (P2 sweep 2026-12-18) cua-read-latch.js track() catch `p =
+//      Promise.reject(err);` -> `throw err;` -> 1 red: the sync-throw test
+//      ("a synchronously throwing tracked fn becomes a rejected promise").
+//      Preflight P2 also flagged wait()'s `if (!reads.length) return
+//      Promise.resolve();`: deleting it is an equivalent mutant
+//      (Promise.allSettled([]) resolves identically), so the branch was
+//      removed rather than defended by a test that could not fail.
 // Adjacent cases that stayed green under every probe: the resolved-latch path,
 // the pure latch's read-started-after-wait rule under M2/M3, and every
 // non-act path (refusals, offline).
@@ -213,6 +220,16 @@ describe('BUG-439 — a cua act waits for an in-flight read before it is dispatc
       await toolNamed(mod, 'cua_press_key').fn({ pid: 1, key: 'escape' });
       assert.deepEqual(calls, ['list_windows', 'press_key']);
     });
+  });
+
+  it('the pure latch: a synchronously throwing tracked fn becomes a rejected promise and leaves no pending read', async () => {
+    const { createLatch } = require(LATCH_PATH);
+    const latch = createLatch();
+    const p = latch.track(() => { throw new Error('boom'); });
+    await assert.rejects(p, /boom/);
+    await Promise.resolve();
+    assert.equal(latch.size(), 0, 'a rejected read must not stay in the latch');
+    await latch.wait(); // an empty latch resolves (Promise.allSettled([]))
   });
 
   it('the pure latch: wait() awaits reads already in flight, and a read started after wait begins does not extend it', async () => {

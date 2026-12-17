@@ -36,7 +36,6 @@ function createLatch() {
 
   function wait() {
     const reads = Array.from(pending);
-    if (!reads.length) return Promise.resolve();
     return Promise.allSettled(reads).then(() => undefined);
   }
 

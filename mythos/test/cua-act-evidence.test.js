@@ -33,6 +33,22 @@
 //   N5 cua-act-evidence.js `if (!before || !before.ok) {` -> `if (false) {` ->
 //      2 red: unit "baseline read fails" + integration "pc-child OFFLINE turns
 //      expect into an honest unverified"; the rest stayed green.
+//   P2 sweep, 2026-12-18 (preflight branch rows, .cache/slice4/p2-probes.js),
+//   all red on this file and restored byte-exact:
+//   E33 pc-child-unavailable return -> `throw err;` -> 1 red (require failure test).
+//   E37 `if (!st || st.state !== 'ONLINE') {` -> `if (false) {` -> 2 red
+//      (OFFLINE unit + integration; sendCommand would be called).
+//   E43 `if (!resp || !resp.ok) return ...` -> `if (false) return ...` -> 1 red
+//      (screen_read_text refusal test).
+//   E45 sendCommand catch return -> `throw err;` -> 1 red (throwing sendCommand test).
+//   E53/56/60 verdict branches -> `if (false)` -> 3/1/1 red (expected, changed,
+//      unreadable wording tests).
+//   E80 refusal early return -> `if (false) return res;` -> 1 red (refusal identity).
+//   E86 read-back short-circuit -> `if (false) return res;` -> 1 red.
+//   E88 `if (want) {` -> `if (false) {` -> 12 red (all expect tests).
+//   E89 baseline guard -> `if (false) {` -> 4 red.
+//   E103 `if (v.verified) {` -> `if (false) {` -> 3 red.
+//   E114 own-wording return -> `if (false) return res;` -> 1 red.
 // See the block at the bottom of this file for the full transcript.
 
 const { describe, it } = require('node:test');
@@ -210,6 +226,83 @@ describe('cua-act-evidence — the unit contract (injected collaborators)', () =
   });
 });
 
+describe('cua-act-evidence — the default screen read (pc-child) error paths', () => {
+  // The default readScreenText is exercised only when the factory is built
+  // without an injected reader. A require-time stub lets us drive its four
+  // failure branches without a desktop.
+  function withPcRequire(behavior, fn) {
+    Module.prototype.require = function (id) {
+      if (id === '../../../adapters/pc-child') {
+        if (behavior === 'throw') throw new Error('pc-child module failed to load');
+        return behavior;
+      }
+      return originalRequire.apply(this, arguments);
+    };
+    return Promise.resolve().then(fn).finally(() => { Module.prototype.require = originalRequire; });
+  }
+
+  function defaultAct(settleCalls) {
+    return createCuaActEvidence({
+      evidence: require('../src/core/effectors/evidence'),
+      settleForChange: async () => { settleCalls.push(true); return { kind: 'expected', attempts: 1 }; },
+    });
+  }
+
+  it('a pc-child require failure is an honest unverified before-read failure, never a crash', async () => {
+    const settles = [];
+    await withPcRequire('throw', async () => {
+      const act = defaultAct(settles);
+      const wrapped = act.wrap(async () => ({ ok: true, result: {} }), 'cua_press_key');
+      const res = await wrapped({ pid: 1, key: 'escape', expect: 'Saved' });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true);
+      assert.match(res.reason, /could not be read beforehand/);
+      assert.equal(settles.length, 0);
+      const direct = await act.readScreenText();
+      assert.equal(direct.ok, false);
+      assert.match(direct.error, /pc-child is unavailable/);
+    });
+  });
+
+  it('pc-child OFFLINE is reported as OFFLINE and sendCommand is never called', async () => {
+    let sent = 0;
+    const mock = { getStatus: () => ({ state: 'OFFLINE', hint: 'no pc-child' }), sendCommand: async () => { sent++; return { ok: true, result: { text: 'x' } }; } };
+    await withPcRequire(mock, async () => {
+      const act = defaultAct([]);
+      const r = await act.readScreenText();
+      assert.equal(r.ok, false);
+      assert.match(r.error, /PC automation is OFFLINE/);
+      assert.equal(sent, 0, 'an OFFLINE adapter must not be asked to run a command');
+    });
+  });
+
+  it('a screen_read_text refusal (ok:false) surfaces its reason and runs no settle', async () => {
+    const settles = [];
+    const mock = { getStatus: () => ({ state: 'ONLINE' }), sendCommand: async () => ({ ok: false, error: 'OCR language pack missing' }) };
+    await withPcRequire(mock, async () => {
+      const act = defaultAct(settles);
+      const wrapped = act.wrap(async () => ({ ok: true, result: {} }), 'cua_press_key');
+      const res = await wrapped({ pid: 1, key: 'escape', expect: 'Saved' });
+      assert.equal(res.unverified, true);
+      assert.match(res.reason, /could not be read beforehand/);
+      assert.equal(settles.length, 0);
+      const direct = await act.readScreenText();
+      assert.equal(direct.ok, false);
+      assert.match(direct.error, /OCR language pack missing/);
+    });
+  });
+
+  it('a throwing sendCommand is caught as an unverified before-read failure', async () => {
+    const mock = { getStatus: () => ({ state: 'ONLINE' }), sendCommand: async () => { throw new Error('pipe died'); } };
+    await withPcRequire(mock, async () => {
+      const act = defaultAct([]);
+      const r = await act.readScreenText();
+      assert.equal(r.ok, false);
+      assert.match(r.error, /pipe died/);
+    });
+  });
+});
+
 describe('cua-act-evidence — wired through from-cua.js (mocked driver + pc-child)', () => {
   const driverOk = (calls) => ({
     getStatus: () => ({ state: 'ONLINE' }),
@@ -286,7 +379,8 @@ describe('cua-act-evidence — wired through from-cua.js (mocked driver + pc-chi
 
   it('pc-child OFFLINE turns expect into an honest unverified rather than a crash', async () => {
     const calls = [];
-    const pc = { adapter: { getStatus: () => ({ state: 'OFFLINE', hint: 'no pc-child' }), sendCommand: async () => { throw new Error('must not be called'); } } };
+    const sent = [];
+    const pc = { adapter: { getStatus: () => ({ state: 'OFFLINE', hint: 'no pc-child' }), sendCommand: async (cmd) => { sent.push(cmd); throw new Error('must not be called'); } } };
     await withMockedCua(driverOk(calls), pc.adapter, async (mod) => {
       const res = await toolNamed(mod, 'cua_click').fn({
         pid: 4242, window_id: 'w-1', element_index: 7, expect: 'Now watching',
@@ -294,6 +388,7 @@ describe('cua-act-evidence — wired through from-cua.js (mocked driver + pc-chi
       assert.equal(res.ok, true);
       assert.equal(res.unverified, true);
       assert.match(res.reason, /could not be read beforehand/);
+      assert.equal(sent.length, 0, 'OFFLINE means no screen_read_text command is sent');
       assert.equal(calls.filter((c) => c.tool === 'click').length, 1, 'the click itself was still delivered');
     });
   });
