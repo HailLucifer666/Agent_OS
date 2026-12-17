@@ -132,6 +132,7 @@ function createLiveToolAdapter(deps) {
     dsh_task: true,
     cua_click: true,
     cua_get_window_state: true,
+    cua_double_click: true, cua_right_click: true, cua_drag: true, cua_scroll: true,
     // BUG-120 — 2026-08-05: browser_switch was awaited inside the turn, and it
     // is anything but fast: it disconnects the attached browser, closes it,
     // relaunches another with a debug port and re-attaches. The turn ended long
@@ -307,11 +308,9 @@ function createLiveToolAdapter(deps) {
   // legitimate, but they were not part of the decision and typing has a
   // real duplicate-text failure mode a click does not.
   const REPEATABLE_CLICK_TOOLS = {
-    ui_click: true,
-    click_at: true,
-    see_and_click: true,
-    cua_click: true,
-    browser_click: true,
+    ui_click: true, click_at: true, see_and_click: true, cua_click: true, browser_click: true,
+    // Phase 3 (2026-12-17): cua pointer acts are repeatable like clicks; all return unverified, so exempt from badSignatures too.
+    cua_double_click: true, cua_right_click: true, cua_drag: true, cua_scroll: true,
   };
   const executedSignatures = new Set(); const routeMemory = require('./browser-route-guard').createRouteMemory({ browserOnline: deps.browserOnline }); // BUG-435: a route is remembered at the dispatch site, not here, and the named-browser refusal needs to know whether the debug browser is ALREADY attached — undefined here means the guard reads the real adapter itself. The guard's header says why both matter.
 

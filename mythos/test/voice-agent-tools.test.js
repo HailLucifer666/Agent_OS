@@ -744,6 +744,26 @@ describe('Wave 1: partial-success turns get a per-tool corrective clause for unb
       'the tool and its honest reason must reach the operator');
   });
 
+  it('an unverified cua_double_click is re-derived here too, and the false "I double-clicked" is replaced', async () => {
+    const reason = 'double-clicked (10,20) in pid 55 — the driver accepted the request, but nothing here reads back what it did';
+    const firstReply = {
+      say: 'Double-clicking it.',
+      actions: [{ tool: 'cua_double_click', args: { pid: 55, x: 10, y: 20 } }],
+      needs_result: false,
+    };
+    const correctiveReply = { say: 'I double-clicked the file for you.', actions: [], needs_result: false };
+    const brain = makeBrain(firstReply, correctiveReply);
+    const leash = { check: () => ({ allow: true, requireConfirm: false, tier: 0 }) };
+    const dispatch = async () => ({ ok: true, unverified: true, reason, result: {} });
+    const hub = { catalog: () => [{ name: 'cua_double_click', description: 'double-click a control', params: { pid: 'number', x: 'number (optional)', y: 'number (optional)' } }] };
+
+    const agent = createVoiceAgent({ brain, leash, dispatch, bus: { emit: () => {} }, config: {}, hub });
+    const result = await agent.handleUtterance({ text: 'double-click it', ctx: {} });
+
+    assert.doesNotMatch(result.say, /I double-clicked the file/, 'the false double-click sentence is replaced, not spoken');
+    assert.match(result.say, /cua_double_click did not succeed/, 'the tool and its honest reason must reach the operator');
+  });
+
   it('does not append anything when the corrective pass already admits the failure honestly', async () => {
     const firstReply = {
       say: 'Doing both now.',

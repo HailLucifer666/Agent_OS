@@ -27,8 +27,9 @@
 // Fields deliberately NOT exposed: `session` (MYTHOS has no session concept),
 // `from_zoom` (the driver's `zoom` tool is deferred, so no caller can produce
 // the zoom image those flags refer to), `scope: 'desktop'` (pid-less; the input
-// gate refuses it), and on scroll `element_index`/`element_token` (the driver's
-// own schema documents both as a no-op on Windows).
+// gate refuses it), and on scroll `element_index` (the driver's own schema
+// documents it as a no-op on Windows) and `element_token` (not part of the
+// scroll addressing contract — no consumer here).
 
 function makeCuaPointerTools(deps) {
   var cuaDriver = deps.cuaDriver;
@@ -43,6 +44,9 @@ function makeCuaPointerTools(deps) {
 
   function ok(result) { return { ok: true, result: result }; }
   function fail(result) { return { ok: false, result: result }; }
+
+  var DRAG_BUTTONS = ['left', 'right', 'middle'];
+  var SCROLL_DIRECTIONS = ['up', 'down', 'left', 'right'];
 
   // Common fields every pointer act carries. `pid` is validated by each caller
   // before this runs; window_id is coerced the same way cua_click does so the
@@ -73,6 +77,9 @@ function makeCuaPointerTools(deps) {
       return { error: toolName + ' takes either element_index/element_token or x and y, not both.' };
     }
     if (hasIndex || hasToken) {
+      if (hasIndex && !hasToken && (p.window_id === undefined || p.window_id === null)) {
+        return { error: toolName + ' requires window_id when element_index is used without element_token.' };
+      }
       if (hasIndex) args.element_index = p.element_index;
       if (hasToken) args.element_token = p.element_token;
       return { args: args };
@@ -85,14 +92,34 @@ function makeCuaPointerTools(deps) {
       args.y = p.y;
       return { args: args };
     }
-    return { error: toolName + ' requires element_index (from cua_get_window_state, with window_id) or both x and y (window-local screenshot pixels).' };
+    return { error: toolName + ' requires element_index (from cua_get_window_state, with window_id), element_token, or both x and y (window-local screenshot pixels).' };
   }
 
-  // The one door for a pointer act's driver call: driver error unwrapped with
+  // The driver's documented background -> foreground ladder (same shape as
+  // cua_click / from-spotify.js): Chromium/Electron drop posted background
+  // input, surfacing either as a background_unavailable-shaped error (0.12.6
+  // words it "Background delivery is not available ... on this event kind")
+  // or as an ok response whose structuredContent says verified:false.
+  function backgroundUnavailable(r) {
+    if (!r || r.ok) return false;
+    return /background_unavailable|background delivery is not available/i.test(cuaErrText(r.result, ''));
+  }
+  function driverSaysUnverified(r) {
+    if (!r || !r.ok || !r.result || typeof r.result !== 'object') return false;
+    var sc = r.result.structuredContent;
+    return !!sc && sc.verified === false;
+  }
+
+  // The one door for a pointer act's driver call: escalate once when the driver
+  // refuses background delivery (only when the caller left delivery_mode at the
+  // default — an explicit 'background' is respected), unwrap errors with
   // live-window guidance, then evidence.unverified — the driver accepting the
   // request is not an oracle for what the pointer did.
   async function sendPointer(driverTool, args, didWhat) {
     var r = await cuaDriver.invoke(driverTool, args);
+    if ((backgroundUnavailable(r) || driverSaysUnverified(r)) && args.delivery_mode === undefined) {
+      r = await cuaDriver.invoke(driverTool, Object.assign({}, args, { delivery_mode: 'foreground' }));
+    }
     if (!r || !r.ok) {
       var guidanceWindows = await fetchAndCacheWindows();
       return fail(cuaErrText(r && r.result, 'cua-driver ' + driverTool + ' failed')
@@ -108,9 +135,11 @@ function makeCuaPointerTools(deps) {
     if (p.pid === undefined || p.pid === null) return missingPid('cua_double_click');
     var built = clickArgs('cua_double_click', p);
     if (built.error) return fail(built.error);
-    var where = built.args.element_index !== undefined
-      ? 'element ' + built.args.element_index
-      : (built.args.element_token ? 'element ' + built.args.element_token : '(' + built.args.x + ',' + built.args.y + ')');
+    var where = built.args.element_token
+      ? 'element ' + built.args.element_token
+      : (built.args.element_index !== undefined
+        ? 'element ' + built.args.element_index
+        : '(' + built.args.x + ',' + built.args.y + ')');
     return sendPointer('double_click', built.args, 'double-clicked ' + where + ' in pid ' + p.pid);
   }
 
@@ -120,9 +149,11 @@ function makeCuaPointerTools(deps) {
     if (p.pid === undefined || p.pid === null) return missingPid('cua_right_click');
     var built = clickArgs('cua_right_click', p);
     if (built.error) return fail(built.error);
-    var where = built.args.element_index !== undefined
-      ? 'element ' + built.args.element_index
-      : (built.args.element_token ? 'element ' + built.args.element_token : '(' + built.args.x + ',' + built.args.y + ')');
+    var where = built.args.element_token
+      ? 'element ' + built.args.element_token
+      : (built.args.element_index !== undefined
+        ? 'element ' + built.args.element_index
+        : '(' + built.args.x + ',' + built.args.y + ')');
     return sendPointer('right_click', built.args, 'right-clicked ' + where + ' in pid ' + p.pid);
   }
 
@@ -133,6 +164,18 @@ function makeCuaPointerTools(deps) {
     if (typeof p.from_x !== 'number' || typeof p.from_y !== 'number'
       || typeof p.to_x !== 'number' || typeof p.to_y !== 'number') {
       return fail('cua_drag requires from_x, from_y, to_x and to_y as numbers (window-local screenshot pixels).');
+    }
+    if (p.button !== undefined && p.button !== null && p.button !== ''
+      && DRAG_BUTTONS.indexOf(p.button) === -1) {
+      return fail('cua_drag button must be "left", "right" or "middle".');
+    }
+    if (p.duration_ms !== undefined && p.duration_ms !== null
+      && (!Number.isInteger(p.duration_ms) || p.duration_ms < 0 || p.duration_ms > 10000)) {
+      return fail('cua_drag duration_ms must be an integer from 0 to 10000.');
+    }
+    if (p.steps !== undefined && p.steps !== null
+      && (!Number.isInteger(p.steps) || p.steps < 1 || p.steps > 200)) {
+      return fail('cua_drag steps must be an integer from 1 to 200.');
     }
     var args = baseArgs(p);
     args.from_x = p.from_x;
@@ -146,8 +189,6 @@ function makeCuaPointerTools(deps) {
       'dragged from (' + p.from_x + ',' + p.from_y + ') to (' + p.to_x + ',' + p.to_y + ') in pid ' + p.pid);
   }
 
-  var SCROLL_DIRECTIONS = ['up', 'down', 'left', 'right'];
-
   async function cua_scroll(params) {
     if (!requireOnline()) return offlineFail();
     var p = params || {};
@@ -157,6 +198,10 @@ function makeCuaPointerTools(deps) {
     }
     if (p.by !== undefined && p.by !== null && p.by !== 'line' && p.by !== 'page') {
       return fail('cua_scroll by must be "line" or "page".');
+    }
+    if (p.amount !== undefined && p.amount !== null
+      && (!Number.isInteger(p.amount) || p.amount < 1 || p.amount > 50)) {
+      return fail('cua_scroll amount must be an integer from 1 to 50.');
     }
     var hasX = p.x !== undefined && p.x !== null;
     var hasY = p.y !== undefined && p.y !== null;
@@ -208,7 +253,7 @@ function makeCuaPointerTools(deps) {
     },
     {
       name: 'cua_drag',
-      description: 'Press-drag-release gesture inside one named window via the cua-driver, from (from_x, from_y) to (to_x, to_y) in window-local screenshot pixels. pid is required. Optional button (left, right, middle), duration_ms, steps, window_id and delivery_mode. Reports unverified — nothing here reads back where the drag ended.',
+      description: 'Press-drag-release gesture inside one named window via the cua-driver, from (from_x, from_y) to (to_x, to_y) in window-local screenshot pixels. pid is required. Optional button (left, right, middle), duration_ms (0-10000), steps (1-200), window_id and delivery_mode. Reports unverified — nothing here reads back where the drag ended.',
       params: {
         pid: 'number - window process ID',
         from_x: 'number - drag-start x in window-local screenshot pixels',
@@ -217,22 +262,22 @@ function makeCuaPointerTools(deps) {
         to_y: 'number - drag-end y in window-local screenshot pixels',
         window_id: 'string (optional) - window identifier',
         button: 'string (optional) - left (default), right or middle',
-        duration_ms: 'number (optional) - wall-clock duration of the drag path, default 500',
-        steps: 'number (optional) - intermediate move events, default 20',
+        duration_ms: 'number (optional) - integer 0 to 10000, default 500',
+        steps: 'number (optional) - integer 1 to 200, default 20',
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
       },
       danger: true, driver_tool: 'drag', read_only: false, injects_input: true, fn: cua_drag,
     },
     {
       name: 'cua_scroll',
-      description: 'Scroll the focused region of a named window via the cua-driver. direction is required: up, down, left or right. Optional amount (ticks, default 3), by (line or page), x and y in window-local screenshot pixels to target a nested scroll surface, window_id and delivery_mode. pid is required. Reports unverified — nothing here reads back that the content moved.',
+      description: 'Scroll the focused region of a named window via the cua-driver. direction is required: up, down, left or right. Optional amount (ticks, 1 to 50, default 3), by (line or page), x and y in window-local screenshot pixels to target a nested scroll surface in foreground mode, window_id and delivery_mode. pid is required. Reports unverified — nothing here reads back that the content moved.',
       params: {
         pid: 'number - window process ID',
         direction: 'string - up, down, left or right',
         window_id: 'string (optional) - window identifier',
-        amount: 'number (optional) - scroll ticks, 1 to 50, default 3',
+        amount: 'number (optional) - integer 1 to 50, default 3',
         by: 'string (optional) - line (default) or page',
-        x: 'number (optional) - window-local screenshot x coordinate of a nested scroll surface; pair with y',
+        x: 'number (optional) - window-local screenshot x coordinate of a nested scroll surface (foreground); pair with y',
         y: 'number (optional) - window-local screenshot y coordinate; pair with x',
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
       },

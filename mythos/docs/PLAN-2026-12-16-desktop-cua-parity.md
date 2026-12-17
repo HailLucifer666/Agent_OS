@@ -124,32 +124,50 @@ right_click_at, drag), `cua_scroll` T2 with scroll_at; adapter
 and `ACT_TOOL_READ_COUNTERPARTS` carry all four. `launch_app` stays deferred in
 BUG-483 (no live probe shows it beating pc-child's `launch_app`, which already
 resolves the real windowed process — commit `30385d7`). Every delivered call
-returns `evidence.unverified`; local refusals cover missing pid, both/neither
-addressing modes, bad coordinates and bad direction.
+returns `evidence.unverified`; local refusals cover missing pid, missing
+window_id for a bare element_index, both/neither addressing modes, bad
+coordinates, bad direction/by, and driver-schema bounds (button enum,
+duration_ms 0-10000, steps 1-200, amount 1-50). When delivery_mode is not
+explicitly set and the driver refuses background delivery (0.12.6's message is
+"Background delivery is not available ... on this event kind", not the literal
+`background_unavailable`) or answers structuredContent.verified:false, the
+effector escalates once to foreground — the same ladder as cua_click and
+from-spotify. Pointer acts are in the Live adapter's `REPEATABLE_CLICK_TOOLS`
+and `SLOW_TOOLS`; `cua_double_click` is operator-present-trusted (with its
+`TOOL_OPERATION: 'pointer'` family) while right_click/drag stay confirm-gated
+like their pc-child twins; `cua_scroll` is allowlisted by this plan's explicit
+Slice 1 decision, noted at scroll_at's exemption.
 
 Mutation probes (recorded in `test/cua-pointer-acts.test.js`): 7 applied,
 verified, red on the named tests, restored — window_id passthrough (4 red),
 drag `steps` (1), bare `ok` instead of `evidence.unverified` (5),
 `INPUT_INJECTING_TOOLS` minus drag (2), `TIER_TABLE` minus `cua_drag` (3),
 `SHAPES` minus `cua_scroll` (1), `DEFAULT_ALLOWLIST` minus `cua_scroll` (3).
-Full suite: **9,066 tests, 9,062 pass, 0 fail, 4 skipped**; `docs:check`
+Full suite: **9,079 tests, 9,075 pass, 0 fail, 4 skipped**; `docs:check`
 green after regenerating README catalog (199 effectors, from-cua.js 14),
 index.html register/capability map and ROADMAP counts.
 
 Live (cua-driver 0.12.6, isolated mshta HTA scratch host, killed by the probe):
 - direct effector probe: `cua_double_click` background → title `DBL_OK`;
   `cua_right_click` background → `RIGHT_OK`; `cua_drag` background → `DRAG_OK`;
-  `cua_scroll` background returned ok with NO visible effect on the HTA host,
-  foreground fallback → `SCROLL_OK` (the unverified receipt is what tells the
-  model to escalate).
+  `cua_scroll` with no delivery_mode → internal foreground escalation →
+  `SCROLL_OK` (measured: background scroll returns the driver's "Background
+  delivery is not available ..." error on this host).
+- element_index addressing: `cua_double_click` and `cua_right_click` on the
+  window Pane element_index both changed the title (`DBL_OK`/`RIGHT_OK`).
 - through the running app's WS test hatch (port 4489, leash + dispatchAction):
   tiers 3/3/3/2, same title oracles all matched.
-- Not exercised live: element_index/element_token addressing (the HTA UIA tree
-  exposed only window chrome) and a Chromium/Electron host (Slice 0 page is
-  gone; background pointer delivery to Chromium is known to be dropped, which
-  is why `delivery_mode` is exposed). Evidence:
-  `mythos/.cache/desktop-audit-2026-12-16/pointer-live-run3.json` and
-  `pointer-app-results.json`.
+- Not exercised live: `element_token` addressing (driver schema only) and a
+  Chromium/Electron host (the Slice 0 page is gone; background pointer delivery
+  to Chromium is known to be dropped, which the foreground escalation covers by
+  contract and is tested with mocked `background_unavailable` / verified:false
+  responses). Evidence: `mythos/.cache/desktop-audit-2026-12-16/pointer-live-run6.json`,
+  `pointer-element-results.json`, `pointer-app-results.json`.
+- Independent reviewer findings (10: 6 important, 4 advisory) all fixed or
+  answered: duplicate-click suppression, voice OUTCOME_CLAIMED_TOOLS, clicking
+  claim regex, background escalation, schema validation, SLOW_TOOLS, palette/
+  validate tests, trust decision, token-precedence in the reason string, header
+  comment; reviewer disagreed on nothing fabricated.
 
 ## Slice 2 — OpenSky controls port: bounded snapshot + numbered tools
 

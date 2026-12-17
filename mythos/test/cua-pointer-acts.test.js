@@ -135,6 +135,27 @@ describe('cua pointer acts — the driver receives the exact arguments', () => {
     });
   });
 
+  it('forwards element_index 0 rather than treating it as absent', async () => {
+    const driver = recordingDriver({ double_click: { ok: true, result: mcpOk({}) } });
+    await withMockedCuaDriver(driver, async (m) => {
+      await toolNamed(m, 'cua_double_click').fn({ pid: 55, window_id: 900, element_index: 0 });
+      const sent = driver.calls.find((c) => c.tool === 'double_click').args;
+      assert.equal(sent.element_index, 0, 'zero is the first real element, not a falsy non-answer');
+      assert.equal('element_token' in sent, false);
+    });
+  });
+
+  it('names the token, not the index, when both are supplied — the driver gives the token precedence', async () => {
+    const driver = recordingDriver({ double_click: { ok: true, result: mcpOk({}) } });
+    await withMockedCuaDriver(driver, async (m) => {
+      const res = await toolNamed(m, 'cua_double_click').fn({
+        pid: 55, window_id: 900, element_index: 4, element_token: 's0004:4',
+      });
+      assert.match(res.reason, /element s0004:4/, 'the reason must name the handle the driver actually acts on');
+      assert.doesNotMatch(res.reason, /element 4\b/);
+    });
+  });
+
   it('cua_right_click forwards pid, window_id and element_index', async () => {
     const driver = recordingDriver({ right_click: { ok: true, result: mcpOk({}) } });
     await withMockedCuaDriver(driver, async (m) => {
@@ -255,6 +276,112 @@ describe('cua pointer acts — bad arguments are refused before any input is sen
       assert.equal(driver.calls.length, 0);
     });
   });
+
+  it('cua_double_click / cua_right_click require window_id for element_index without a token', async () => {
+    const driver = recordingDriver({});
+    await withMockedCuaDriver(driver, async (m) => {
+      for (const name of ['cua_double_click', 'cua_right_click']) {
+        const res = await toolNamed(m, name).fn({ pid: 55, element_index: 4 });
+        assert.equal(res.ok, false, name + ' must refuse an index with no window_id');
+        assert.match(String(res.result), /requires window_id/);
+        // element_token carries its own window_id, so it alone is fine
+        const tok = await toolNamed(m, name).fn({ pid: 55, element_token: 's0004:4' });
+        assert.equal(tok.ok, false, 'no driver handler is configured, but the local validation passed');
+        assert.match(String(tok.result), /unexpected tool/, 'the call reached the driver instead of being refused locally');
+      }
+      assert.equal(driver.calls.filter((c) => c.tool === 'double_click' || c.tool === 'right_click').length, 2,
+        'only the two token calls reached the driver (each failure path also asks list_windows)');
+    });
+  });
+
+  it('cua_drag and cua_scroll enforce the driver schema bounds locally', async () => {
+    const driver = recordingDriver({});
+    await withMockedCuaDriver(driver, async (m) => {
+      const base = { pid: 55, from_x: 1, from_y: 2, to_x: 3, to_y: 4 };
+      const badButton = await toolNamed(m, 'cua_drag').fn(Object.assign({ button: 'thumb' }, base));
+      assert.equal(badButton.ok, false);
+      assert.match(String(badButton.result), /button must be "left", "right" or "middle"/);
+      for (const bad of [{ duration_ms: -1 }, { duration_ms: 10001 }, { duration_ms: 1.5 },
+        { steps: 0 }, { steps: 201 }, { steps: 2.5 }]) {
+        const res = await toolNamed(m, 'cua_drag').fn(Object.assign({}, base, bad));
+        assert.equal(res.ok, false, JSON.stringify(bad) + ' must be refused locally');
+      }
+      for (const bad of [0, 51, 2.5]) {
+        const res = await toolNamed(m, 'cua_scroll').fn({ pid: 55, direction: 'down', amount: bad });
+        assert.equal(res.ok, false, 'amount ' + bad + ' must be refused locally');
+        assert.match(String(res.result), /amount must be an integer from 1 to 50/);
+      }
+      assert.equal(driver.calls.length, 0);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Background -> foreground escalation (same ladder as cua_click / from-spotify)
+// ---------------------------------------------------------------------------
+describe('cua pointer acts — background delivery escalates once to foreground', () => {
+  it('retries with delivery_mode foreground when the driver says background delivery is unavailable', async () => {
+    let n = 0;
+    const driver = recordingDriver({
+      scroll: () => {
+        n += 1;
+        if (n === 1) return { ok: false, result: 'Background delivery is not available for target window class on this event kind (mouse_scroll).' };
+        return { ok: true, result: mcpOk({}) };
+      },
+    });
+    await withMockedCuaDriver(driver, async (m) => {
+      const res = await toolNamed(m, 'cua_scroll').fn({ pid: 55, direction: 'down' });
+      assert.equal(res.ok, true, 'the foreground retry succeeded');
+      assert.equal(res.unverified, true);
+      assert.equal(driver.calls.length, 2, 'one background attempt, one foreground retry');
+      assert.equal(driver.calls[0].args.delivery_mode, undefined);
+      assert.equal(driver.calls[1].args.delivery_mode, 'foreground');
+    });
+  });
+
+  it('retries once when an ok response carries structuredContent.verified === false', async () => {
+    let n = 0;
+    const driver = recordingDriver({
+      double_click: () => {
+        n += 1;
+        return n === 1
+          ? { ok: true, result: mcpOk({ verified: false }) }
+          : { ok: true, result: mcpOk({ verified: true }) };
+      },
+    });
+    await withMockedCuaDriver(driver, async (m) => {
+      const res = await toolNamed(m, 'cua_double_click').fn({ pid: 55, x: 10, y: 20 });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true);
+      assert.equal(driver.calls.length, 2);
+      assert.equal(driver.calls[1].args.delivery_mode, 'foreground');
+    });
+  });
+
+  it('does not retry when the caller explicitly asked for background', async () => {
+    const driver = recordingDriver({
+      right_click: { ok: false, result: 'Background delivery is not available for this event kind (mouse_click).' },
+    });
+    await withMockedCuaDriver(driver, async (m) => {
+      const res = await toolNamed(m, 'cua_right_click').fn({ pid: 55, x: 1, y: 2, delivery_mode: 'background' });
+      assert.equal(res.ok, false);
+      assert.match(String(res.result), /Background delivery is not available/);
+      assert.equal(driver.calls.filter((c) => c.tool === 'right_click').length, 1,
+        'an explicit delivery_mode is respected, not overridden');
+    });
+  });
+
+  it('does not retry an unrelated driver error, and surfaces it', async () => {
+    const driver = recordingDriver({
+      double_click: { ok: false, result: mcpError('No window with pid 55 (it may have closed)') },
+    });
+    await withMockedCuaDriver(driver, async (m) => {
+      const res = await toolNamed(m, 'cua_double_click').fn({ pid: 55, window_id: 900, element_index: 4 });
+      assert.equal(res.ok, false);
+      assert.match(String(res.result), /No window with pid 55/);
+      assert.equal(driver.calls.filter((c) => c.tool === 'double_click').length, 1);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -321,19 +448,71 @@ describe('cua pointer acts — driver failure is a failure, with the reason inta
 // ---------------------------------------------------------------------------
 // The palette the model receives stays honest
 // ---------------------------------------------------------------------------
-describe('cua pointer acts — the exposed palette and tier choices', () => {
-  it('each description marks pid required and every alternative param optional', () => {
+describe('cua pointer acts — the exposed palette and adapter validation', () => {
+  const REQUIRED = {
+    cua_double_click: ['pid'],
+    cua_right_click: ['pid'],
+    cua_drag: ['pid', 'from_x', 'from_y', 'to_x', 'to_y'],
+    cua_scroll: ['pid', 'direction'],
+  };
+
+  it('required params omit "(optional)" and every other param carries it', () => {
     const mod = require(FROM_CUA_PATH);
-    for (const name of ['cua_double_click', 'cua_right_click', 'cua_drag', 'cua_scroll']) {
+    for (const name of Object.keys(REQUIRED)) {
       const t = toolNamed(mod, name);
-      assert.doesNotMatch(t.params.pid, /\(optional\)/i, name + ' pid must be required');
-      assert.match(t.params.pid, /window process ID/);
+      for (const key of Object.keys(t.params)) {
+        const optional = /\(optional\)/i.test(t.params[key]);
+        assert.equal(optional, !REQUIRED[name].includes(key),
+          name + '.' + key + ' optional marker disagrees with the required list — adapter.validate() '
+          + 'would reject a valid voice call or accept a missing required field');
+      }
     }
-    for (const [name, key] of [['cua_double_click', 'element_index'], ['cua_double_click', 'x'],
-      ['cua_right_click', 'element_index'], ['cua_drag', 'button'], ['cua_scroll', 'amount']]) {
-      assert.match(toolNamed(mod, name).params[key], /\(optional\)/i, name + '.' + key + ' is optional');
+  });
+
+  it('effectorFromTool.validate accepts a minimal valid call and refuses a missing pid', () => {
+    const { effectorFromTool } = require('../src/core/effectors/adapter');
+    const mod = require(FROM_CUA_PATH);
+    const valid = {
+      cua_double_click: { pid: 55, element_index: 4, window_id: 900 },
+      cua_right_click: { pid: 55, x: 1, y: 2 },
+      cua_drag: { pid: 55, from_x: 1, from_y: 2, to_x: 3, to_y: 4 },
+      cua_scroll: { pid: 55, direction: 'down' },
+    };
+    for (const name of Object.keys(valid)) {
+      const eff = effectorFromTool(toolNamed(mod, name));
+      assert.equal(eff.validate(valid[name]).ok, true, name + ' minimal call must validate');
+      const noPid = Object.assign({}, valid[name]);
+      delete noPid.pid;
+      assert.equal(eff.validate(noPid).ok, false, name + ' must reject a missing pid at the adapter boundary');
     }
-    assert.doesNotMatch(toolNamed(mod, 'cua_scroll').params.direction, /\(optional\)/i,
-      'direction is required by the driver schema');
+  });
+
+  it('the Live adapter treats the pointer acts as SLOW_TOOLS — ack started, deliver the outcome later', async () => {
+    const { createLiveToolAdapter } = require('../src/core/voice/live-tool-adapter');
+    const { summarizeActionsForResult } = require('../src/core/voice/action-outcome-summary');
+    let resolveDispatch;
+    const sent = [];
+    const adapter = createLiveToolAdapter({
+      leash: { check: () => ({ allow: true, requireConfirm: false, tier: 2, reason: 'within-autonomous-max' }), confirm: { create: () => 'c' } },
+      dispatchAction: () => new Promise((r) => { resolveDispatch = r; }),
+      bus: { emit() {} },
+      logger: { warn() {}, info() {} },
+      connectionId: 'conn-cua-pointer',
+      toolResultHoldMaxMs: 0,
+      memory: { working: { tick: 1 }, episodic: { write: async () => {} } },
+      historyAppend: () => {},
+      reflection: null,
+      summarizeActionsForResult,
+      getLiveSession: () => ({ isOpen: () => true, sendText: (t) => sent.push(t) }),
+    });
+    const responses = [];
+    await adapter.handleLiveToolCalls(
+      [{ id: 'p1', name: 'cua_scroll', args: { pid: 55, direction: 'down' } }],
+      { sendToolResponse: (r) => responses.push(...r) },
+    );
+    assert.equal(responses[0] && responses[0].response && responses[0].response.status, 'started',
+      'a slow pointer act must ack started instead of being awaited inside the turn');
+    resolveDispatch({ ok: true, unverified: true, reason: 'scrolled down in pid 55', result: {} });
+    await new Promise((r) => setTimeout(r, 10));
   });
 });

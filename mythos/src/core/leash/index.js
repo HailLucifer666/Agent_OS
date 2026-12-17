@@ -213,6 +213,11 @@ function createLeash(deps) {
     browser_select_option: 1, browser_press_key: 1, browser_upload_file: 1,
     ui_click: 1, ui_type: 1, click_at: 1,
     see_and_click: 1, cua_click: 1,
+    // Phase 3 (2026-12-17): a double-click is in the click_at/cua_click class.
+    // cua_right_click and cua_drag are deliberately NOT here — they mirror
+    // right_click_at and drag, which were always confirm-gated; cua_scroll is
+    // T2 and auto-allows before this branch is reached.
+    cua_double_click: 1,
     close_window: 1
   };
 

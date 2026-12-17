@@ -67,6 +67,20 @@ test('the searching category covers the web tools, not only code search', () => 
   }
 });
 
+test('the clicking category recognises double- and right-click claims', () => {
+  for (const sentence of ['I double-clicked the file.', 'I right-clicked the desktop.', 'I double clicked the icon.']) {
+    const claims = detectUnbackedClaims(sentence, []);
+    assert.equal(claims.length, 1, sentence + ' must be flagged when no pointer act backed it');
+    assert.equal(claims[0].category, 'clicking');
+  }
+  assert.deepStrictEqual(
+    detectUnbackedClaims('I double-clicked the file.', [{ tool: 'cua_double_click', ok: true }]), [],
+    'a delivered cua_double_click backs the claim');
+  assert.deepStrictEqual(
+    detectUnbackedClaims('I right-clicked the desktop.', [{ tool: 'cua_right_click', ok: true }]), [],
+    'a delivered cua_right_click backs the claim');
+});
+
 test('BUG-441: every *click* tool in TIER_TABLE is owned by the clicking category, and nothing else is', () => {
   // 2026-09-16: an unverified browser_click was spoken as "I clicked the play
   // button" and no category owned the verb. The set is DERIVED here — a new

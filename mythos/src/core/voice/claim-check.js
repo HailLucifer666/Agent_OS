@@ -207,7 +207,7 @@ const CLAIM_CATEGORIES = [
     tools: ['browser_click', 'ui_click', 'click_at', 'right_click_at', 'see_and_click', 'cua_click',
       'cua_double_click', 'cua_right_click'],
     backedByDispatch: true, // B2b-2, operator 2026-09-26: a DELIVERED click makes "I clicked" true (header)
-    re: /\b(?:i(?:'ve| have) |i )(clicked|tapped)\b/i,
+    re: /\b(?:i(?:'ve| have) |i )((?:(?:double|right)[- ])?clicked|tapped)\b/i,
   },
   // B2b-2: "I've sent the play command to Spotify" is a claim that a CALL went out, not a
   // message; the replay found 13 true ones retracted as sends. Backed by what the call did.
