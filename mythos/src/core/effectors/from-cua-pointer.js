@@ -4,7 +4,7 @@
 // surface: the four pointer acts beyond `click` — double_click, right_click,
 // drag and scroll (BUG-483's "scheduled next" class).
 //
-// WHY ITS OWN MODULE. from-cua.js sits at 761 lines against the 800-line
+// WHY ITS OWN MODULE. from-cua.js sits at 783 lines against the 800-line
 // ratchet in test/file-size-guard.test.js and is not an exception; four tool
 // declarations plus their argument builders would have pushed it over. The
 // factory takes its collaborators from from-cua.js instead of requiring the
@@ -44,6 +44,8 @@ function makeCuaPointerTools(deps) {
 
   function ok(result) { return { ok: true, result: result }; }
   function fail(result) { return { ok: false, result: result }; }
+  function isAbsent(v) { return v === undefined || v === null || v === ''; }
+  function isFiniteNumber(v) { return typeof v === 'number' && Number.isFinite(v); }
 
   var DRAG_BUTTONS = ['left', 'right', 'middle'];
   var SCROLL_DIRECTIONS = ['up', 'down', 'left', 'right'];
@@ -85,7 +87,7 @@ function makeCuaPointerTools(deps) {
       return { args: args };
     }
     if (hasX || hasY) {
-      if (typeof p.x !== 'number' || typeof p.y !== 'number') {
+      if (!isFiniteNumber(p.x) || !isFiniteNumber(p.y)) {
         return { error: toolName + ' requires both x and y as numbers (window-local screenshot pixels).' };
       }
       args.x = p.x;
@@ -111,19 +113,27 @@ function makeCuaPointerTools(deps) {
   }
 
   // The one door for a pointer act's driver call: escalate once when the driver
-  // refuses background delivery (only when the caller left delivery_mode at the
-  // default — an explicit 'background' is respected), unwrap errors with
-  // live-window guidance, then evidence.unverified — the driver accepting the
-  // request is not an oracle for what the pointer did.
+  // refuses background delivery with a background-unavailable error (only when
+  // the caller left delivery_mode at the default — an explicit 'background' is
+  // respected), unwrap errors with live-window guidance, then evidence.unverified.
+  // An ok response carrying structuredContent.verified:false is NOT retried —
+  // that shape is only mocked for these four acts, and a retry could double-fire
+  // if the driver reported it after a partial delivery. The unverified reason
+  // names the foreground re-issue instead.
   async function sendPointer(driverTool, args, didWhat) {
     var r = await cuaDriver.invoke(driverTool, args);
-    if ((backgroundUnavailable(r) || driverSaysUnverified(r)) && args.delivery_mode === undefined) {
+    if (backgroundUnavailable(r) && args.delivery_mode === undefined) {
       r = await cuaDriver.invoke(driverTool, Object.assign({}, args, { delivery_mode: 'foreground' }));
     }
     if (!r || !r.ok) {
       var guidanceWindows = await fetchAndCacheWindows();
       return fail(cuaErrText(r && r.result, 'cua-driver ' + driverTool + ' failed')
         + (guidanceWindows ? ' ' + formatWindowList(guidanceWindows) : ''));
+    }
+    if (driverSaysUnverified(r)) {
+      return evidence.unverified(ok(r.result),
+        didWhat + ' — the driver reported verified:false, so it did not confirm the input was delivered; '
+        + 're-issue with delivery_mode "foreground" if the call used the default background mode');
     }
     return evidence.unverified(ok(r.result),
       didWhat + ' — the driver accepted the request, but nothing here reads back what it did');
@@ -161,19 +171,18 @@ function makeCuaPointerTools(deps) {
     if (!requireOnline()) return offlineFail();
     var p = params || {};
     if (p.pid === undefined || p.pid === null) return missingPid('cua_drag');
-    if (typeof p.from_x !== 'number' || typeof p.from_y !== 'number'
-      || typeof p.to_x !== 'number' || typeof p.to_y !== 'number') {
+    if (!isFiniteNumber(p.from_x) || !isFiniteNumber(p.from_y)
+      || !isFiniteNumber(p.to_x) || !isFiniteNumber(p.to_y)) {
       return fail('cua_drag requires from_x, from_y, to_x and to_y as numbers (window-local screenshot pixels).');
     }
-    if (p.button !== undefined && p.button !== null && p.button !== ''
-      && DRAG_BUTTONS.indexOf(p.button) === -1) {
+    if (!isAbsent(p.button) && DRAG_BUTTONS.indexOf(p.button) === -1) {
       return fail('cua_drag button must be "left", "right" or "middle".');
     }
-    if (p.duration_ms !== undefined && p.duration_ms !== null
+    if (!isAbsent(p.duration_ms)
       && (!Number.isInteger(p.duration_ms) || p.duration_ms < 0 || p.duration_ms > 10000)) {
       return fail('cua_drag duration_ms must be an integer from 0 to 10000.');
     }
-    if (p.steps !== undefined && p.steps !== null
+    if (!isAbsent(p.steps)
       && (!Number.isInteger(p.steps) || p.steps < 1 || p.steps > 200)) {
       return fail('cua_drag steps must be an integer from 1 to 200.');
     }
@@ -182,7 +191,7 @@ function makeCuaPointerTools(deps) {
     args.from_y = p.from_y;
     args.to_x = p.to_x;
     args.to_y = p.to_y;
-    if (p.button) args.button = p.button;
+    if (!isAbsent(p.button)) args.button = p.button;
     if (typeof p.duration_ms === 'number') args.duration_ms = p.duration_ms;
     if (typeof p.steps === 'number') args.steps = p.steps;
     return sendPointer('drag', args,
@@ -196,22 +205,22 @@ function makeCuaPointerTools(deps) {
     if (SCROLL_DIRECTIONS.indexOf(p.direction) === -1) {
       return fail('cua_scroll requires direction: up, down, left or right.');
     }
-    if (p.by !== undefined && p.by !== null && p.by !== 'line' && p.by !== 'page') {
+    if (!isAbsent(p.by) && p.by !== 'line' && p.by !== 'page') {
       return fail('cua_scroll by must be "line" or "page".');
     }
-    if (p.amount !== undefined && p.amount !== null
+    if (!isAbsent(p.amount)
       && (!Number.isInteger(p.amount) || p.amount < 1 || p.amount > 50)) {
       return fail('cua_scroll amount must be an integer from 1 to 50.');
     }
     var hasX = p.x !== undefined && p.x !== null;
     var hasY = p.y !== undefined && p.y !== null;
-    if ((hasX || hasY) && (typeof p.x !== 'number' || typeof p.y !== 'number')) {
+    if ((hasX || hasY) && (!isFiniteNumber(p.x) || !isFiniteNumber(p.y))) {
       return fail('cua_scroll requires both x and y as numbers (window-local screenshot pixels) when either is given.');
     }
     var args = baseArgs(p);
     args.direction = p.direction;
     if (typeof p.amount === 'number') args.amount = p.amount;
-    if (p.by) args.by = p.by;
+    if (!isAbsent(p.by)) args.by = p.by;
     if (hasX) {
       args.x = p.x;
       args.y = p.y;

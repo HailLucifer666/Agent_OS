@@ -151,7 +151,10 @@ describe('cua pointer acts — the driver receives the exact arguments', () => {
       const res = await toolNamed(m, 'cua_double_click').fn({
         pid: 55, window_id: 900, element_index: 4, element_token: 's0004:4',
       });
-      assert.match(res.reason, /element s0004:4/, 'the reason must name the handle the driver actually acts on');
+      const sent = driver.calls.find((c) => c.tool === 'double_click').args;
+      assert.equal(sent.element_token, 's0004:4', 'the token is forwarded');
+      assert.equal(sent.element_index, 4, 'and the index is forwarded alongside it');
+      assert.match(res.reason, /element s0004:4/, 'the reason must name the handle the driver acts on (describe: token takes precedence)');
       assert.doesNotMatch(res.reason, /element 4\b/);
     });
   });
@@ -314,6 +317,27 @@ describe('cua pointer acts — bad arguments are refused before any input is sen
       assert.equal(driver.calls.length, 0);
     });
   });
+
+  it('treats empty optional enum strings as absent and rejects non-finite coordinates', async () => {
+    const driver = recordingDriver({
+      drag: { ok: true, result: mcpOk({}) },
+      scroll: { ok: true, result: mcpOk({}) },
+    });
+    await withMockedCuaDriver(driver, async (m) => {
+      const d = await toolNamed(m, 'cua_drag').fn({ pid: 55, from_x: 1, from_y: 2, to_x: 3, to_y: 4, button: '' });
+      assert.equal(d.ok, true);
+      assert.equal('button' in driver.calls.find((c) => c.tool === 'drag').args, false, 'empty button is omitted');
+      const s = await toolNamed(m, 'cua_scroll').fn({ pid: 55, direction: 'down', by: '' });
+      assert.equal(s.ok, true);
+      assert.equal('by' in driver.calls.find((c) => c.tool === 'scroll').args, false, 'empty by is omitted');
+      const nan = await toolNamed(m, 'cua_drag').fn({ pid: 55, from_x: NaN, from_y: 2, to_x: 3, to_y: 4 });
+      assert.equal(nan.ok, false, 'NaN is not a coordinate');
+      assert.match(String(nan.result), /requires from_x/);
+      const inf = await toolNamed(m, 'cua_scroll').fn({ pid: 55, direction: 'down', x: Infinity, y: 1 });
+      assert.equal(inf.ok, false, 'Infinity is not a coordinate');
+      assert.match(String(inf.result), /requires both x and y/);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -339,7 +363,7 @@ describe('cua pointer acts — background delivery escalates once to foreground'
     });
   });
 
-  it('retries once when an ok response carries structuredContent.verified === false', async () => {
+  it('does not retry verified:false — returns unverified with the foreground remedy in the reason', async () => {
     let n = 0;
     const driver = recordingDriver({
       double_click: () => {
@@ -353,8 +377,9 @@ describe('cua pointer acts — background delivery escalates once to foreground'
       const res = await toolNamed(m, 'cua_double_click').fn({ pid: 55, x: 10, y: 20 });
       assert.equal(res.ok, true);
       assert.equal(res.unverified, true);
-      assert.equal(driver.calls.length, 2);
-      assert.equal(driver.calls[1].args.delivery_mode, 'foreground');
+      assert.equal(driver.calls.length, 1, 'verified:false is not retried automatically — a retry could double-fire');
+      assert.match(res.reason, /verified:false/);
+      assert.match(res.reason, /delivery_mode "foreground"/, 'the model gets the exact next step in the receipt');
     });
   });
 
@@ -487,32 +512,55 @@ describe('cua pointer acts — the exposed palette and adapter validation', () =
     }
   });
 
-  it('the Live adapter treats the pointer acts as SLOW_TOOLS — ack started, deliver the outcome later', async () => {
-    const { createLiveToolAdapter } = require('../src/core/voice/live-tool-adapter');
+  it('the Live adapter treats all four pointer acts as SLOW_TOOLS — started ack, late outcome pushed; a fast tool is awaited', async () => {
+    const { createLiveToolAdapter, SYSTEM_NOTICE_PREFIX } = require('../src/core/voice/live-tool-adapter');
     const { summarizeActionsForResult } = require('../src/core/voice/action-outcome-summary');
-    let resolveDispatch;
-    const sent = [];
-    const adapter = createLiveToolAdapter({
-      leash: { check: () => ({ allow: true, requireConfirm: false, tier: 2, reason: 'within-autonomous-max' }), confirm: { create: () => 'c' } },
-      dispatchAction: () => new Promise((r) => { resolveDispatch = r; }),
-      bus: { emit() {} },
-      logger: { warn() {}, info() {} },
-      connectionId: 'conn-cua-pointer',
-      toolResultHoldMaxMs: 0,
-      memory: { working: { tick: 1 }, episodic: { write: async () => {} } },
-      historyAppend: () => {},
-      reflection: null,
-      summarizeActionsForResult,
-      getLiveSession: () => ({ isOpen: () => true, sendText: (t) => sent.push(t) }),
-    });
-    const responses = [];
-    await adapter.handleLiveToolCalls(
-      [{ id: 'p1', name: 'cua_scroll', args: { pid: 55, direction: 'down' } }],
-      { sendToolResponse: (r) => responses.push(...r) },
+    function makeAdapter(dispatchAction, sent) {
+      return createLiveToolAdapter({
+        leash: { check: () => ({ allow: true, requireConfirm: false, tier: 2, reason: 'within-autonomous-max' }), confirm: { create: () => 'c' } },
+        dispatchAction,
+        bus: { emit() {} },
+        logger: { warn() {}, info() {} },
+        connectionId: 'conn-cua-pointer',
+        toolResultHoldMaxMs: 0,
+        memory: { working: { tick: 1 }, episodic: { write: async () => {} } },
+        historyAppend: () => {},
+        reflection: null,
+        summarizeActionsForResult,
+        getLiveSession: () => ({ isOpen: () => true, sendText: (t) => sent.push(t) }),
+      });
+    }
+    const slowActs = [
+      ['cua_double_click', { pid: 55, x: 10, y: 20 }],
+      ['cua_right_click', { pid: 55, x: 10, y: 20 }],
+      ['cua_drag', { pid: 55, from_x: 1, from_y: 2, to_x: 3, to_y: 4 }],
+      ['cua_scroll', { pid: 55, direction: 'down' }],
+    ];
+    for (const [name, args] of slowActs) {
+      let resolveDispatch;
+      const sent = [];
+      const adapter = makeAdapter(() => new Promise((r) => { resolveDispatch = r; }), sent);
+      const responses = [];
+      await adapter.handleLiveToolCalls([{ id: 'p-' + name, name, args }], { sendToolResponse: (r) => responses.push(...r) });
+      assert.equal(responses[0] && responses[0].response && responses[0].response.status, 'started',
+        name + ' must ack started instead of being awaited inside the turn');
+      resolveDispatch({ ok: true, unverified: true, reason: 'delivered', result: {} });
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(sent.some((t) => t.startsWith(SYSTEM_NOTICE_PREFIX)),
+        name + ' late outcome must be pushed as a system notice');
+    }
+    // Fast control: cua_set_value is not a SLOW_TOOL, so the turn waits for dispatch.
+    let resolveFast;
+    const fastSent = [];
+    const fastAdapter = makeAdapter(() => new Promise((r) => { resolveFast = r; }), fastSent);
+    const fastResponses = [];
+    const pending = fastAdapter.handleLiveToolCalls(
+      [{ id: 'f1', name: 'cua_set_value', args: { pid: 55, value: 'x' } }],
+      { sendToolResponse: (r) => fastResponses.push(...r) },
     );
-    assert.equal(responses[0] && responses[0].response && responses[0].response.status, 'started',
-      'a slow pointer act must ack started instead of being awaited inside the turn');
-    resolveDispatch({ ok: true, unverified: true, reason: 'scrolled down in pid 55', result: {} });
-    await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(fastResponses.length, 0, 'a non-SLOW tool must be awaited, not acked started');
+    resolveFast({ ok: true, result: {} });
+    await pending;
   });
 });

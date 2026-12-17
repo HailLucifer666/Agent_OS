@@ -399,6 +399,24 @@ function humanizeArgs(args) {
   return entries.map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ');
 }
 
+// WAVE 3 — tools whose UNVERIFIED result the operator will hear as an outcome,
+// and which therefore justify a corrective brain call to re-derive the reply.
+//
+// Not every unverified action belongs here. send_key is unverified by nature
+// now (a keystroke cannot observe its own effect), so including it would fire an
+// extra brain call on every Ctrl+N — real cost for no honesty gained, since
+// nobody hears "I pressed ctrl+n" as a claim about the world. These are the ones
+// where an unproven result gets spoken as an accomplishment.
+// BUG-441 (2026-09-16): only ui_click was here, so an unverified browser_click
+// could not trigger re-derivation at all. The reason above covers every
+// *click* tool in TIER_TABLE, so the set is completed, not patched by one name.
+const OUTCOME_CLAIMED_TOOLS = {
+  ui_type: true, app_reply: true, whatsapp_send: true, gmail_send: true,
+  spotify_play: true, launch_app: true,
+  ui_click: true, browser_click: true, click_at: true, right_click_at: true,
+  see_and_click: true, cua_click: true, cua_double_click: true, cua_right_click: true,
+};
+
 function createVoiceAgent({ brain, leash, dispatch, bus, config, hub, getCapabilityDigest }) {
   // F2: Use config-provided values if available, falling back to env-based defaults.
   const maxIterations = (config && config.VOICE_MAX_TOOL_ITERATIONS) || MAX_ITERATIONS;
@@ -575,24 +593,6 @@ function createVoiceAgent({ brain, leash, dispatch, bus, config, hub, getCapabil
   // refused at the effector by Wave 2's guard unless a verified read-back exists,
   // which is a stronger check than any confirmation.
   const SEND_TOOLS = { whatsapp_send: true, gmail_send: true };
-
-  // WAVE 3 — tools whose UNVERIFIED result the operator will hear as an outcome,
-  // and which therefore justify a corrective brain call to re-derive the reply.
-  //
-  // Not every unverified action belongs here. send_key is unverified by nature
-  // now (a keystroke cannot observe its own effect), so including it would fire an
-  // extra brain call on every Ctrl+N — real cost for no honesty gained, since
-  // nobody hears "I pressed ctrl+n" as a claim about the world. These are the ones
-  // where an unproven result gets spoken as an accomplishment.
-  // BUG-441 (2026-09-16): only ui_click was here, so an unverified browser_click
-  // could not trigger re-derivation at all. The reason above covers every
-  // *click* tool in TIER_TABLE, so the set is completed, not patched by one name.
-  const OUTCOME_CLAIMED_TOOLS = {
-    ui_type: true, app_reply: true, whatsapp_send: true, gmail_send: true,
-    spotify_play: true, launch_app: true,
-    ui_click: true, browser_click: true, click_at: true, right_click_at: true,
-    see_and_click: true, cua_click: true, cua_double_click: true, cua_right_click: true,
-  };
 
   // Channels that represent the operator talking, right now. An explicit
   // allowlist: anything else — cortex, engagements, goals, an unknown caller —
@@ -902,5 +902,5 @@ module.exports = {
   // not the batch path's embedded-JSON contract) is reused by
   // live-session.js's buildLiveSystemInstruction() (V2 §11 row 5, Phase 5).
   RULES,
-  _internal: { buildPrompt, normalizeParsed, stripThink },
+  _internal: { buildPrompt, normalizeParsed, stripThink, OUTCOME_CLAIMED_TOOLS },
 };

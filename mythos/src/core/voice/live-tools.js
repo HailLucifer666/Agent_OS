@@ -192,14 +192,14 @@ const DEFAULT_ALLOWLIST = [
   // sends the model to a tool it cannot call.
   'cua_list_apps','cua_health_report','cua_get_accessibility_tree',
   'cua_press_key','cua_set_value','cua_type_text',
-  // Phase 3 (2026-12-17) — the cua pointer acts. cua_double_click mirrors the
-  // allowlisted click_at/cua_click class; cua_right_click and cua_drag are T3
-  // like right_click_at/drag (which are not on this default list — their
-  // confirm-gated curation is unchanged). cua_scroll is promoted here by the
-  // Slice 1 operator plan decision (2026-12-16) even though scroll_at is
-  // withheld in VOICE_ALLOWLIST_EXEMPT — an explicit override for the
-  // window-addressed cua surface, recorded both here and in the plan. Their
-  // counterpart read tools (cua_list_windows, cua_get_window_state) are above.
+  // Phase 3 (2026-12-17) — the cua pointer acts, allowlisted per the Slice 1
+  // plan (PLAN-2026-12-16 §Slice 1 lists all four in DEFAULT_ALLOWLIST). Note:
+  // this is a plan-level promotion, not a recorded operator decision. cua_scroll
+  // sits alongside the withheld scroll_at on purpose (plan override); the
+  // pc-child twins right_click_at/drag are not on this default list, so
+  // cua_right_click/cua_drag are newly voice-reachable here and remain T3 (only
+  // cua_double_click is operator-present-trusted, matching cua_click). Their
+  // counterpart reads (cua_list_windows, cua_get_window_state) are above.
   'cua_double_click','cua_right_click','cua_drag','cua_scroll',
   // whatsapp_send was missing while its sibling gmail_send was present, so MYTHOS
   // truthfully answered "I don't currently have a tool to send WhatsApp messages"
@@ -392,8 +392,9 @@ const VOICE_ALLOWLIST_EXEMPT = [
   // wandering behaviour the 2026-08-09 Spotify incident was about, so this stays
   // off the voice surface deliberately rather than by oversight.
   // NOTE (2026-12-17): cua_scroll IS on DEFAULT_ALLOWLIST by the Slice 1 plan
-  // decision — an explicit operator override for the window-addressed cua
-  // surface, recorded above rather than silently reversing this entry.
+  // instruction — a plan-level override (pending operator confirmation) for the
+  // window-addressed cua surface, recorded above rather than silently reversing
+  // this entry.
   'scroll_at',
   // spotify_play already searches AND plays, and (since 2026-08-09) takes the
   // literal first result. A bare search returns text the model would then have

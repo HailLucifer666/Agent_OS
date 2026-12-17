@@ -764,6 +764,15 @@ describe('Wave 1: partial-success turns get a per-tool corrective clause for unb
     assert.match(result.say, /cua_double_click did not succeed/, 'the tool and its honest reason must reach the operator');
   });
 
+  it('derived: every *click* tool in TIER_TABLE is in OUTCOME_CLAIMED_TOOLS', () => {
+    const { TIER_TABLE } = require('../src/core/leash/tiers');
+    const { _internal } = require('../src/core/voice/voice-agent');
+    const derived = Object.keys(TIER_TABLE).filter((name) => name.includes('click')).sort();
+    assert.ok(derived.length >= 6, 'TIER_TABLE lost click tools? ' + derived.join(', '));
+    const missing = derived.filter((name) => !_internal.OUTCOME_CLAIMED_TOOLS[name]);
+    assert.deepEqual(missing, [], 'an unverified click tool outside OUTCOME_CLAIMED_TOOLS skips the corrective pass');
+  });
+
   it('does not append anything when the corrective pass already admits the failure honestly', async () => {
     const firstReply = {
       say: 'Doing both now.',

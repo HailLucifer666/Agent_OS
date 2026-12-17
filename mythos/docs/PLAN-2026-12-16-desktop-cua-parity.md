@@ -127,23 +127,27 @@ resolves the real windowed process — commit `30385d7`). Every delivered call
 returns `evidence.unverified`; local refusals cover missing pid, missing
 window_id for a bare element_index, both/neither addressing modes, bad
 coordinates, bad direction/by, and driver-schema bounds (button enum,
-duration_ms 0-10000, steps 1-200, amount 1-50). When delivery_mode is not
-explicitly set and the driver refuses background delivery (0.12.6's message is
-"Background delivery is not available ... on this event kind", not the literal
-`background_unavailable`) or answers structuredContent.verified:false, the
-effector escalates once to foreground — the same ladder as cua_click and
-from-spotify. Pointer acts are in the Live adapter's `REPEATABLE_CLICK_TOOLS`
-and `SLOW_TOOLS`; `cua_double_click` is operator-present-trusted (with its
-`TOOL_OPERATION: 'pointer'` family) while right_click/drag stay confirm-gated
-like their pc-child twins; `cua_scroll` is allowlisted by this plan's explicit
-Slice 1 decision, noted at scroll_at's exemption.
+duration_ms 0-10000, steps 1-200, amount 1-50; finite-number checks and empty
+optional strings treated as absent). When delivery_mode is not explicitly set
+and the driver refuses background delivery (0.12.6's message is "Background
+delivery is not available ... on this event kind"), the effector escalates
+once to foreground — the same ladder as cua_click/from-spotify. A `verified:false`
+ok response is NOT retried (only mocked for these acts; a retry could
+double-fire) — the unverified receipt names the foreground re-issue. Pointer
+acts are in the Live adapter's `REPEATABLE_CLICK_TOOLS` and `SLOW_TOOLS`
+(all four membership tested); `cua_double_click` is operator-present-trusted
+(with its `TOOL_OPERATION: 'pointer'` family) while right_click/drag stay
+confirm-gated like their pc-child twins; `cua_scroll`, `cua_right_click` and
+`cua_drag` are on DEFAULT_ALLOWLIST per this plan's Slice 1 instruction — a
+plan-level override of scroll_at's exemption and a new voice reachability for
+the pc-child twins, flagged in live-tools.js and pending operator confirmation.
 
 Mutation probes (recorded in `test/cua-pointer-acts.test.js`): 7 applied,
 verified, red on the named tests, restored — window_id passthrough (4 red),
 drag `steps` (1), bare `ok` instead of `evidence.unverified` (5),
 `INPUT_INJECTING_TOOLS` minus drag (2), `TIER_TABLE` minus `cua_drag` (3),
 `SHAPES` minus `cua_scroll` (1), `DEFAULT_ALLOWLIST` minus `cua_scroll` (3).
-Full suite: **9,079 tests, 9,075 pass, 0 fail, 4 skipped**; `docs:check`
+Full suite: **9,081 tests, 9,077 pass, 0 fail, 4 skipped**; `docs:check`
 green after regenerating README catalog (199 effectors, from-cua.js 14),
 index.html register/capability map and ROADMAP counts.
 
@@ -163,11 +167,18 @@ Live (cua-driver 0.12.6, isolated mshta HTA scratch host, killed by the probe):
   contract and is tested with mocked `background_unavailable` / verified:false
   responses). Evidence: `mythos/.cache/desktop-audit-2026-12-16/pointer-live-run6.json`,
   `pointer-element-results.json`, `pointer-app-results.json`.
-- Independent reviewer findings (10: 6 important, 4 advisory) all fixed or
-  answered: duplicate-click suppression, voice OUTCOME_CLAIMED_TOOLS, clicking
-  claim regex, background escalation, schema validation, SLOW_TOOLS, palette/
-  validate tests, trust decision, token-precedence in the reason string, header
-  comment; reviewer disagreed on nothing fabricated.
+- Independent reviewer findings (two independent reviews on the PR: 10 first,
+  then 9 on the fix commit — overlap plus allowlist-override wording, SLOW
+  test coverage, verified:false retry risk, token test args, hand-kept outcome
+  map, claim backing residual, stale line count, absent/finite validation) all
+  fixed or answered: duplicate-click suppression, voice OUTCOME_CLAIMED_TOOLS
+  (now exported and derived-tested against every *click* tier), clicking claim
+  regex (double/right-click, spaced, double-tap), background escalation,
+  schema validation + finite/absent handling, SLOW_TOOLS test across all four
+  + late-outcome notice + fast control, palette/validate tests,
+  trust/TOOL_OPERATION, token-precedence in the reason + sent args, core CLAUDE
+  list, plan-level allowlist wording; accepted residual recorded: clicking
+  category backing is category-wide (a plain click can back "I right-clicked").
 
 ## Slice 2 — OpenSky controls port: bounded snapshot + numbered tools
 
