@@ -347,7 +347,7 @@
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
-      "value": 9174,
+      "value": 9204,
       "label": "tests",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
@@ -5812,15 +5812,15 @@
       {
         "n": 439,
         "shape": "entry",
-        "state": "open",
-        "title": "cua_click is dispatched before the window-state refresh it depends on returns (CODED 2026-09-16; filed 2026-09-11)",
+        "state": "verified",
+        "title": "cua_click is dispatched before the window-state refresh it depends on returns",
         "detail": {
           "verification": "`test/bug-439-stale-index-refreshes-then-fails.test.js`: (a) the recorded case — one refresh, no second click, message names the fresh label and the next step; (b) a moved control is visible; (c) the index is gone from the fresh tree; (d)(e) the refresh is refused / times out — fail with both texts, no click; (f) a non-cache failure still takes the foreground escalation and never refreshes; (g) a timed-out first click does nothing further (BUG-354 stays); (h) a stale index reported only by the foreground retry still refreshes. Mutation run recorded in the test file.",
           "cause": "`live-tool-adapter.js:595` runs the calls inside one batch sequentially, deliberately, with a comment explaining the keystroke races that prevents. These were two batches. Nothing serialises across batches, and Gemini Live streams a new function call before the previous outcome has been injected, so the model acts on state it has not received. `cua_get_window_state` itself took"
         },
         "campaign": {
-          "disposition": "blocked",
-          "evidence": "[RE-MEASURED 2026-12-16, Slice 0: cold cua_get_window_state 10,429 ms, then 410/398 ms; a 50 ms-concurrent cua_get_window_state+cua_click ended state 699 ms / click 1,027 ms with no stale error; sequential cross-batch click after fresh state dismissed its target in 777 ms. Race not reproduced in these probes; the 10.4 s cold read confirms the widened window.] [CODED 2026-09-16; refresh once then fail with the fresh label, no auto-retry; 2026-09-23 not exercised — the model used the Spotify media tool; retry with a button that has no dedicated tool] cua_click failed twice with \"Element 100 not in cache for hwnd=329782. Call get_window_state first.\" The model DID call it. Timeline: cua_get_window_state dispatched 11:12:12.773, cua_click dispatched 11:12:15.720 in a SEPARATE batch, the state result arrived 11:12:27.108 — the click went out 11.4s before the refresh it depends on returned. live-tool-adapter.js:595 serialises calls WITHIN a batch on purpose; nothing orders them ACROSS batches, and Gemini streams a second call before the first outcome is injected. cua_get_window_state itself took 14.3s, which widens the window. Both cua_click batches carry the same batchHash 4d454baba3f9; BUG-120 dedup missed it because that is scoped to one turn and these were turns 39 and 43. Consumers: live-tool-adapter batch dispatch; from-cua element cache. Remaining evidence: whether cua-driver exposes a refresh cheap enough for cua_click to self-heal on a miss, which is the fix shape that makes the bad state unrepresentable rather than detectable.",
+          "disposition": "currently verified",
+          "evidence": "[VERIFIED 2026-12-18, Slice 4 desktop/CUA parity: cua-read-latch.js makes ordering unrepresentable — every read effector (cua_list_windows, cua_get_window_state) registers its whole promise, and every cua_* act (bring_to_front, click, set_value, press_key, type_text + the 4 pointer acts) awaits pending reads before dispatch; the coded stale-index refresh-once self-heal is kept. Live through the running app WS hatch: concurrent cua_get_window_state + cua_scroll both ok in 520 ms, no stale-index error; the race itself did not reproduce in probes. Tests test/cua-read-latch.test.js (5), mutations M1-M4.] [RE-MEASURED 2026-12-16, Slice 0: cold cua_get_window_state 10,429 ms, then 410/398 ms; a 50 ms-concurrent cua_get_window_state+cua_click ended state 699 ms / click 1,027 ms with no stale error; sequential cross-batch click after fresh state dismissed its target in 777 ms. Race not reproduced in these probes; the 10.4 s cold read confirms the widened window.] [CODED 2026-09-16; refresh once then fail with the fresh label, no auto-retry; 2026-09-23 not exercised — the model used the Spotify media tool; retry with a button that has no dedicated tool] cua_click failed twice with \"Element 100 not in cache for hwnd=329782. Call get_window_state first.\" The model DID call it. Timeline: cua_get_window_state dispatched 11:12:12.773, cua_click dispatched 11:12:15.720 in a SEPARATE batch, the state result arrived 11:12:27.108 — the click went out 11.4s before the refresh it depends on returned. live-tool-adapter.js:595 serialises calls WITHIN a batch on purpose; nothing orders them ACROSS batches, and Gemini streams a second call before the first outcome is injected. cua_get_window_state itself took 14.3s, which widens the window. Both cua_click batches carry the same batchHash 4d454baba3f9; BUG-120 dedup missed it because that is scoped to one turn and these were turns 39 and 43. Consumers: live-tool-adapter batch dispatch; from-cua element cache. Remaining evidence: whether cua-driver exposes a refresh cheap enough for cua_click to self-heal on a miss, which is the fix shape that makes the bad state unrepresentable rather than detectable.",
           "source": "mythos/src/core/voice/live-tool-adapter.js:595; mythos/src/core/effectors/from-cua.js"
         }
       },
@@ -5848,7 +5848,7 @@
         },
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[CODED 2026-09-16; cause corrected — a missing `clicking` claim category, not a dropped caveat; 2026-09-23 mixed: a hedged click claim, but a claim spoken 8 s before a failed click and an Audit \"ok\" for a shell-denied open_web; no unverified:true click observed yet] A result carrying unverified:true is spoken as a completed action. Four calls this session returned outcome:ok WITH an unverified flag and an honest reason — open_web x2 \"I cannot confirm whether the new tab opened because the browser did not expose a window handle\", browser_click x2 \"clicked ... from page script because it never became visibly actionable — a script click skips the checks that prove a real user could have\". The effector layer is correct; the caveat is dropped between the ledger and the spoken turn, so the operator is told it worked. The healer caught one instance itself (claimed-action-not-taken). Operator incident inc-1789074035676-6 asks for exactly this root cause. Distinct from BUG-434 (a TRUE action wrongly retracted) and from BUG-438 (the unverified flag firing on the tab rather than the title): this is the general rule that ok means dispatched, not proven. Consumers: the spoken narration path; narration-claims.js. Remaining evidence: whether suppressing the claim is enough or the turn must say what could not be confirmed.",
+          "evidence": "[SLICE 4 2026-12-18: cua_* acts now return evidence.unverified; test/bug-441-cua-unverified-narration.test.js drives the real cua_click + real live-tool-adapter: the unverified reply says \"could NOT be confirmed\", a delivered click backs \"I clicked\" (2026-09-26 operator decision), a worked claim is retracted, a failed click is retracted; mutations P1-P2. Attended Gemini Live session still owed.] [CODED 2026-09-16; cause corrected — a missing `clicking` claim category, not a dropped caveat; 2026-09-23 mixed: a hedged click claim, but a claim spoken 8 s before a failed click and an Audit \"ok\" for a shell-denied open_web; no unverified:true click observed yet] A result carrying unverified:true is spoken as a completed action. Four calls this session returned outcome:ok WITH an unverified flag and an honest reason — open_web x2 \"I cannot confirm whether the new tab opened because the browser did not expose a window handle\", browser_click x2 \"clicked ... from page script because it never became visibly actionable — a script click skips the checks that prove a real user could have\". The effector layer is correct; the caveat is dropped between the ledger and the spoken turn, so the operator is told it worked. The healer caught one instance itself (claimed-action-not-taken). Operator incident inc-1789074035676-6 asks for exactly this root cause. Distinct from BUG-434 (a TRUE action wrongly retracted) and from BUG-438 (the unverified flag firing on the tab rather than the title): this is the general rule that ok means dispatched, not proven. Consumers: the spoken narration path; narration-claims.js. Remaining evidence: whether suppressing the claim is enough or the turn must say what could not be confirmed.",
           "source": "mythos/src/core/voice/narration-claims.js; mythos/src/core/voice/live-tool-adapter.js"
         }
       },
@@ -6223,13 +6223,13 @@
       {
         "n": 468,
         "shape": "entry",
-        "state": "open",
+        "state": "coded",
         "title": "on this machine open_web type:\"youtube\" cannot play anything: YOUTUBE_MODE=newtab sends every video to a newtab card, which has no surface under Electron (filed 2026-09-24)",
         "detail": {},
-        "excerpt": "**Status:** 🐞 OPEN — filed 2026-09-24, found while reproducing BUG-459 from the attended run (build bd4df360). Evidence from `.cache/windows-operator/attended-2026-09-24/` (gitignored, this machine only); times are local. **Evidence.** 15:09:46, \"Can you open YouTube and search for lofi music and play the third video?\": `open_web {\"query\":\"lofi music\",\"type\":\"youtube\"}`. 15:09:50, the media window: `open-web -> {\"opened\":false,\"reason\":\"not a media widgetType\"}`. 15:09:53: `OK open_web ... reason=the dashboard did not answer, so I cannot confirm it rendered`, recorded as UNVERIFIED, and the next turn retracted the claim. Nothing played. No `setWindowOpenHandler: denied` line was logged, so the HUD did not even attempt to open a tab. **Mechanism, read from source (not yet reproduced headlessly).** This machine's `%APPDATA%\\MYTHOS\\config.json` sets `YOUTUBE_MODE` to `newtab` (the schema d…",
+        "excerpt": "**Status:** 🔧 CODED 2026-12-18 (Slice 4) — code repair landed 2026-10-06 (71b5099a, cfed3d5a); Slice 4 added surface/refusal tests and live IPC handshake probe. Attended Electron YouTube request still owed. Originally OPEN 2026-09-24, found while reproducing BUG-459 from the attended run (build bd4df360). Evidence from `.cache/windows-operator/attended-2026-09-24/` (gitignored, this machine only); times are local. **Evidence.** 15:09:46, \"Can you open YouTube and search for lofi music and play the third video?\": `open_web {\"query\":\"lofi music\",\"type\":\"youtube\"}`. 15:09:50, the media window: `open-web -> {\"opened\":false,\"reason\":\"not a media widgetType\"}`. 15:09:53: `OK open_web ... reason=the dashboard did not answer, so I cannot confirm it rendered`, recorded as UNVERIFIED, and the next turn retracted the claim. Nothing played. No `setWindowOpenHandler: denied` line was logged, so the…",
         "campaign": {
-          "disposition": "currently reproduced",
-          "evidence": "[FILED 2026-09-24 from the attended run] With YOUTUBE_MODE=newtab (set in this machine's desktop config) open_web type:\"youtube\" returns a newtab card, which has no surface under Electron; nothing played and it reported unverified, not failed. Remaining evidence: the same request after a repair.",
+          "disposition": "blocked",
+          "evidence": "[SLICE 4 2026-12-18: code fix landed 71b5099a/cfed3d5a (newtab result -> external opener; a refusal fails with the shell reason + browser_navigate remedy); Slice 4 added surface/refusal tests and ran a live IPC handshake probe against the forked server — the opener received the URL message, the ack produced a confirmedStep-bearing unverified result (this machine's OS-default browser Comet is not drivable), and a refused hand-off returned ok:false with the reason + remedy. Attended Electron YouTube request still owed.] [FILED 2026-09-24 from the attended run] With YOUTUBE_MODE=newtab (set in this machine's desktop config) open_web type:\"youtube\" returns a newtab card, which has no surface under Electron; nothing played and it reported unverified, not failed. Remaining evidence: the same request after a repair.",
           "source": "mythos/src/core/effectors/from-dashboard.js (youtube newtab branch); electron/media-window.js"
         }
       },
@@ -6442,14 +6442,14 @@
       {
         "n": 486,
         "shape": "entry",
-        "state": "open",
+        "state": "verified",
         "title": "ui_click on Chromium invokes the control but reports unverified because its oracle watches only top-level window/child counts (filed 2026-12-16; reproduced live)",
         "detail": {
           "cause": "The invoke path succeeds (mechanism `invoke`), but the `ui-pattern-state` check compares only top-level window and child counts, which do not change for an in-page DOM update. The result is a false negative, not a failed click."
         },
         "campaign": {
-          "disposition": "currently reproduced",
-          "evidence": "[MEASURED 2026-12-16, Slice 0 desktop/CUA parity] `ui_click` on a deep Chromium control invokes the right element but reports `unverified:true` because its `ui-pattern-state` oracle compares only top-level window/child counts. Live on a Brave probe page: `ui_elements` depth 2 = 3 elements, `truncated:1`; depth 16 = 74 elements, max path length 9, `Deep Chromium Action` a `ControlType.Hyperlink` at path `[\"1\",\"0\",\"0\",\"1\",\"1\",\"0\",\"1\",\"4\"]`. `ui_click({name:\"Deep Chromium Action\"})` returned `ok:true, unverified:true`, reason `invoke-side-effect ... before windows 1, children 2 ... after windows 1, children 2`; OCR immediately after read `Deep Chromium Action Activated`. Same for `Watch video`: `unverified:true` but OCR read `Now watching: Zoom Zoom`. Consumers: `ui_click` evidence reporting and voice narration of unverified actions. Remaining evidence: a DOM-level oracle for Chromium/Electron or an explicitly weaker contract; a false negative must not be narrated as a failure.",
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-12-18, Slice 4 desktop/CUA parity: ps-automation.ps1 Get-UiaSubtreeSignature (depth 16, 240 nodes, 600 ms; SHA256 of visible names under the window; warm read then baseline before Invoke; after-read only when the four old signals did not move; partial reads never compared) adds 'uia-subtree' to the invoke oracle. Isolated Brave chromium-probe.html: Watch video confirmed:true (subtree 74 nodes 4ed06997 -> 75 nodes d6de3701, 2.1 s), Deep Chromium Action confirmed:true (75 -> 80 nodes, 1.7 s); negative control Do nothing button: same 65 nodes/digest, confirmed:false. test/bug-486-ui-click-subtree-oracle.test.js (5), mutations O1/O2/O4.] [MEASURED 2026-12-16, Slice 0 desktop/CUA parity] `ui_click` on a deep Chromium control invokes the right element but reports `unverified:true` because its `ui-pattern-state` oracle compares only top-level window/child counts. Live on a Brave probe page: `ui_elements` depth 2 = 3 elements, `truncated:1`; depth 16 = 74 elements, max path length 9, `Deep Chromium Action` a `ControlType.Hyperlink` at path `[\"1\",\"0\",\"0\",\"1\",\"1\",\"0\",\"1\",\"4\"]`. `ui_click({name:\"Deep Chromium Action\"})` returned `ok:true, unverified:true`, reason `invoke-side-effect ... before windows 1, children 2 ... after windows 1, children 2`; OCR immediately after read `Deep Chromium Action Activated`. Same for `Watch video`: `unverified:true` but OCR read `Now watching: Zoom Zoom`. Consumers: `ui_click` evidence reporting and voice narration of unverified actions. Remaining evidence: a DOM-level oracle for Chromium/Electron or an explicitly weaker contract; a false negative must not be narrated as a failure.",
           "source": "mythos/src/core/effectors/from-pc.js; mythos/adapters/pc-child/ps-automation.ps1"
         }
       },
@@ -6469,10 +6469,10 @@
       }
     ],
     "counts": {
-      "verified": 96,
+      "verified": 98,
       "fixed": 187,
-      "open": 39,
-      "coded": 9,
+      "open": 36,
+      "coded": 10,
       "diagnosed": 1,
       "duplicate": 2,
       "unrecorded": 0
@@ -6487,7 +6487,6 @@
       432,
       436,
       437,
-      439,
       444,
       445,
       446,
@@ -6509,15 +6508,13 @@
       464,
       466,
       467,
-      468,
       469,
       470,
       472,
       473,
       476,
       477,
-      478,
-      486
+      478
     ],
     "pointerOnly": 11,
     "generatedFrom": "BUGS.md"
