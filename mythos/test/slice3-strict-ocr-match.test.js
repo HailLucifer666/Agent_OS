@@ -33,6 +33,8 @@
 //   O-g expect non-ASCII guard disabled                        -> reds "a non-ASCII expect is not stripped..."
 //   O-h expect no-comparable-content guard disabled            -> reds "expectMissNote covers non-ASCII..."
 //   O-i expect blank guard disabled                            -> reds "expectMissNote covers non-ASCII..."
+//   O-j expectMissNote non-ASCII wording branch disabled       -> reds clickVerdict/expectMissNote notes
+//   O-k expectMissNote empty wording branch disabled           -> reds "expectMissNote covers non-ASCII..."
 //   M-a exact full-line tier disabled                          -> reds exact/role cases
 //   M-b prefix tier disabled                                   -> reds "prefix tier beats a deeper substring"
 //   M-c includes fallback disabled                             -> reds "prefix fallback then includes fallback..."

@@ -343,7 +343,7 @@
 
 <script type="application/json" id="map-data">
 {
-  "generated": "2026-12-17",
+  "generated": "2026-12-18",
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
@@ -365,21 +365,21 @@
       "label": "withheld from voice",
       "tone": "warn",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-12-17"
+      "measuredAt": "2026-12-18"
     },
     "registered": {
       "value": 201,
       "label": "registered tools",
       "tone": "ok",
       "source": "computeEffectorTools()",
-      "measuredAt": "2026-12-17"
+      "measuredAt": "2026-12-18"
     },
     "voiceReachable": {
       "value": 140,
       "label": "reachable by voice",
       "tone": "ok",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-12-17"
+      "measuredAt": "2026-12-18"
     },
     "untriaged": {
       "value": 1,
@@ -6431,11 +6431,11 @@
         "title": "click_at and see_and_click report `clicked:true` while the PowerShell INPUT structs are zeroed and SendInput injects nothing (filed 2026-12-16; reproduced live)",
         "detail": {
           "cause": "`ps-automation.ps1`'s `Click-AtScreenCoords` builds `NativeInput+INPUT` values with `$inputs[0].type = ...` and `$inputs[0].u.mi.dx = ...`. PowerShell 5.1 copies value types on array/property access, so those nested field assignments never persist; a readback of the constructed element is `type=0 flags=0 dx=0`. `SendInput` accepts the three all-zero INPUT structs and returns 3, `Click-AtScreenCoords` discards the return value, and `Handle-ClickAt` returns `clicked:true`. `Send-VkKey`, `Send-VkKeyDown`, `Send-VkKeyUp`, `Send-VkCombo`, `Handle-ScrollAt`, `Handle-RightClickAt` and `Handle-Drag` use the same construction.",
-          "verification": "`test/bug-485-ps-input-struct.test.js`: source-shape guards (factories present, zero `New-Object` / nested assignments, all 8 SendInput sites + short-count checks) plus an executable PowerShell 5.1 probe that compiles the real `NativeInput` block and asserts it reproduces the old zeroing as a negative control and that the factories' fields survive array indexing; `test/slice3-strict-ocr-match.test.js`; 28 mutation probes (P-a..P-h, O-a..O-i, M-a..M-i, F-a..F-b) applied, sha256-verified, red on their named tests, restored byte-exact; full suite 9174 tests / 9170 pass / 0 fail / 4 skipped; docs gates green."
+          "verification": "`test/bug-485-ps-input-struct.test.js`: source-shape guards (factories present, zero `New-Object` / nested assignments, all 8 SendInput sites + short-count checks) plus an executable PowerShell 5.1 probe that compiles the real `NativeInput` block and asserts it reproduces the old zeroing as a negative control and that the factories' fields survive array indexing; `test/slice3-strict-ocr-match.test.js`; 30 mutation probes (P-a..P-h, O-a..O-k, M-a..M-i, F-a..F-b) applied, sha256-verified, red on their named tests, restored byte-exact; full suite 9174 tests / 9170 pass / 0 fail / 4 skipped; docs gates green."
         },
         "campaign": {
           "disposition": "currently verified",
-          "evidence": "[LIVE 2026-12-17, Slice 3 desktop/CUA parity] PowerShell 5.1 lost every nested `NativeInput+INPUT` union field assigned via `$inputs[0].u.mi.dx = ...` / `.u.ki...` (readback dx=0 flags=0; top-level `.type` persists when assigned non-zero), so SendInput injected no-op events. Fixed with C# `NativeInput.MakeMouse`/`MakeKey` factories; all 8 SendInput sites use them, and click/scroll/right-click/drag handlers capture the injected count and return a failure string when short. Live 2026-12-17: pc-child `right_click_at` -> title RIGHT_OK, `drag` -> DRAG_OK, `scroll_at` -> SCROLL_OK, `click_at` -> SECOND, `send_key` -> KEY_OK; app-hatch `see_and_click` confirmed `Title clicked` and `Now watching: Zoom Zoom`, `click_at` confirmed `Second pressed` by OCR. Tests: source shape (all `NativeInput+INPUT` forms banned, per-function factory-before-SendInput check, refusal-count branches pinned) + executable PS 5.1 probe (old nested pattern as negative control on nested dx/flags) + 28 mutation probes red/restored; full suite 9174 tests / 9170 pass / 0 fail / 4 skipped. Remaining: media_key's SMTC fallback was not separately live-probed (its Send-VkKey fallback shares the tested factory); key callers still test `$script:LastVkSent -lt 1` rather than a partial 1-of-2 injection. Evidence: `mythos/.cache/desktop-audit-2026-12-16/slice3-live-results.json`, `slice3-key-probe-results.json`.",
+          "evidence": "[LIVE 2026-12-17, Slice 3 desktop/CUA parity] PowerShell 5.1 lost every nested `NativeInput+INPUT` union field assigned via `$inputs[0].u.mi.dx = ...` / `.u.ki...` (readback dx=0 flags=0; top-level `.type` persists when assigned non-zero), so SendInput injected no-op events. Fixed with C# `NativeInput.MakeMouse`/`MakeKey` factories; all 8 SendInput sites use them, and click/scroll/right-click/drag handlers capture the injected count and return a failure string when short. Live 2026-12-17: pc-child `right_click_at` -> title RIGHT_OK, `drag` -> DRAG_OK, `scroll_at` -> SCROLL_OK, `click_at` -> SECOND, `send_key` -> KEY_OK; app-hatch `see_and_click` confirmed `Title clicked` and `Now watching: Zoom Zoom`, `click_at` confirmed `Second pressed` by OCR. Tests: source shape (all `NativeInput+INPUT` forms banned, per-function factory-before-SendInput check, refusal-count branches pinned) + executable PS 5.1 probe (old nested pattern as negative control on nested dx/flags) + 30 mutation probes red/restored; full suite 9174 tests / 9170 pass / 0 fail / 4 skipped. Remaining: media_key's SMTC fallback was not separately live-probed (its Send-VkKey fallback shares the tested factory); key callers still test `$script:LastVkSent -lt 1` rather than a partial 1-of-2 injection. Evidence: `mythos/.cache/desktop-audit-2026-12-16/slice3-live-results.json`, `slice3-key-probe-results.json`.",
           "source": "mythos/adapters/pc-child/ps-automation.ps1; mythos/test/bug-485-ps-input-struct.test.js; mythos/test/slice3-strict-ocr-match.test.js"
         }
       },
