@@ -58,6 +58,9 @@ const TIER_TABLE = {
   'cua_health_report':     0,
   'cua_get_accessibility_tree': 0,
   'ui_elements':           0,
+  // Slice 2 (2026-12-17) — the OpenSky controls port's read half: a bounded
+  // snapshot of one window's clickable controls. Read-only, like ui_elements.
+  'desktop_controls':      0,
   'screen_read_text':      0,  // §7.1 (step 5) — real OCR via Windows.Media.Ocr, read-only
   'browser_get_title':     0,
   'web_search':            0,  // read-only research — fetches public search results
@@ -308,6 +311,9 @@ const TIER_TABLE = {
   'close_window':          3,
   'gmail_send':            3,
   'ui_click':              3,  // ELEVATED — autonomous typing unpredictable
+  // Slice 2 (2026-12-17) — clicking a numbered control from desktop_controls:
+  // the same act as ui_click, just better aimed, so the same T3 tier.
+  'desktop_click':         3,
   'ui_type':               3,  // ELEVATED — same reasoning
   'click_at':              3,  // ELEVATED — autonomous clicking unpredictable
   'cua_click':             3,  // BUG-102 — same blast radius as click_at above

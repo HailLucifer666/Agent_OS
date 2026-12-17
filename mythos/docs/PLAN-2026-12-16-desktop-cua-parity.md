@@ -220,10 +220,50 @@ copyright, what was adapted).
 - Tests: pure model unit tests (48 cap, expiry, collision, ambiguous/mismatched
   index, bad token); effector tests mocked pc-child (offline, stale snapshot,
   refusal surfaces, verified/unverified shape); PS source-shape tests via
-  `psFunctionBody` pinning bounded constants/role allowlist; mutations (a)-(n)
+  `psFunctionBody` pinning bounded constants/role allowlist; mutations (a)-(q)
   recorded. Live probe: Chromium page (YouTube) and Notepad — snapshot → click →
   oracle proves; two rapid snapshots force stale-token refusal; record in plan doc
   + BUG row.
+
+**Progress 2026-12-17 — COMPLETE locally on branch `feat/cua-desktop-controls`
+(stacked on `feat/cua-pointer-acts` @ `88d8984d`, not pushed).** Shipped as planned: `desktop-pick-model.js`
+(numbering 1-based, 48 cap, 36x32 collision skip, name cap 80, snapshot/token
+validation, truncation advice), `desktop-snapshot.js` (single-slot 20 s registry,
+supersede + consume), `from-desktop-pick.js` (`desktop_controls` T0,
+`desktop_click` T3), PS `controls_snapshot` + `controls_click` (bounded walk,
+role allowlist, hashed runtime-id token, FromPoint hit-test, strict
+window/element revalidation, consume-before-invoke, `Handle-UiClick` accepts the
+pre-resolved element as its 6th param), `controls_click` in `InputPidCmds` with
+the gate reading the authoritative snapshot window, tiers, Live allowlist +
+counterpart, claim-check clicking category, voice-agent OUTCOME_CLAIMED_TOOLS,
+main.js registration, sync-test-count label. Three live-probe fixes: (1)
+`settleForChange` with `expect` now keeps polling past an unrelated repaint
+(bug-396 tests + mutation (o)); (2) `ControlType.Window` nodes are traversed
+(not stops) — WinUI3 Calculator/Notepad content lives under a child Window; (3)
+a cold Chromium lazy a11y tree is re-walked once inside the snapshot (a second
+pass in the same 600 ms budget, or a fresh budget if the first pass was
+time-limited), with `truncated`/`limitedBy` honesty when still partial.
+
+Live evidence (`mythos/.cache/desktop-audit-2026-12-16/desktop-pick-*.json`):
+HTA scratch host — 5 controls, `Watch video` clicked verified via OCR expect
+`Now watching`, title WATCHED; two rapid snapshots -> first refused
+`stale-snapshot`; consumed snapshot refused. Isolated Brave profile on
+`chromium-probe.html` — 15 controls first snapshot incl Watch video and Deep
+Chromium Action; both clicked and OCR-verified (`Now watching`,
+`Deep Chromium Action Activated`). Compiled WinForms scratch exe — CheckBox
+verified via `ui-pattern-state` (`toggle-state Off -> On`), RadioButton verified
+(`is-selected false -> true`), Button invoke honestly unverified (BUG-486 oracle
+gap), consumed snapshot refused; PowerShell-hosted WinForms click refused as a
+command window by the input gate. Calculator WinUI3 snapshot after warm-up 34
+controls. Notepad click not re-run — launching Win11 Notepad restored operator
+tabs (Slice 0 warning); WinUI3 path verified on Calculator. Windows OCR reads
+the colon in `Now watching: Zoom Zoom` as a period, so `expect` must be literal
+words OCR reads (recorded for Slice 3's strict matcher).
+
+Mutations (a)-(q) recorded in the three new test files' headers: 17 probes,
+each applied by exact replacement, sha256-verified, run on its named test file,
+red, restored byte-exact. Full suite/docs results recorded in the commit /
+closeout entry.
 
 ## Slice 3 — Strict OCR matching + `see_and_click`/`click_at` fixes (BUG-471)
 

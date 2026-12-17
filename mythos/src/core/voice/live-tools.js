@@ -160,6 +160,11 @@ const DEFAULT_ALLOWLIST = [
   // model was never allowed to read, not a stale path and not lazy Chromium a11y.
   // Any click tool added here must ship with its corresponding read tool.
   'ui_elements','ui_click','ui_type','send_key','click_at','see_and_click',
+  // Slice 2 (2026-12-17) — the numbered-controls pair. desktop_click addresses
+  // a control from desktop_controls' list, so the read tool ships with it (the
+  // counterpart table below enforces the pair). Both are T0/T3; the T3 click
+  // stays confirm-gated like ui_click.
+  'desktop_controls','desktop_click',
   // The Chromium-capable read+click pair. Their own descriptions say to use them
   // "when pc-child ui_elements returns no usable named element (common for
   // Chromium/CEF/Electron apps like Spotify desktop, YouTube web, Electron
@@ -435,6 +440,7 @@ const ACT_TOOL_READ_COUNTERPARTS = {
   reminder_add: ['reminder_list'],
   reminder_cancel: ['reminder_list'],
   ui_click: ['ui_elements'],
+  desktop_click: ['desktop_controls'],
   ui_type: ['ui_elements'],
   click_at: ['ui_elements'],
   see_and_click: ['ui_elements'],

@@ -76,17 +76,28 @@ async function settleForChange(opts) {
   const want = options.expect ? normalizeOcrText(options.expect) : '';
 
   let after = null;
+  // Slice 2 (2026-12-17) live probe: when `expect` was given, an unrelated
+  // repaint on the first re-read (a window title changing before the page's
+  // new text painted) returned 'changed' immediately and never looked again —
+  // a false negative for the strong oracle. With an `expect`, keep polling
+  // until the budget is spent; a change is remembered and returned at the end
+  // if the expected text never arrives. Without `expect`, a change still ends
+  // the loop on the first read (the cheap path BUG-396 pinned).
+  let sawChange = false;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     after = await read();
     if (!after || !after.ok) return { kind: 'unreadable', after: after, attempts: attempt };
     if (want && normalizeOcrText(after.text).includes(want)) {
       return { kind: 'expected', after: after, attempts: attempt };
     }
-    if (after.text !== beforeText) return { kind: 'changed', after: after, attempts: attempt };
+    if (after.text !== beforeText) {
+      sawChange = true;
+      if (!want) return { kind: 'changed', after: after, attempts: attempt };
+    }
     // No trailing wait after the final look — it would be latency nobody reads.
     if (attempt < attempts) await wait(backoffMs);
   }
-  return { kind: 'unchanged', after: after, attempts: attempts };
+  return { kind: sawChange ? 'changed' : 'unchanged', after: after, attempts: attempts };
 }
 
 module.exports = { settleForChange, SETTLE_ATTEMPTS, SETTLE_BACKOFF_MS };

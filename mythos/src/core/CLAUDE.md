@@ -175,8 +175,10 @@ file adds the invariants specific to this layer.
   `leash.prepare(`. Do not add a check site without the prepare.
 - **Keyboard and mouse tools are prepared too (B2e, 2026-09-29 audit).**
   `effectors/input-target.js` gives ui_type, send_key, ui_click, click_at,
-  right_click_at, scroll_at, drag, see_and_click, cua_click and the cua pointer
-  acts (cua_double_click, cua_right_click, cua_drag, cua_scroll) a prepare() that
+  right_click_at, scroll_at, drag, see_and_click, cua_click, the cua pointer
+  acts (cua_double_click, cua_right_click, cua_drag, cua_scroll) and
+  desktop_click (resolved through the live desktop_controls snapshot registry)
+  a prepare() that
   asks pc-child which window the input would reach, at the one door every tool
   registration passes (`effectorFromTool`). MYTHOS's own window is refused; a
   command window (terminal, Run box, Explorer, an editor with a terminal) is a

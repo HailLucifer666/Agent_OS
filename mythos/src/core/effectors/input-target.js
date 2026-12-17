@@ -50,6 +50,7 @@
 const pcChild = require('../../../adapters/pc-child');
 const inputApproval = require('../../../adapters/pc-child/input-approval');
 const implicitTarget = require('./implicit-target');
+const snapshotRegistry = require('./desktop-snapshot');
 const { verifyConsent } = require('../leash/consent');
 const { PREPARE_TIMEOUT } = require('../leash/prepared');
 
@@ -98,6 +99,16 @@ const SHAPES = {
   cua_right_click: cuaWindowOf,
   cua_drag: cuaWindowOf,
   cua_scroll: cuaWindowOf,
+  // Slice 2 (2026-12-17): desktop_click addresses its target by a live
+  // snapshot id, not by pid. Resolve the snapshot to the window desktop_controls
+  // read (the registry is written by the desktop_controls effector); a missing
+  // or expired snapshot yields null so the prompt says it cannot check rather
+  // than judging the foreground.
+  desktop_click: (a) => {
+    const snap = snapshotRegistry.get(a && a.snapshot);
+    if (!snap || !snap.window) return null;
+    return { cmd: 'controls_click', pid: snap.window.pid, hwnd: snap.window.hwnd };
+  },
 };
 // Keystroke tools whose approved window must be brought forward before they run:
 // the operator's click on Approve leaves MYTHOS's own window in front, where the
@@ -120,7 +131,14 @@ async function query(shape) {
 function prepareFor(toolName) {
   return function prepare(args) {
     const shape = SHAPES[toolName](args || {});
-    if (!shape) return Promise.resolve({ resolved: false, reason: toolName + ' needs the pid of the window it acts in, so that window can be checked' });
+    if (!shape) {
+      // desktop_click is addressed by a snapshot, not by pid — name the missing
+      // thing the model actually has to call instead of talking about a pid.
+      const reason = toolName === 'desktop_click'
+        ? 'desktop_click needs a live snapshot from desktop_controls, so the window it clicks can be checked — desktop_controls again gives a fresh snapshot'
+        : toolName + ' needs the pid of the window it acts in, so that window can be checked';
+      return Promise.resolve({ resolved: false, reason });
+    }
     return query(shape);
   };
 }

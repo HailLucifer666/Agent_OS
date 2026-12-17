@@ -205,7 +205,7 @@ const CLAIM_CATEGORIES = [
     // step if that residual is measured to matter.
     name: 'clicking',
     tools: ['browser_click', 'ui_click', 'click_at', 'right_click_at', 'see_and_click', 'cua_click',
-      'cua_double_click', 'cua_right_click'],
+      'cua_double_click', 'cua_right_click', 'desktop_click'],
     backedByDispatch: true, // B2b-2, operator 2026-09-26: a DELIVERED click makes "I clicked" true (header)
     re: /\b(?:i(?:'ve| have) |i )((?:(?:double|right)[- ])?(?:clicked|tapped))\b/i,
   },

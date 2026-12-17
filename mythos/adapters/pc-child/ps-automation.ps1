@@ -2626,9 +2626,9 @@ function Find-UIAElementPathByName($TargetPid, $Name, $AutomationId, $Hwnd) {
     return @{ error = ($hits.Count + ' elements share ' + $asked + ', so this is ambiguous and nothing was clicked. Pass elementPath for the one you mean: ' + ($where -join ' | ')) }
 }
 
-function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd) {
+function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd, $ResolvedElement = $null) {
     $resolvedByName = $null
-    if (-not $elementPath) {
+    if ($null -eq $ResolvedElement -and -not $elementPath) {
         if (-not $Name -and -not $AutomationId) {
             return 'ui_click needs either elementPath (indices from ui_elements) or name (the element''s visible label).'
         }
@@ -2638,9 +2638,17 @@ function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd) {
         $resolvedByName = $byName.name
     }
     try {
-        $element = Resolve-UIAElement -TargetPid $TargetPid -ElementPath $elementPath -Hwnd $Hwnd
-        if ($element.error) { return $element.error }
-        $el = $element.element
+        if ($null -ne $ResolvedElement) {
+            # Slice 2: controls_click has already re-validated this exact UIA
+            # element (identity, rect, hit-test, enabled) against the live
+            # snapshot. Invoking the element it just checked closes the gap
+            # between validation and path re-resolution.
+            $el = $ResolvedElement
+        } else {
+            $element = Resolve-UIAElement -TargetPid $TargetPid -ElementPath $elementPath -Hwnd $Hwnd
+            if ($element.error) { return $element.error }
+            $el = $element.element
+        }
 
         # THE PATTERN LADDER (2026-08-20). Five UIA patterns, each with its own
         # element-specific oracle, and NO silent coordinate fallback.
@@ -5769,7 +5777,7 @@ $script:InputCommandProcesses = @{
     'mobaxterm' = 'MobaXterm (a remote shell)'; 'securecrt' = 'SecureCRT (a remote shell)'; 'termius' = 'Termius (a remote shell)'
 }
 $script:InputKeysCmds = @("ui_type", "send_key", "diagnose_type", "submit_message", "clear_focused_box")
-$script:InputPidCmds = @("ui_click", "focus_message_box", "new_document", "uia_pump_probe")
+$script:InputPidCmds = @("ui_click", "focus_message_box", "new_document", "uia_pump_probe", "controls_click")
 $script:InputPointCmds = @("click_at", "right_click_at", "scroll_at")
 $script:InputGuardedCmds = $script:InputKeysCmds + $script:InputPidCmds + $script:InputPointCmds + @("drag")
 
@@ -5787,6 +5795,12 @@ public static class InputGuardNative {
     public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowEnabled(IntPtr hWnd);
 }
 '@ -Language CSharp
 
@@ -5863,6 +5877,12 @@ function Get-InputWindows($c) {
             $list += , @{ role = 'the window the drag starts in'; window = (Get-InputPointIdentity $c.x1 $c.y1) }
             $list += , @{ role = 'the window the drag ends in'; window = (Get-InputPointIdentity $c.x2 $c.y2) }
         }
+    } elseif ($name -eq "controls_click" -and $null -ne $script:ControlSnapshot -and $null -ne $script:ControlSnapshot.window) {
+        # Slice 2: the snapshot window is authoritative. Judging pid/hwnd from the
+        # request would let a caller name an ordinary window in the request while
+        # the handler clicks a command window from the snapshot.
+        $snapHwnd = [IntPtr][int64]$script:ControlSnapshot.window.hwnd
+        $list += , @{ role = 'the target window'; window = (Get-InputWindowIdentity $snapHwnd) }
     } elseif ($script:InputPidCmds -contains $name) {
         # The handler casts hwnd with [int], which reads "0x10" as 16 and "0" as no
         # handle, so this parses it the same way (B2e review: "0" and "0x10" used to
@@ -5999,6 +6019,388 @@ function Handle-InputTarget($target) {
         $out += , $row
     }
     return @{ windows = $out }
+}
+
+# ---- Controls snapshot / numbered click (Slice 2, 2026-12-17) ----
+# PORTED FROM OpenSky (https://github.com/saadkamal/opensky), MIT License,
+# Copyright (c) 2026 Saad Kamal and Opensky contributors. Adapted from
+# app/controls/windows.js: the bounded UIA walk (600 ms, 512 nodes, depth 32,
+# at most 96 controls), the role allowlist, the hashed runtime-id identity, the
+# FromPoint hit-test before recording and before acting, and the strict
+# window/element revalidation at click time. MYTHOS runs a persistent
+# PowerShell daemon and reuses Handle-UiClick's existing UIA pattern ladder for
+# the invoke instead of OpenSky's spawn-per-request helper. Full notice:
+# mythos/THIRD_PARTY_NOTICES.md.
+$Script:CONTROL_SNAPSHOT_TTL_MS = 20000
+$Script:CONTROL_SNAPSHOT_TIME_BUDGET_MS = 600
+$Script:CONTROL_SNAPSHOT_NODE_BUDGET = 512
+$Script:CONTROL_SNAPSHOT_MAX_DEPTH = 32
+$Script:CONTROL_SNAPSHOT_MAX_CONTROLS = 96
+$Script:CONTROL_SNAPSHOT_MAX_NAME = 96
+$Script:ControlSnapshot = $null
+$Script:ControlSnapshotHash = [System.Security.Cryptography.SHA256]::Create()
+
+function Get-ControlSnapshotToken($Element, $ProcId) {
+    try {
+        $rid = $Element.GetRuntimeId()
+        if ($null -eq $rid -or $rid.Count -eq 0) { return $null }
+        $owner = $ProcId
+        if ($null -eq $owner) { $owner = [int]$Element.Current.ProcessId }
+        $payload = ([string]$owner) + ':' + ($rid -join '.')
+        $bytes = $Script:ControlSnapshotHash.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($payload))
+        return [System.BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+    } catch { return $null }
+}
+
+function Get-ControlSnapshotRoleName($Element, $UseCached) {
+    $t = ''
+    try {
+        if ($UseCached) { $t = [string]$Element.Cached.ControlType.ProgrammaticName }
+        else { $t = [string]$Element.Current.ControlType.ProgrammaticName }
+    } catch { return $null }
+    if ($t -eq 'ControlType.Button') {
+        $toggle = $false
+        try { $toggle = [bool]$Element.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::IsTogglePatternAvailableProperty) } catch { $toggle = $false }
+        if ($toggle) { return 'switch' }
+        return 'button'
+    }
+    if ($t -eq 'ControlType.Hyperlink') { return 'link' }
+    if ($t -eq 'ControlType.TabItem') { return 'tab' }
+    if ($t -eq 'ControlType.CheckBox') { return 'checkbox' }
+    if ($t -eq 'ControlType.RadioButton') { return 'radio' }
+    if ($t -eq 'ControlType.MenuItem') { return 'menuitem' }
+    return $null
+}
+
+function Find-ControlSnapshotHit($X, $Y, $Hwnd) {
+    try {
+        $hwndPtr = [IntPtr][int64]$Hwnd
+        if ($hwndPtr -eq [IntPtr]::Zero) { return $null }
+        $pt = New-Object InputGuardNative+POINT
+        $pt.X = [int]$X
+        $pt.Y = [int]$Y
+        $hitHwnd = [InputGuardNative]::WindowFromPoint($pt)
+        if ($hitHwnd -eq [IntPtr]::Zero) { return $null }
+        if ([InputGuardNative]::GetAncestor($hitHwnd, 2) -ne $hwndPtr) { return $null }
+        $ptW = New-Object System.Windows.Point(([double]$X), ([double]$Y))
+        $el = [System.Windows.Automation.AutomationElement]::FromPoint($ptW)
+        if ($null -eq $el) { return $null }
+        $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+        for ($i = 0; $i -lt 4 -and $null -ne $el; $i++) {
+            $t = [string]$el.Current.ControlType.ProgrammaticName
+            if ($t -ne 'ControlType.Text' -and $t -ne 'ControlType.Image') { return $el }
+            $el = $walker.GetParent($el)
+        }
+        return $null
+    } catch { return $null }
+}
+
+function New-ControlSnapshotCache {
+    $cache = New-Object System.Windows.Automation.CacheRequest
+    $A = [System.Windows.Automation.AutomationElement]
+    foreach ($p in @($A::ControlTypeProperty, $A::ProcessIdProperty, $A::IsPasswordProperty, $A::IsOffscreenProperty, $A::IsEnabledProperty, $A::BoundingRectangleProperty)) {
+        [void]$cache.Add($p)
+    }
+    return $cache
+}
+
+function Read-ControlSnapshotControl($Element, $Role, $State) {
+    try {
+        $rect = $Element.Cached.BoundingRectangle
+        if ($null -eq $rect -or $rect.IsEmpty -or $rect.Width -lt 1 -or $rect.Height -lt 1) { return $null }
+        $bounds = Get-RectBounds $rect
+        if ($bounds.width -lt 1 -or $bounds.height -lt 1) { return $null }
+        $cx = [int][Math]::Floor($rect.X + $rect.Width / 2)
+        $cy = [int][Math]::Floor($rect.Y + $rect.Height / 2)
+        $hit = Find-ControlSnapshotHit $cx $cy $State.hwnd
+        if ($null -eq $hit) { return $null }
+        if (-not [System.Windows.Automation.Automation]::Compare($Element, $hit)) { return $null }
+        $name = [string]$Element.Current.Name
+        if ([string]::IsNullOrWhiteSpace($name) -or $name.Length -gt $Script:CONTROL_SNAPSHOT_MAX_NAME) { return $null }
+        $procId = [int]$Element.Cached.ProcessId
+        $token = Get-ControlSnapshotToken $Element $procId
+        if (-not $token) { return $null }
+        return @{ index = 0; token = $token; role = $Role; name = $name; rect = $bounds; cx = $cx; cy = $cy }
+    } catch { return $null }
+}
+
+function Test-ControlSnapshotDone($State) {
+    if ($State.controls.Count -ge $Script:CONTROL_SNAPSHOT_MAX_CONTROLS) { $State.limitedBy = 'controls'; return $true }
+    if ($State.visited -ge $Script:CONTROL_SNAPSHOT_NODE_BUDGET) { $State.limitedBy = 'nodes'; return $true }
+    if ($State.clock.ElapsedMilliseconds -ge $Script:CONTROL_SNAPSHOT_TIME_BUDGET_MS) { $State.limitedBy = 'time'; return $true }
+    return $false
+}
+
+function Walk-ControlSnapshotNodes($Element, $Depth, $State) {
+    if ($Depth -ge $Script:CONTROL_SNAPSHOT_MAX_DEPTH) {
+        try {
+            $probe = $State.walker.GetFirstChild($Element, $State.cache)
+            if ($null -ne $probe) { $State.limitedBy = 'depth' }
+        } catch { }
+        return
+    }
+    if (Test-ControlSnapshotDone $State) { return }
+    $node = $null
+    try { $node = $State.walker.GetFirstChild($Element, $State.cache) } catch { return }
+    while ($null -ne $node) {
+        if (Test-ControlSnapshotDone $State) { return }
+        $State.visited = $State.visited + 1
+        $allowed = $false
+        try {
+            $info = $node.Cached
+            $t = [string]$info.ControlType.ProgrammaticName
+            $procId = [int]$info.ProcessId
+            # Slice 2 live probe on Calculator + Notepad: modern WinUI/XAML apps
+            # nest their whole content under a child ControlType.Window, and
+            # Chromium does the same for the web-content surface. Skipping the
+            # Window subtree (OpenSky's rule on a flat app window) returned 0-3
+            # controls; recurse through Window nodes, which RoleName still
+            # never records, while Edit/ComboBox/Spinner stay subtree stops.
+            $allowed = ($procId -gt 0) -and ($procId -ne $PID) -and (-not $State.ownPids.ContainsKey($procId)) -and
+                ([bool]$info.IsEnabled) -and (-not [bool]$info.IsPassword) -and (-not [bool]$info.IsOffscreen) -and
+                ($t -ne 'ControlType.Edit') -and ($t -ne 'ControlType.ComboBox') -and ($t -ne 'ControlType.Spinner')
+        } catch { $allowed = $false }
+        if ($allowed) {
+            $role = Get-ControlSnapshotRoleName $node $true
+            if ($null -ne $role) {
+                $row = Read-ControlSnapshotControl $node $role $State
+                if ($null -ne $row) {
+                    $row.index = $State.controls.Count + 1
+                    [void]$State.controls.Add($row)
+                }
+            }
+            Walk-ControlSnapshotNodes $node ($Depth + 1) $State
+        }
+        if (Test-ControlSnapshotDone $State) { return }
+        try { $node = $State.walker.GetNextSibling($node, $State.cache) } catch { return }
+    }
+}
+
+function Resolve-ControlSnapshotWindow($TargetPid, $Hwnd) {
+    $pidInt = 0
+    $hwndPtr = [IntPtr]::Zero
+    if ($null -ne $TargetPid -and [string]$TargetPid -ne '') {
+        if (-not [int]::TryParse([string]$TargetPid, [ref]$pidInt) -or $pidInt -le 0) {
+            return @{ error = 'controls_snapshot: pid must be a positive integer.' }
+        }
+    }
+    if ($null -ne $Hwnd -and [string]$Hwnd -ne '') {
+        $h = 0L
+        if (-not [int64]::TryParse([string]$Hwnd, [ref]$h) -or $h -le 0) {
+            return @{ error = 'controls_snapshot: hwnd must be a positive number.' }
+        }
+        $hwndPtr = [IntPtr]$h
+    }
+    $windowEl = $null
+    if ($pidInt -gt 0) {
+        $found = Find-UIAWindow $pidInt $Hwnd
+        if ($found.error) { return @{ error = ('controls_snapshot: ' + $found.error) } }
+        $windowEl = $found.element
+        if ($hwndPtr -eq [IntPtr]::Zero) {
+            $native = 0
+            try { $native = [int64]$windowEl.Current.NativeWindowHandle } catch { $native = 0 }
+            if ($native -le 0) { return @{ error = 'controls_snapshot: that window has no native handle.' } }
+            $hwndPtr = [IntPtr]$native
+        }
+    } else {
+        if ($hwndPtr -eq [IntPtr]::Zero) {
+            $hwndPtr = [NativeInput]::GetForegroundWindow()
+            if ($hwndPtr -eq [IntPtr]::Zero) {
+                return @{ error = 'controls_snapshot: no foreground window - open the window you want listed, or pass pid or hwnd.' }
+            }
+        }
+        $ownerPid = 0
+        [void][NativeInput]::GetWindowThreadProcessId($hwndPtr, [ref]$ownerPid)
+        if ($ownerPid -le 0) { return @{ error = 'controls_snapshot: the window could not be identified (no process owns it).' } }
+        $pidInt = [int]$ownerPid
+        $found = Find-UIAWindow $pidInt ([string][int64]$hwndPtr)
+        if ($found.error) { return @{ error = ('controls_snapshot: ' + $found.error) } }
+        $windowEl = $found.element
+    }
+    $identity = Get-InputWindowIdentity $hwndPtr
+    if ($null -eq $identity) { return @{ error = 'controls_snapshot: the window could not be identified.' } }
+    $kind = Get-InputWindowKind $identity
+    if ($kind.kind -eq 'own') {
+        return @{ error = ('controls_snapshot: ' + $kind.why + '. MYTHOS never lists or clicks its own window; its prompts are the operator''s to answer.') }
+    }
+    if ($kind.kind -eq 'unknown') {
+        return @{ error = ('controls_snapshot: the window could not be identified (' + $kind.why + ').') }
+    }
+    return @{
+        element = $windowEl
+        hwnd = $hwndPtr
+        hwndNum = [int64]$hwndPtr
+        uiaPid = $pidInt
+        pid = [int]$identity.pid
+        title = [string]$identity.title
+        process = [string]$identity.process
+    }
+}
+
+function Handle-ControlsSnapshot($TargetPid, $Hwnd) {
+    $win = Resolve-ControlSnapshotWindow $TargetPid $Hwnd
+    if ($win.error) { return $win.error }
+    $state = @{
+        walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+        cache = New-ControlSnapshotCache
+        hwnd = $win.hwnd
+        ownPids = $Script:InputOwnPidSet
+        visited = 0
+        controls = (New-Object System.Collections.ArrayList)
+        clock = [System.Diagnostics.Stopwatch]::StartNew()
+        limitedBy = $null
+    }
+    Walk-ControlSnapshotNodes $win.element 0 $state
+    # Chromium/Electron build their accessibility tree LAZILY on the first UIA
+    # query (the same reason Read-FocusedElementText retries once). Measured on
+    # Brave 2026-12-17: a cold first walk returned 19/52 nodes (time-limited or
+    # chrome only) in 450 ms; the next walk returned the page's controls in
+    # ~205 ms. Two cases need one extra pass (at most two passes total):
+    #  - the first pass finished cleanly with time left -> re-walk the now-warmed
+    #    tree inside the SAME 600 ms budget;
+    #  - the first pass hit the TIME limit (a lazy provider mid-build) -> retry
+    #    once with a fresh 600 ms budget, so an honest cold-Chromium snapshot is
+    #    not permanently truncated. Total wall clock is bounded at two budgets.
+    if ($null -eq $state.limitedBy -and $state.clock.ElapsedMilliseconds -lt ($Script:CONTROL_SNAPSHOT_TIME_BUDGET_MS - 80)) {
+        $state.visited = 0
+        $state.controls = (New-Object System.Collections.ArrayList)
+        Walk-ControlSnapshotNodes $win.element 0 $state
+    } elseif ($state.limitedBy -eq 'time') {
+        $state.clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $state.visited = 0
+        $state.controls = (New-Object System.Collections.ArrayList)
+        $state.limitedBy = $null
+        Walk-ControlSnapshotNodes $win.element 0 $state
+    }
+    $public = New-Object System.Collections.ArrayList
+    foreach ($row in $state.controls) {
+        [void]$public.Add(@{ index = $row.index; token = $row.token; role = $row.role; name = $row.name; rect = $row.rect })
+    }
+    $snapId = [guid]::NewGuid().ToString('N')
+    $snap = @{
+        id = $snapId
+        clock = [System.Diagnostics.Stopwatch]::StartNew()
+        ttlMs = $Script:CONTROL_SNAPSHOT_TTL_MS
+        window = @{ pid = $win.pid; uiaPid = $win.uiaPid; hwnd = $win.hwndNum; title = $win.title; process = $win.process }
+        controls = @($state.controls)
+    }
+    $Script:ControlSnapshot = $snap
+    return @{
+        snapshot = $snapId
+        window = @{ pid = $win.pid; hwnd = $win.hwndNum; title = $win.title }
+        controls = @($public)
+        count = $public.Count
+        visited = [int]$state.visited
+        truncated = [bool]($null -ne $state.limitedBy)
+        limitedBy = $state.limitedBy
+        ttlMs = $Script:CONTROL_SNAPSHOT_TTL_MS
+    }
+}
+
+function Test-ControlSnapshotWindowActive($Win) {
+    try {
+        if ($null -eq $Win) { return $false }
+        $hwnd = [IntPtr][int64]$Win.hwnd
+        if ($hwnd -eq [IntPtr]::Zero) { return $false }
+        if ([NativeInput]::GetForegroundWindow() -ne $hwnd) { return $false }
+        $owner = 0
+        [void][NativeInput]::GetWindowThreadProcessId($hwnd, [ref]$owner)
+        if ([int]$owner -ne [int]$Win.uiaPid) { return $false }
+        if (-not [InputGuardNative]::IsWindowVisible($hwnd)) { return $false }
+        if (-not [InputGuardNative]::IsWindowEnabled($hwnd)) { return $false }
+        if ([NativeInput]::IsIconic($hwnd)) { return $false }
+        return $true
+    } catch { return $false }
+}
+
+function Read-ControlSnapshotFresh($Element) {
+    try {
+        $role = Get-ControlSnapshotRoleName $Element $false
+        if ($null -eq $role) { return $null }
+        $rect = $Element.Current.BoundingRectangle
+        if ($null -eq $rect -or $rect.IsEmpty -or $rect.Width -lt 1 -or $rect.Height -lt 1) { return $null }
+        $bounds = Get-RectBounds $rect
+        if ($bounds.width -lt 1 -or $bounds.height -lt 1) { return $null }
+        $name = [string]$Element.Current.Name
+        if ([string]::IsNullOrWhiteSpace($name) -or $name.Length -gt $Script:CONTROL_SNAPSHOT_MAX_NAME) { return $null }
+        $procId = [int]$Element.Current.ProcessId
+        $token = Get-ControlSnapshotToken $Element $procId
+        if (-not $token) { return $null }
+        $enabled = $false
+        try { $enabled = [bool]$Element.Current.IsEnabled } catch { $enabled = $false }
+        return @{ token = $token; role = $role; name = $name; rect = $bounds; enabled = $enabled }
+    } catch { return $null }
+}
+
+function Handle-ControlsClick($SnapshotId, $Index, $Token, $TargetPid, $Hwnd) {
+    if ($null -eq $SnapshotId -or [string]$SnapshotId -eq '') {
+        return 'controls_click: snapshot is required - call desktop_controls first.'
+    }
+    $idx = 0
+    if (-not [int]::TryParse([string]$Index, [ref]$idx) -or $idx -lt 1) {
+        return 'index-out-of-range: controls_click index must be a positive integer from the desktop_controls list.'
+    }
+    if ($null -eq $Token -or ([string]$Token) -cnotmatch '^[a-f0-9]{64}$') {
+        return 'token-mismatch: controls_click needs the 64-character lowercase token for the control in this snapshot - call desktop_controls again.'
+    }
+    $snap = $Script:ControlSnapshot
+    if ($null -eq $snap -or [string]$snap.id -cne [string]$SnapshotId) {
+        return ('stale-snapshot: snapshot ' + [string]$SnapshotId + ' is no longer the current snapshot - a newer snapshot replaced it or it was already used. Call desktop_controls again.')
+    }
+    if ($snap.clock.ElapsedMilliseconds -ge $snap.ttlMs) {
+        $Script:ControlSnapshot = $null
+        return ('stale-snapshot: snapshot ' + [string]$SnapshotId + ' expired after ' + [string]$snap.ttlMs + ' ms. Call desktop_controls again.')
+    }
+    if ($idx -gt $snap.controls.Count) {
+        return ('index-out-of-range: control ' + $idx + ' is not in this snapshot (' + $snap.controls.Count + ' controls). Call desktop_controls again.')
+    }
+    $ctrl = $snap.controls[$idx - 1]
+    if ([string]$ctrl.token -cne [string]$Token) {
+        return ('token-mismatch: the token does not match control ' + $idx + ' in this snapshot - nothing was clicked. Call desktop_controls again.')
+    }
+    $window = $snap.window
+    if ($null -ne $TargetPid -and [string]$TargetPid -ne '' -and [int]$TargetPid -ne [int]$window.pid) {
+        return 'window-changed: controls_click was sent for a different pid than the snapshot window - nothing was clicked. Call desktop_controls again.'
+    }
+    if ($null -ne $Hwnd -and [string]$Hwnd -ne '' -and [int64]$Hwnd -ne [int64]$window.hwnd) {
+        return 'window-changed: controls_click was sent for a different window than the snapshot window - nothing was clicked. Call desktop_controls again.'
+    }
+    if (-not (Test-ControlSnapshotWindowActive $window)) {
+        return 'window-changed: the snapshot window is no longer the active foreground window (or it was closed or minimized). Bring it to the front and call desktop_controls again.'
+    }
+    $hit = Find-ControlSnapshotHit $ctrl.cx $ctrl.cy $window.hwnd
+    if ($null -eq $hit) {
+        return ('control-changed: control ' + $idx + ' ("' + $ctrl.name + '") is no longer at its snapshot position (the layout changed or it is covered). Call desktop_controls again.')
+    }
+    $fresh = Read-ControlSnapshotFresh $hit
+    if ($null -eq $fresh -or $fresh.token -cne $ctrl.token -or $fresh.role -cne $ctrl.role -or $fresh.name -cne $ctrl.name -or
+        [int]$fresh.rect.x -ne [int]$ctrl.rect.x -or [int]$fresh.rect.y -ne [int]$ctrl.rect.y -or
+        [int]$fresh.rect.width -ne [int]$ctrl.rect.width -or [int]$fresh.rect.height -ne [int]$ctrl.rect.height) {
+        return ('control-changed: the control at index ' + $idx + ' is not the same control any more - nothing was clicked. Call desktop_controls again.')
+    }
+    if (-not $fresh.enabled) {
+        return ('control-disabled: control ' + $idx + ' ("' + $ctrl.name + '") is now disabled - nothing was clicked.')
+    }
+    # Consume the snapshot BEFORE the invoke (OpenSky numbers.js clear(true) before
+    # acting): one numbered list cannot be clicked twice, and a later click must
+    # re-read the window.
+    $Script:ControlSnapshot = $null
+    $clicked = Handle-UiClick $window.uiaPid $null $null $null $window.hwnd $hit
+    if ($clicked -is [string]) { return $clicked }
+    $out = @{
+        clicked = $true
+        invoked = [bool]$clicked.invoked
+        mechanism = $clicked.mechanism
+        snapshot = [string]$SnapshotId
+        index = $idx
+        role = [string]$ctrl.role
+        name = [string]$ctrl.name
+        window = @{ pid = [int]$window.pid; hwnd = [int64]$window.hwnd; title = [string]$window.title }
+    }
+    if ($clicked.ContainsKey('oracle')) { $out.oracle = $clicked.oracle }
+    if ($clicked.ContainsKey('mechanismsTried')) { $out.mechanismsTried = $clicked.mechanismsTried }
+    if ($clicked.ContainsKey('matchedName')) { $out.matchedName = $clicked.matchedName }
+    return $out
 }
 
 # Read JSON lines from stdin, process, write JSON lines to stdout
@@ -6228,6 +6630,14 @@ while ($true) {
             $result = Handle-ClickAt $cmd.x $cmd.y
             # Same guard as ui_click above - Handle-ClickAt's own 'Click failed: ...'
             # string must reach the caller as ok:false, not a false success.
+            if ($result -is [string]) { $err = $result; $result = $null }
+        }
+        'controls_snapshot' {
+            $result = Handle-ControlsSnapshot $cmd.pid $cmd.hwnd
+            if ($result -is [string]) { $err = $result; $result = $null }
+        }
+        'controls_click' {
+            $result = Handle-ControlsClick $cmd.snapshot $cmd.index $cmd.token $cmd.pid $cmd.hwnd
             if ($result -is [string]) { $err = $result; $result = $null }
         }
         'media_status' {

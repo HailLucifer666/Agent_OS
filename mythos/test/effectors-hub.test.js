@@ -13,6 +13,7 @@ const { TOOLS: PC_TOOLS } = require('../src/core/effectors/from-pc');
 const { TOOLS: BROWSER_TOOLS } = require('../src/core/effectors/from-browser');
 const { registerFromComputer } = require('../src/core/effectors/from-computer');
 const { registerFromPc } = require('../src/core/effectors/from-pc');
+const { registerFromDesktopPick } = require('../src/core/effectors/from-desktop-pick');
 const { registerFromCua } = require('../src/core/effectors/from-cua');
 const { registerFromBrowser } = require('../src/core/effectors/from-browser');
 const { registerFromDashboard, buildTools: buildDashboardTools } = require('../src/core/effectors/from-dashboard');
@@ -134,6 +135,7 @@ describe('gate: 100 registered count', () => {
 
     registerFromComputer(hub);
     registerFromPc(hub);
+    registerFromDesktopPick(hub);
     registerFromCua(hub);
     registerFromBrowser(hub);
     registerFromDashboard(hub, ctx);
@@ -228,7 +230,9 @@ describe('gate: 100 registered count', () => {
     // type_text, wired from cua-driver 0.12.6's surface) = 115.
     // + 4 cua_* pointer acts (2026-12-17, Phase 3 — double_click, right_click,
     // drag, scroll, from from-cua-pointer.js) = 119.
-    assert.equal(hub.count(), 119);
+    // + 2 desktop controls tools (2026-12-17, Slice 2 — desktop_controls and
+    // desktop_click, from from-desktop-pick.js) = 121.
+    assert.equal(hub.count(), 121);
   });
 });
 

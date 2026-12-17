@@ -414,7 +414,7 @@ const OUTCOME_CLAIMED_TOOLS = {
   ui_type: true, app_reply: true, whatsapp_send: true, gmail_send: true,
   spotify_play: true, launch_app: true,
   ui_click: true, browser_click: true, click_at: true, right_click_at: true,
-  see_and_click: true, cua_click: true, cua_double_click: true, cua_right_click: true,
+  see_and_click: true, cua_click: true, cua_double_click: true, cua_right_click: true, desktop_click: true,
 };
 
 function createVoiceAgent({ brain, leash, dispatch, bus, config, hub, getCapabilityDigest }) {

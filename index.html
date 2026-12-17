@@ -347,7 +347,7 @@
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
-      "value": 9081,
+      "value": 9131,
       "label": "tests",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
@@ -368,14 +368,14 @@
       "measuredAt": "2026-12-17"
     },
     "registered": {
-      "value": 199,
+      "value": 201,
       "label": "registered tools",
       "tone": "ok",
       "source": "computeEffectorTools()",
       "measuredAt": "2026-12-17"
     },
     "voiceReachable": {
-      "value": 138,
+      "value": 140,
       "label": "reachable by voice",
       "tone": "ok",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
@@ -849,7 +849,9 @@
         "click_at",
         "right_click_at",
         "drag",
-        "scroll_at"
+        "scroll_at",
+        "desktop_controls",
+        "desktop_click"
       ],
       "ok": 12,
       "f": 1,
@@ -1363,7 +1365,7 @@
       ],
       "note": "OPEN after 2026-08-27 triage. Needs >=5 real boots before anything is touched; a harness cannot supply them.",
       "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED. D-6 is explicit about why: \"Add a first-line ready handshake with a timestamp; sample >=5 boots before touching the timeout — one run is not a mechanism.\" That instruction is the blocker. The observation is two live boots minutes apart on the same commit, one OFFLINE on a startup handshake that timed out and one fine, which is a sample of two and cannot distinguish a race from a slow machine. Changing the timeout on that evidence would be exactly the \"one run is not a mechanism\" mistake the work order warns against. Needs the operator to boot the driver >=5 times; then the handshake timestamp is worth adding, because it would say WHERE the time went. 2026-11-10: the tool surface grew from 4 to 10 (driver 0.12.6's read-only trio, the two ValuePattern writes and PostMessage press_key) — that is wiring, not evidence, and it does not move this node off OPEN.",
-      "ok": 45,
+      "ok": 56,
       "f": 1
     },
     {
@@ -6449,18 +6451,32 @@
           "evidence": "[MEASURED 2026-12-16, Slice 0 desktop/CUA parity] `ui_click` on a deep Chromium control invokes the right element but reports `unverified:true` because its `ui-pattern-state` oracle compares only top-level window/child counts. Live on a Brave probe page: `ui_elements` depth 2 = 3 elements, `truncated:1`; depth 16 = 74 elements, max path length 9, `Deep Chromium Action` a `ControlType.Hyperlink` at path `[\"1\",\"0\",\"0\",\"1\",\"1\",\"0\",\"1\",\"4\"]`. `ui_click({name:\"Deep Chromium Action\"})` returned `ok:true, unverified:true`, reason `invoke-side-effect ... before windows 1, children 2 ... after windows 1, children 2`; OCR immediately after read `Deep Chromium Action Activated`. Same for `Watch video`: `unverified:true` but OCR read `Now watching: Zoom Zoom`. Consumers: `ui_click` evidence reporting and voice narration of unverified actions. Remaining evidence: a DOM-level oracle for Chromium/Electron or an explicitly weaker contract; a false negative must not be narrated as a failure.",
           "source": "mythos/src/core/effectors/from-pc.js; mythos/adapters/pc-child/ps-automation.ps1"
         }
+      },
+      {
+        "n": 487,
+        "shape": "entry",
+        "state": "open",
+        "title": "desktop_controls / desktop_click: the OpenSky numbered-controls port (filed 2026-12-17, Slice 2; live-verified)",
+        "detail": {
+          "fix": "`desktop_controls` (T0) asks pc-child's `controls_snapshot` for a bounded UIA walk (600 ms budget, 512 nodes, depth 32, at most 96 controls; role allowlist Button/Hyperlink/TabItem/CheckBox/RadioButton/MenuItem, Button+Toggle -> switch; excludes disabled/offscreen/password/Edit/ComboBox/Spinner subtrees and traverses Window containers), returns a compact numbered list capped at 48 with 36x32 px collision skip and a structural truncation note. `desktop_click` (T3) consumes one numbered control: the PS side re-validates the snapshot id/TTL (20 s), index+token agreement, foreground window identity, fresh FromPoint hit-test, token/role/name/rect equality and enabled state, then invokes through `Handle-UiClick`'s existing pattern ladder with the validated element (`$ResolvedElement`). Both JS and PS hold a single slot; a newer snapshot supersedes the old one and a click consumes the snapshot.…"
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-12-17, Slice 2 desktop/CUA parity] The OpenSky controls-layer port is live: `desktop_controls` (T0) takes a bounded numbered snapshot of a foreground/given window and `desktop_click` (T3) clicks one number through the existing input gate and UIA pattern ladder; the snapshot is single-use and expires after 20 s (PS + JS), and stale/expired/changed/disabled/out-of-range refusals are distinct. Live evidence: HTA scratch host — snapshot 5 controls, click Watch video verified by OCR `expect: \"Now watching\"`, title changed, two rapid snapshots refused the first as `stale-snapshot`, a second click on the consumed snapshot refused; isolated Brave profile on `chromium-probe.html` — first snapshot 15 controls incl Watch video + Deep Chromium Action, Watch clicked + OCR-verified, Deep clicked + OCR-verified; compiled WinForms scratch exe — CheckBox toggle oracle verified (`toggle-state: Off -> On`), RadioButton selection oracle verified (`is-selected false -> true`), Button invoke honestly unverified (BUG-486 oracle gap, expected); Calculator (WinUI3) snapshot after warm-up 34 controls; PowerShell-hosted WinForms snapshot succeeded and clicking it was refused as a command window by the input gate. A second walk inside the same snapshot handles Chromium's lazy a11y tree, and ControlType.Window containers are traversed (WinUI3 content lives under one). Remaining evidence: a Notepad click was not re-run — launching Win11 Notepad restored operator tabs (Slice 0 warning), so the WinUI3 path was verified on Calculator instead; the first snapshot on a cold WinUI/Chromium window can still be honestly time-limited/partial (note says so; the next call is complete).",
+          "source": "mythos/src/core/effectors/from-desktop-pick.js; mythos/src/core/effectors/desktop-pick-model.js; mythos/src/core/effectors/desktop-snapshot.js; mythos/adapters/pc-child/ps-automation.ps1; mythos/test/desktop-pick-model.test.js; mythos/test/desktop-pick-effector.test.js; mythos/test/desktop-pick-ps-source.test.js"
+        }
       }
     ],
     "counts": {
       "verified": 95,
       "fixed": 185,
-      "open": 41,
+      "open": 42,
       "coded": 9,
       "diagnosed": 1,
       "duplicate": 2,
       "unrecorded": 0
     },
-    "total": 333,
+    "total": 334,
     "openDeclared": [
       274,
       275,
@@ -6502,7 +6518,8 @@
       477,
       478,
       485,
-      486
+      486,
+      487
     ],
     "pointerOnly": 11,
     "generatedFrom": "BUGS.md"
