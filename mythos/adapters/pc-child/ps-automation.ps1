@@ -2738,6 +2738,16 @@ function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd, $
                 $childrenBefore = Get-WindowChildCount $TargetPid $Hwnd
                 $fgBefore = [int][NativeInput]::GetForegroundWindow()
                 $expandBefore = Get-ExpandStateOrNull $el
+                # BUG-486 (Slice 4, 2026-12-18). A Chromium/Electron in-page DOM
+                # update changes none of the Win32-level signals above: same
+                # top-level windows, same window children, same foreground. The
+                # UIA subtree under the window DOES change (a label appears, a
+                # panel swaps), so a bounded re-read of it is the missing signal.
+                # The first read warms Chromium's lazily-built accessibility tree;
+                # the baseline is the second read, so an incomplete first walk
+                # cannot look like a change afterwards.
+                $null = Get-UiaSubtreeSignature $TargetPid $Hwnd
+                $subtreeBefore = Get-UiaSubtreeSignature $TargetPid $Hwnd
                 $invokePattern.Invoke()
                 $windowsAfter = Wait-ForWindowCountChange $TargetPid $windowsBefore 900
                 $childrenAfter = Get-WindowChildCount $TargetPid $Hwnd
@@ -2749,10 +2759,25 @@ function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd, $
                 if ($childrenBefore -ge 0 -and $childrenAfter -ge 0 -and $childrenBefore -ne $childrenAfter) { $changed += 'window child count' }
                 if ($fgBefore -ne $fgAfter) { $changed += 'foreground window' }
                 if ($null -ne $expandBefore -and $expandBefore -ne $expandAfter) { $changed += 'expand-collapse state' }
+                $subtreeBeforeNote = ''
+                $subtreeAfterNote = ''
+                if ($changed.Count -eq 0) {
+                    $subtreeAfter = Get-UiaSubtreeSignature $TargetPid $Hwnd
+                    if ($subtreeBefore.ok -and $subtreeAfter.ok) {
+                        $limitedMark = ''
+                        if ($null -ne $subtreeBefore.limitedBy -or $null -ne $subtreeAfter.limitedBy) {
+                            $limitedMark = ' (partial)'
+                        } elseif ($subtreeBefore.hash -ne $subtreeAfter.hash) {
+                            $changed += 'uia-subtree'
+                        }
+                        $subtreeBeforeNote = ', subtree ' + $subtreeBefore.count + ' nodes ' + $subtreeBefore.hash.Substring(0, 8) + $limitedMark
+                        $subtreeAfterNote = ', subtree ' + $subtreeAfter.count + ' nodes ' + $subtreeAfter.hash.Substring(0, 8) + $limitedMark
+                    }
+                }
                 $oracle = @{
                     name = 'invoke-side-effect'
-                    before = ('windows ' + $windowsBefore + ', children ' + $childrenBefore + ', fg ' + $fgBefore + ', expand ' + $(if ($null -eq $expandBefore) { 'n/a' } else { $expandBefore }))
-                    after = ('windows ' + $windowsAfter + ', children ' + $childrenAfter + ', fg ' + $fgAfter + ', expand ' + $(if ($null -eq $expandAfter) { 'n/a' } else { $expandAfter }))
+                    before = ('windows ' + $windowsBefore + ', children ' + $childrenBefore + ', fg ' + $fgBefore + ', expand ' + $(if ($null -eq $expandBefore) { 'n/a' } else { $expandBefore }) + $subtreeBeforeNote)
+                    after = ('windows ' + $windowsAfter + ', children ' + $childrenAfter + ', fg ' + $fgAfter + ', expand ' + $(if ($null -eq $expandAfter) { 'n/a' } else { $expandAfter }) + $subtreeAfterNote)
                     confirmed = ($changed.Count -gt 0)
                 }
                 if ($changed.Count -gt 0) { $oracle.changed = $changed }
@@ -5387,6 +5412,79 @@ function Get-WindowChildCount($TargetPid, $Hwnd) {
             [System.Windows.Automation.TreeScope]::Children,
             [System.Windows.Automation.Condition]::TrueCondition)).Count
     } catch { return -1 }
+}
+
+# BUG-486 (Slice 4, 2026-12-18). Bounded UIA subtree signature - the signal the
+# invoke oracle was missing for Chromium/Electron in-page updates (BUG-486: an
+# in-page DOM change leaves windows, window children and foreground untouched,
+# so ui_click reported a working invoke as confirmed:false). Deliberately
+# bounded like the controls snapshot: depth 16, 240 nodes, 600 ms. A read that
+# hits any bound says limitedBy so the caller never compares a partial hash.
+$Script:UIA_SUBTREE_SIG_MAX_DEPTH = 16
+$Script:UIA_SUBTREE_SIG_MAX_NODES = 240
+$Script:UIA_SUBTREE_SIG_BUDGET_MS = 600
+
+function Add-UiaSignatureNodes($Node, $Depth, $State) {
+    if ($State.Aborted) { return }
+    if ($Depth -gt $Script:UIA_SUBTREE_SIG_MAX_DEPTH) { return }
+    if ($State.Count -ge $Script:UIA_SUBTREE_SIG_MAX_NODES) { $State.Truncated = $true; return }
+    if ([DateTime]::UtcNow -gt $State.Deadline) { $State.Aborted = $true; return }
+    $children = $null
+    try {
+        $children = $Node.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+    } catch {
+        $State.Unreadable = $true
+        return
+    }
+    for ($i = 0; $i -lt $children.Count; $i++) {
+        if ($State.Aborted) { return }
+        if ($State.Count -ge $Script:UIA_SUBTREE_SIG_MAX_NODES) { $State.Truncated = $true; return }
+        if ([DateTime]::UtcNow -gt $State.Deadline) { $State.Aborted = $true; return }
+        $child = $children[$i]
+        $childName = ''
+        try { $childName = [string]$child.Current.Name } catch { $childName = '' }
+        $State.Count = $State.Count + 1
+        [void]$State.Names.Append($childName.Replace("`r", ' ').Replace("`n", ' '))
+        [void]$State.Names.Append("`n")
+        Add-UiaSignatureNodes $child ($Depth + 1) $State
+    }
+}
+
+function Get-UiaSubtreeSignature($TargetPid, $Hwnd) {
+    try {
+        $found = Find-UIAWindow $TargetPid $Hwnd
+        if ($found.error) { return @{ ok = $false; error = [string]$found.error } }
+        $state = @{
+            Names = New-Object System.Text.StringBuilder
+            Count = 0
+            Truncated = $false
+            Aborted = $false
+            Unreadable = $false
+            Deadline = [DateTime]::UtcNow.AddMilliseconds($Script:UIA_SUBTREE_SIG_BUDGET_MS)
+        }
+        $rootName = ''
+        try { $rootName = [string]$found.element.Current.Name } catch { $rootName = '' }
+        [void]$state.Names.Append($rootName.Replace("`r", ' ').Replace("`n", ' '))
+        [void]$state.Names.Append("`n")
+        Add-UiaSignatureNodes $found.element 0 $state
+
+        $limitedBy = $null
+        if ($state.Aborted) { $limitedBy = 'time' }
+        elseif ($state.Truncated) { $limitedBy = 'nodes' }
+        elseif ($state.Unreadable) { $limitedBy = 'unreadable' }
+
+        $digest = ''
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes([string]$state.Names.ToString())
+            $digest = ([System.BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '').ToLower()
+        } finally {
+            $sha.Dispose()
+        }
+        return @{ ok = $true; hash = $digest.Substring(0, 16); count = $state.Count; limitedBy = $limitedBy }
+    } catch {
+        return @{ ok = $false; error = [string]$_.Exception.Message }
+    }
 }
 
 function Get-ExpandStateOrNull($Element) {
