@@ -262,8 +262,18 @@ words OCR reads (recorded for Slice 3's strict matcher).
 
 Mutations (a)-(q) recorded in the three new test files' headers: 17 probes,
 each applied by exact replacement, sha256-verified, run on its named test file,
-red, restored byte-exact. Full suite/docs results recorded in the commit /
-closeout entry.
+red, restored byte-exact. Preflight P2 branch sweep over all 59 added branch
+lines: all red after adding coverage for 20 initially surviving guards.
+Independent reviewer findings (1 critical, 1 important, 2 advisory, 2 nit) all
+fixed: desktop_click is operator-present-trusted like ui_click/click_at plus
+TOOL_OPERATION 'pointer' and FOCUS_FIRST (so an approved/confirmed click brings
+its snapshot window forward after the HUD modal); `controls_click` added to
+pc-child `INPUT_INJECTING_CMDS` (timeout kill + confirm inhibit) with a timeout
+test; SHAPES trims the snapshot id like the effector; desktop_controls
+description says clicking needs the window in front; BUG-487 parent branch
+corrected; JS registry follows a shorter PS TTL and the corrupted-token test is
+named honestly. Full suite/docs results recorded in the commit / closeout
+entry.
 
 ## Slice 3 — Strict OCR matching + `see_and_click`/`click_at` fixes (BUG-471)
 

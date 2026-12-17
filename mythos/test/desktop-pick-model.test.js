@@ -256,4 +256,15 @@ describe('desktop-snapshot: the 20 s registry and its expiry', () => {
     assert.equal(reg.get('x', 1001), null);
     assert.equal(reg.consume('x', 1002), null);
   });
+
+  it('follows a PS-reported TTL that is shorter, and caps a longer one at the registry TTL', () => {
+    const reg = createSnapshotRegistry({ ttlMs: 20000 });
+    const t0 = 5000;
+    reg.record({ id: 'short', window: { pid: 1, hwnd: 2 }, controls: [], ttlMs: 1000 }, t0);
+    assert.ok(reg.get('short', t0 + 999));
+    assert.equal(reg.get('short', t0 + 1000), null, 'PS said 1000 ms; JS must agree even though its cap is 20000');
+    reg.record({ id: 'long', window: { pid: 1, hwnd: 2 }, controls: [], ttlMs: 60000 }, t0);
+    assert.ok(reg.get('long', t0 + 19999));
+    assert.equal(reg.get('long', t0 + 20000), null, 'a longer PS TTL is capped at the registry TTL');
+  });
 });

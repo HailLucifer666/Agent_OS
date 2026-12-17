@@ -105,15 +105,18 @@ const SHAPES = {
   // or expired snapshot yields null so the prompt says it cannot check rather
   // than judging the foreground.
   desktop_click: (a) => {
-    const snap = snapshotRegistry.get(a && a.snapshot);
+    // Same trim the desktop_click effector applies to the snapshot id, so a
+    // padded id is not refused at prepare with a misleading diagnosis.
+    const snap = snapshotRegistry.get(String((a && a.snapshot) || '').trim());
     if (!snap || !snap.window) return null;
     return { cmd: 'controls_click', pid: snap.window.pid, hwnd: snap.window.hwnd };
   },
 };
-// Keystroke tools whose approved window must be brought forward before they run:
-// the operator's click on Approve leaves MYTHOS's own window in front, where the
-// gate would (rightly) refuse the keys.
-const FOCUS_FIRST = new Set(['send_key', 'ui_type']);
+// Tools whose approved window must be brought forward before they run: the
+// operator's click on Approve leaves MYTHOS's own window in front, where the
+// gate would (rightly) refuse the keys and controls_click would fail its
+// foreground re-validation with window-changed.
+const FOCUS_FIRST = new Set(['send_key', 'ui_type', 'desktop_click']);
 
 async function query(shape) {
   let res;
@@ -224,4 +227,4 @@ function guardIfInput(tool) {
   return guardTool(tool);
 }
 
-module.exports = { guardIfInput, approvalFor, prepareFor, SHAPES };
+module.exports = { guardIfInput, approvalFor, prepareFor, SHAPES, FOCUS_FIRST };

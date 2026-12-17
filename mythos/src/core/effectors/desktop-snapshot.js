@@ -33,7 +33,12 @@ function createSnapshotRegistry(opts) {
     ttlMs,
     record(snapshot, now) {
       const t = clock(now);
-      current = Object.assign({}, snapshot, { recordedAt: t, expiresAt: t + ttlMs });
+      // Follow the PS-reported TTL when it is shorter than the registry cap, so
+      // the two processes cannot disagree about when a snapshot died. A
+      // missing/invalid value uses the registry default (20 s).
+      const reported = snapshot && Number.isFinite(snapshot.ttlMs) && snapshot.ttlMs > 0 ? snapshot.ttlMs : ttlMs;
+      const effectiveTtl = Math.min(reported, ttlMs);
+      current = Object.assign({}, snapshot, { recordedAt: t, expiresAt: t + effectiveTtl });
       return current;
     },
     get(id, now) {

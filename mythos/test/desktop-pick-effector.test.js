@@ -219,7 +219,7 @@ describe('desktop_click: the single-use snapshot act', () => {
     });
   });
 
-  it('refuses when the live record token is not a valid token — index/token agreement is checked before sending', async () => {
+  it('refuses a corrupted record token before sending (defence in depth; the model never supplies a token)', async () => {
     const pc = mockPc({ controls_snapshot: snapshotResult() });
     await withMockedPcChild(pc.adapter, async (m) => {
       await toolNamed(m, 'desktop_controls').fn({});
@@ -419,6 +419,10 @@ describe('desktop-pick forward gates', () => {
     });
     const shape = inputTarget.SHAPES.desktop_click({ snapshot: SNAP_ID });
     assert.deepEqual(shape, { cmd: 'controls_click', pid: 4242, hwnd: 123456 });
+    assert.deepEqual(inputTarget.SHAPES.desktop_click({ snapshot: '  ' + SNAP_ID + '  ' }), shape,
+      'a whitespace-padded snapshot id resolves the same way the effector trims it');
+    assert.equal(inputTarget.FOCUS_FIRST.has('desktop_click'), true,
+      'an approved desktop_click must bring its snapshot window forward before controls_click re-validates foreground');
   });
 
   it('prepareFor(desktop_click) asks pc-child about the snapshot window, and names desktop_controls when missing', async () => {
@@ -447,6 +451,12 @@ describe('desktop-pick forward gates', () => {
 
   it('tiers: desktop_controls is T0 and desktop_click is T3 like every other click tool', () => {
     assert.equal(TIER_TABLE.desktop_controls, 0);
+    assert.equal(TIER_TABLE.desktop_click, 3);
+  });
+
+  it('operator-present trust: desktop_click is mapped as the pointer operation family, and stays T3', () => {
+    const authority = require('../src/core/voice/operator-authority');
+    assert.equal(authority.TOOL_OPERATION.desktop_click, 'pointer');
     assert.equal(TIER_TABLE.desktop_click, 3);
   });
 

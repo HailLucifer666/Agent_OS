@@ -162,8 +162,9 @@ const DEFAULT_ALLOWLIST = [
   'ui_elements','ui_click','ui_type','send_key','click_at','see_and_click',
   // Slice 2 (2026-12-17) — the numbered-controls pair. desktop_click addresses
   // a control from desktop_controls' list, so the read tool ships with it (the
-  // counterpart table below enforces the pair). Both are T0/T3; the T3 click
-  // stays confirm-gated like ui_click.
+  // counterpart table below enforces the pair). desktop_controls is T0;
+  // desktop_click is T3 and operator-present-trusted like ui_click/click_at
+  // (autonomous stays confirm-gated at the default ceiling).
   'desktop_controls','desktop_click',
   // The Chromium-capable read+click pair. Their own descriptions say to use them
   // "when pc-child ui_elements returns no usable named element (common for

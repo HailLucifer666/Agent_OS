@@ -87,6 +87,7 @@ async function desktop_controls(params) {
     omitted: numbered.omitted,
     truncated: parsed.snapshot.truncated,
     limitedBy: parsed.snapshot.limitedBy,
+    ttlMs: parsed.snapshot.ttlMs,
   });
 
   const out = {
@@ -201,7 +202,7 @@ async function desktop_click(params) {
 const TOOLS = [
   {
     name: 'desktop_controls',
-    description: 'List the clickable controls (buttons, links, tabs, checkboxes, radio buttons, menu items) of the foreground window — or of pid/hwnd when given — as a compact numbered list. Returns a short-lived snapshot id and numbered controls with their roles and rectangles. desktop_click with that snapshot id and a number clicks one. The list caps at 48 controls and says so when the UIA walk stopped early. Read-only: nothing is clicked. Pass pid or hwnd (from list_windows) to target a window that is not in front.',
+    description: 'List the clickable controls (buttons, links, tabs, checkboxes, radio buttons, menu items) of the foreground window — or of pid/hwnd when given — as a compact numbered list. Returns a short-lived snapshot id and numbered controls with their roles and rectangles. desktop_click with that snapshot id and a number clicks one. The list caps at 48 controls and says so when the UIA walk stopped early. Read-only: nothing is clicked. Pass pid or hwnd (from list_windows) to inspect a specific window; clicking needs it in front — bring it forward first (focus_window) and take a fresh snapshot.',
     params: {
       pid: 'number (optional) - window process ID; omit for the active foreground window',
       hwnd: 'number (optional) - exact window handle from ui_elements/list_windows',
