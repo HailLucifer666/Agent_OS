@@ -160,6 +160,40 @@ describe('desktop_controls: the numbered read', () => {
       assert.match(res.result.note, /time/);
     });
   });
+
+  it('refuses an invalid pid or hwnd before sending anything', async () => {
+    const pc = mockPc({});
+    await withMockedPcChild(pc.adapter, async (m) => {
+      for (const args of [{ pid: 0 }, { pid: 'abc' }, { hwnd: 0 }, { hwnd: 'abc' }]) {
+        const res = await toolNamed(m, 'desktop_controls').fn(args);
+        assert.equal(res.ok, false, JSON.stringify(args));
+        assert.match(String(res.result), /pid|hwnd/);
+      }
+      assert.equal(pc.sent.length, 0);
+    });
+  });
+
+  it('a pc-child send failure is reported, not thrown', async () => {
+    const pc = {
+      getStatus: () => ({ state: 'ONLINE' }),
+      sendCommand: async () => { throw new Error('pipe broke'); },
+    };
+    await withMockedPcChild(pc, async (m) => {
+      const res = await toolNamed(m, 'desktop_controls').fn({});
+      assert.equal(res.ok, false);
+      assert.match(String(res.result), /pipe broke/);
+    });
+  });
+
+  it('a window with no supported controls says so instead of presenting an empty list as complete', async () => {
+    const pc = mockPc({ controls_snapshot: snapshotResult({ controls: [], count: 0 }) });
+    await withMockedPcChild(pc.adapter, async (m) => {
+      const res = await toolNamed(m, 'desktop_controls').fn({});
+      assert.equal(res.ok, true);
+      assert.equal(res.result.count, 0);
+      assert.match(res.result.note, /No supported controls/);
+    });
+  });
 });
 
 describe('desktop_click: the single-use snapshot act', () => {
@@ -170,6 +204,44 @@ describe('desktop_click: the single-use snapshot act', () => {
       assert.equal(res.ok, false);
       assert.match(String(res.result), /stale-snapshot/);
       assert.equal(pc.sent.length, 0);
+    });
+  });
+
+  it('refuses a missing or blank snapshot argument before sending anything', async () => {
+    const pc = mockPc({});
+    await withMockedPcChild(pc.adapter, async (m) => {
+      for (const args of [{ index: 1 }, { snapshot: '', index: 1 }, { snapshot: '   ', index: 1 }]) {
+        const res = await toolNamed(m, 'desktop_click').fn(args);
+        assert.equal(res.ok, false, JSON.stringify(args));
+        assert.match(String(res.result), /snapshot/);
+      }
+      assert.equal(pc.sent.length, 0);
+    });
+  });
+
+  it('refuses when the live record token is not a valid token — index/token agreement is checked before sending', async () => {
+    const pc = mockPc({ controls_snapshot: snapshotResult() });
+    await withMockedPcChild(pc.adapter, async (m) => {
+      await toolNamed(m, 'desktop_controls').fn({});
+      const rec = snapshotRegistry.get(SNAP_ID);
+      rec.controls[0].token = 'not-a-token';
+      const res = await toolNamed(m, 'desktop_click').fn({ snapshot: SNAP_ID, index: 1 });
+      assert.equal(res.ok, false);
+      assert.match(String(res.result), /token/);
+      assert.equal(pc.sent.filter((c) => c.cmd === 'controls_click').length, 0);
+    });
+  });
+
+  it('a non-object controls_click reply is refused, not treated as a delivered click', async () => {
+    const pc = mockPc({
+      controls_snapshot: snapshotResult(),
+      controls_click: { ok: true, result: 'clicked maybe' },
+    });
+    await withMockedPcChild(pc.adapter, async (m) => {
+      await toolNamed(m, 'desktop_controls').fn({});
+      const res = await toolNamed(m, 'desktop_click').fn({ snapshot: SNAP_ID, index: 1 });
+      assert.equal(res.ok, false);
+      assert.match(String(res.result), /no usable result/);
     });
   });
 

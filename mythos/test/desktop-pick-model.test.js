@@ -170,7 +170,17 @@ describe('desktop-pick-model: snapshot validation', () => {
     const cases = [
       (raw) => { raw.controls[0].token = 'NOT-A-TOKEN'; },
       (raw) => { raw.controls[0].role = 'textbox'; },
+      (raw) => { raw.controls[0].rect = null; },
+      (raw) => { raw.controls[0].rect = { x: 0, y: 0, width: '80', height: 30 }; },
       (raw) => { raw.controls[0].rect.width = 0; },
+      (raw) => { raw.controls[0].name = '   '; },
+      (raw) => { raw.controls[0].index = 0; },
+      (raw) => { raw.controls[1].index = raw.controls[0].index; },
+      (raw) => { raw.controls[0] = null; },
+      (raw) => { raw.controls = 'nope'; },
+      (raw) => { raw.snapshot = 'bad id!'; },
+      (raw) => { raw.window.hwnd = 0; },
+      (raw) => { raw.window.title = 123; },
       (raw) => { raw.controls = new Array(97).fill(0).map((_, i) => control({ index: i + 1, token: i.toString(16).padStart(64, '0') })); },
       (raw) => { raw.window.pid = 0; },
     ];
@@ -182,6 +192,17 @@ describe('desktop-pick-model: snapshot validation', () => {
       assert.equal(typeof parsed.error, 'string');
       assert.ok(parsed.error.length > 0);
     }
+  });
+
+  it('rejects a non-object snapshot reply entirely, and validateClickRequest refuses a missing record', () => {
+    assert.equal(model.validateSnapshotResult(null).ok, false);
+    assert.equal(model.validateSnapshotResult('nope').ok, false);
+    const nonArray = model.validateSnapshotResult({ snapshot: 's'.repeat(32), window: { pid: 1, hwnd: 2, title: 'x' }, controls: 'nope' });
+    assert.equal(nonArray.ok, false);
+    assert.match(nonArray.error, /must be an array/);
+    const noRecord = model.validateClickRequest(null, { index: 1, token: TOKEN_A });
+    assert.equal(noRecord.ok, false);
+    assert.match(noRecord.error, /stale-snapshot/);
   });
 });
 
