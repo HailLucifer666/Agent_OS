@@ -68,7 +68,12 @@ describe('matchRegions — one normaliser for dashes, quotes, whitespace', () =>
   // FALSE-POSITIVE CONTROLS (OCR text and page titles are untrusted).
   test('(d) normalisation does not merge different strings', () => {
     assert.equal(matchRegions([region('AB Official')], 'A-B Official').length, 0, 'a dash is not deletable');
-    assert.equal(matchRegions([region('Zoom Zoom')], 'Zoom-Zoom').length, 0, 'a dash is not a space');
+    // Slice 3 (2026-12-17): OpenSky's clean rule makes every non-alphanumeric a
+    // separator, so a dash and a space are equivalent here — this replaces the
+    // 2026-10-06 expectation that they differ. Nothing is deleted ("ZoomZoom"
+    // still does not match "Zoom Zoom"), and the old dash-distinct pin was a
+    // MYTHOS-only choice, not a security boundary.
+    assert.equal(matchRegions([region('Zoom Zoom')], 'Zoom-Zoom').length, 1, 'Slice 3: dash is a separator');
     assert.equal(matchRegions([region('Zoom Zoom')], 'ZoomZoom').length, 0);
     assert.equal(matchRegions([region('Tyga - Zoom Zoom')], 'Ariana - Zoom Zoom').length, 0);
     assert.equal(matchRegions([region('Mousumi')], 'Mou').length, 1, 'substring tier unchanged');

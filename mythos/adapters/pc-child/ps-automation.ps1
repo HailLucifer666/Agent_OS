@@ -193,6 +193,30 @@ public static class NativeInput {
     public const uint MOUSEEVENTF_RIGHTUP = 0x0010;
     public const uint MOUSEEVENTF_WHEEL = 0x0800;
 
+    // BUG-485 (2026-12-17). PowerShell 5.1 copies value types on array
+    // indexing and nested member access, so `$inputs[0].type = ...` and
+    // `$inputs[0].u.mi.dx = ...` never persisted (readback type=0 flags=0
+    // dx=0); SendInput accepted the all-zero structs and returned 3. Build the
+    // struct here, where a local struct variable is addressable, and hand
+    // PowerShell a fully populated value. mouseData is signed (a negative wheel
+    // delta) stored as the raw uint32 bit pattern.
+    public static INPUT MakeMouse(int dx, int dy, int mouseData, uint dwFlags) {
+        MOUSEINPUT mi = new MOUSEINPUT();
+        mi.dx = dx; mi.dy = dy; mi.mouseData = unchecked((uint)mouseData); mi.dwFlags = dwFlags;
+        INPUT input = new INPUT();
+        input.type = INPUT_MOUSE;
+        input.u.mi = mi;
+        return input;
+    }
+    public static INPUT MakeKey(ushort wVk, ushort wScan, uint dwFlags) {
+        KEYBDINPUT ki = new KEYBDINPUT();
+        ki.wVk = wVk; ki.wScan = wScan; ki.dwFlags = dwFlags;
+        INPUT input = new INPUT();
+        input.type = INPUT_KEYBOARD;
+        input.u.ki = ki;
+        return input;
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
@@ -384,16 +408,12 @@ function Get-RectBounds($rect) {
 
 function Send-VkKey($vk) {
     if (-not (Test-InputLandingAllowed 'keys')) { $script:LastVkSent = 0; return }
+    # BUG-485: whole structs come from the C# factory - PowerShell nested field
+    # assignment zeroes them on 5.1.
     $inputs = @(
-        (New-Object 'NativeInput+INPUT'),
-        (New-Object 'NativeInput+INPUT')
+        [NativeInput]::MakeKey([uint16]$vk, 0, 0),
+        [NativeInput]::MakeKey([uint16]$vk, 0, [NativeInput]::KEYEVENTF_KEYUP)
     )
-    $inputs[0].type = [NativeInput]::INPUT_KEYBOARD
-    $inputs[0].u.ki.wVk = $vk
-    $inputs[0].u.ki.dwFlags = 0
-    $inputs[1].type = [NativeInput]::INPUT_KEYBOARD
-    $inputs[1].u.ki.wVk = $vk
-    $inputs[1].u.ki.dwFlags = [NativeInput]::KEYEVENTF_KEYUP
     # Capture SendInput's return (count of events actually injected) into a
     # script-scope var instead of [void]-discarding it, so callers can tell a
     # silent no-op (0 = blocked by UIPI/higher-integrity foreground) from a
@@ -607,15 +627,9 @@ function Send-UnicodeText($text) {
     foreach ($ch in $text.ToCharArray()) {
         if (-not (Test-InputLandingAllowed 'keys')) { break }
         $inputs = @(
-            (New-Object 'NativeInput+INPUT'),
-            (New-Object 'NativeInput+INPUT')
+            [NativeInput]::MakeKey(0, [uint16][int]$ch, [NativeInput]::KEYEVENTF_UNICODE),
+            [NativeInput]::MakeKey(0, [uint16][int]$ch, ([NativeInput]::KEYEVENTF_UNICODE -bor [NativeInput]::KEYEVENTF_KEYUP))
         )
-        $inputs[0].type = [NativeInput]::INPUT_KEYBOARD
-        $inputs[0].u.ki.wScan = [int]$ch
-        $inputs[0].u.ki.dwFlags = [NativeInput]::KEYEVENTF_UNICODE
-        $inputs[1].type = [NativeInput]::INPUT_KEYBOARD
-        $inputs[1].u.ki.wScan = [int]$ch
-        $inputs[1].u.ki.dwFlags = [NativeInput]::KEYEVENTF_UNICODE -bor [NativeInput]::KEYEVENTF_KEYUP
         $script:LastVkSent += [NativeInput]::SendInput(2, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
         # Small delay between characters to avoid overwhelming the target
         Start-Sleep -Milliseconds 5
@@ -1493,22 +1507,16 @@ function Handle-ScrollAt($x, $y, $amount, $direction) {
     $normX = [int]($x * 65535 / $screenW)
     $normY = [int]($y * 65535 / $screenH)
 
-    $move = New-Object 'NativeInput+INPUT'
-    $move.type = [NativeInput]::INPUT_MOUSE
-    $move.u.mi.dx = $normX
-    $move.u.mi.dy = $normY
-    $move.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
-
-    $wheel = New-Object 'NativeInput+INPUT'
-    $wheel.type = [NativeInput]::INPUT_MOUSE
-    $wheel.u.mi.dx = 0
-    $wheel.u.mi.dy = 0
-    $wheel.u.mi.mouseData = [uint32]$delta
-    $wheel.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_WHEEL
+    # BUG-485: factory-built structs (PowerShell nested assignment zeroes them).
+    $move = [NativeInput]::MakeMouse($normX, $normY, 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE))
+    $wheel = [NativeInput]::MakeMouse(0, 0, $delta, [NativeInput]::MOUSEEVENTF_WHEEL)
 
     $inputs = @($move, $wheel)
     if (-not (Test-InputLandingAllowed 'point' $x $y)) { return $script:InputLandingRefusal }
-    [void][NativeInput]::SendInput(2, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    $sent = [NativeInput]::SendInput(2, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    if ([uint32]$sent -lt 2) {
+        return ('scroll_at failed: SendInput injected ' + [string]$sent + ' of 2 events (input blocked or dropped by a higher-integrity foreground app).')
+    }
     return @{ scrolled = $true; x = [int]$x; y = [int]$y; amount = $amt; direction = $dir }
 }
 
@@ -1519,24 +1527,18 @@ function Handle-RightClickAt($x, $y) {
     $normX = [int]($x * 65535 / $screenW)
     $normY = [int]($y * 65535 / $screenH)
 
+    # BUG-485: factory-built structs (PowerShell nested assignment zeroes them).
     $inputs = @(
-        (New-Object 'NativeInput+INPUT'),   # move
-        (New-Object 'NativeInput+INPUT'),   # right down
-        (New-Object 'NativeInput+INPUT')    # right up
+        [NativeInput]::MakeMouse($normX, $normY, 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE)),
+        [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_RIGHTDOWN),
+        [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_RIGHTUP)
     )
-    $inputs[0].type = [NativeInput]::INPUT_MOUSE
-    $inputs[0].u.mi.dx = $normX
-    $inputs[0].u.mi.dy = $normY
-    $inputs[0].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
-
-    $inputs[1].type = [NativeInput]::INPUT_MOUSE
-    $inputs[1].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_RIGHTDOWN
-
-    $inputs[2].type = [NativeInput]::INPUT_MOUSE
-    $inputs[2].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_RIGHTUP
 
     if (-not (Test-InputLandingAllowed 'point' $x $y)) { return $script:InputLandingRefusal }
-    [void][NativeInput]::SendInput(3, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    $sent = [NativeInput]::SendInput(3, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    if ([uint32]$sent -lt 3) {
+        return ('right_click_at failed: SendInput injected ' + [string]$sent + ' of 3 events (input blocked or dropped by a higher-integrity foreground app).')
+    }
     return @{ rightClicked = $true; x = [int]$x; y = [int]$y }
 }
 
@@ -1555,38 +1557,25 @@ function Handle-Drag($x1, $y1, $x2, $y2) {
     # MOVE to start, LEFTDOWN, stepped MOVEs to end (so the OS registers a drag,
     # not a teleport), LEFTUP. 8 steps is enough for a smooth-enough drag.
     $steps = 8
+    # BUG-485: factory-built structs (PowerShell nested assignment zeroes them).
     $inputs = @()
-    $mv0 = New-Object 'NativeInput+INPUT'
-    $mv0.type = [NativeInput]::INPUT_MOUSE
-    $mv0.u.mi.dx = $start[0]
-    $mv0.u.mi.dy = $start[1]
-    $mv0.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
-    $inputs += $mv0
-
-    $down = New-Object 'NativeInput+INPUT'
-    $down.type = [NativeInput]::INPUT_MOUSE
-    $down.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_LEFTDOWN
-    $inputs += $down
+    $inputs += [NativeInput]::MakeMouse($start[0], $start[1], 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE))
+    $inputs += [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_LEFTDOWN)
 
     for ($i = 1; $i -le $steps; $i++) {
         $t = $i / $steps
         $ix = [int]($start[0] + ($end[0] - $start[0]) * $t)
         $iy = [int]($start[1] + ($end[1] - $start[1]) * $t)
-        $step = New-Object 'NativeInput+INPUT'
-        $step.type = [NativeInput]::INPUT_MOUSE
-        $step.u.mi.dx = $ix
-        $step.u.mi.dy = $iy
-        $step.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
-        $inputs += $step
+        $inputs += [NativeInput]::MakeMouse($ix, $iy, 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE))
     }
 
-    $up = New-Object 'NativeInput+INPUT'
-    $up.type = [NativeInput]::INPUT_MOUSE
-    $up.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_LEFTUP
-    $inputs += $up
+    $inputs += [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_LEFTUP)
 
     if (-not (Test-InputLandingAllowed 'point' $x1 $y1) -or -not (Test-InputLandingAllowed 'point' $x2 $y2)) { return $script:InputLandingRefusal }
-    [void][NativeInput]::SendInput($inputs.Count, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    $sent = [NativeInput]::SendInput($inputs.Count, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    if ([uint32]$sent -lt $inputs.Count) {
+        return ('drag failed: SendInput injected ' + [string]$sent + ' of ' + [string]$inputs.Count + ' events (input blocked or dropped by a higher-integrity foreground app).')
+    }
     return @{ dragged = $true; from = @{ x = [int]$x1; y = [int]$y1 }; to = @{ x = [int]$x2; y = [int]$y2 }; steps = $steps }
 }
 
@@ -4454,19 +4443,13 @@ function Send-VkCombo($modifierVks, $vk) {
 # PowerShell 5.1.
 function Send-VkKeyDown($vk) {
     if (-not (Test-InputLandingAllowed 'keys')) { $script:LastVkSent = 0; return }
-    $inputs = @((New-Object 'NativeInput+INPUT'))
-    $inputs[0].type = [NativeInput]::INPUT_KEYBOARD
-    $inputs[0].u.ki.wVk = $vk
-    $inputs[0].u.ki.dwFlags = 0
+    $inputs = @([NativeInput]::MakeKey([uint16]$vk, 0, 0))
     $script:LastVkSent = [NativeInput]::SendInput(1, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
 }
 
 function Send-VkKeyUp($vk) {
     if (-not (Test-InputLandingAllowed 'keys')) { $script:LastVkSent = 0; return }
-    $inputs = @((New-Object 'NativeInput+INPUT'))
-    $inputs[0].type = [NativeInput]::INPUT_KEYBOARD
-    $inputs[0].u.ki.wVk = $vk
-    $inputs[0].u.ki.dwFlags = [NativeInput]::KEYEVENTF_KEYUP
+    $inputs = @([NativeInput]::MakeKey([uint16]$vk, 0, [NativeInput]::KEYEVENTF_KEYUP))
     $script:LastVkSent = [NativeInput]::SendInput(1, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
 }
 
@@ -5022,7 +5005,7 @@ function Resolve-UIAElementOnce($TargetPid, $elementPath, $Hwnd) {
 }
 
 function Click-AtScreenCoords($x, $y) {
-    if (-not (Test-InputLandingAllowed 'point' $x $y)) { return }
+    if (-not (Test-InputLandingAllowed 'point' $x $y)) { return [uint32]0 }
     # SendInput absolute move + left click
     # Normalize to 0-65535 range for MOUSEEVENTF_ABSOLUTE
     $screenW = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width
@@ -5030,34 +5013,27 @@ function Click-AtScreenCoords($x, $y) {
     $normX = [int]($x * 65535 / $screenW)
     $normY = [int]($y * 65535 / $screenH)
 
+    # BUG-485: factory-built structs (PowerShell nested assignment zeroes them).
     $inputs = @(
-        (New-Object 'NativeInput+INPUT'),   # move
-        (New-Object 'NativeInput+INPUT'),   # left down
-        (New-Object 'NativeInput+INPUT')    # left up
+        [NativeInput]::MakeMouse($normX, $normY, 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE)),
+        [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_LEFTDOWN),
+        [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_LEFTUP)
     )
 
-    $inputs[0].type = [NativeInput]::INPUT_MOUSE
-    $inputs[0].u.mi.dx = $normX
-    $inputs[0].u.mi.dy = $normY
-    $inputs[0].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
-
-    $inputs[1].type = [NativeInput]::INPUT_MOUSE
-    $inputs[1].u.mi.dx = 0
-    $inputs[1].u.mi.dy = 0
-    $inputs[1].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_LEFTDOWN
-
-    $inputs[2].type = [NativeInput]::INPUT_MOUSE
-    $inputs[2].u.mi.dx = 0
-    $inputs[2].u.mi.dy = 0
-    $inputs[2].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_LEFTUP
-
-    [void][NativeInput]::SendInput(3, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    # BUG-485: return the injected-event count so Handle-ClickAt can fail
+    # honestly when SendInput drops the input (previously [void]-discarded and
+    # reported clicked:true while nothing moved).
+    $sent = [NativeInput]::SendInput(3, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    return $sent
 }
 
 function Handle-ClickAt($x, $y) {
     if ($null -eq $x -or $null -eq $y) { return 'x and y coordinates are required.' }
     try {
-        Click-AtScreenCoords ([int]$x) ([int]$y)
+        $sent = Click-AtScreenCoords ([int]$x) ([int]$y)
+        if ($null -eq $sent -or [uint32]$sent -lt 3) {
+            return ('click_at failed: SendInput injected ' + [string]$sent + ' of 3 events (input blocked or dropped by a higher-integrity foreground app).')
+        }
         return @{ clicked = $true; x = [int]$x; y = [int]$y }
     } catch {
         return ('Click failed: ' + $_.Exception.Message)

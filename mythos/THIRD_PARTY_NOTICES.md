@@ -409,7 +409,7 @@ only — no legal conclusions; terms change, so re-verify before any release.
   here, so this is a disclosure obligation (state the free tier's limits where
   the key is configured — see `.env.example`), not a licensing one.
 
-## OpenSky — desktop controls layer (ported code, Slice 2, 2026-12-17)
+## OpenSky — desktop controls layer + OCR label matcher (ported code, Slices 2-3, 2026-12-17)
 
 - **Project:** https://github.com/saadkamal/opensky
 - **Licence:** MIT — *"Copyright (c) 2026 Saad Kamal and Opensky contributors"*,
@@ -430,6 +430,17 @@ only — no legal conclusions; terms change, so re-verify before any release.
   instead of OpenSky's spawn-per-request helper and synthetic-input path.
   The numbered controls are a model-facing list only — no on-screen badge
   overlay (operator decision 2026-12-16).
+- **Slice 3 (2026-12-17) — `app/pointing.js` matching rules** became
+  `mythos/src/core/effectors/ocr-text-match.js` and
+  `see-and-click-match.js`: lowercase + non-alphanumeric-runs-to-space + trim
+  normalisation, leading "the " stripped, full phrase or phrase minus a trailing
+  button/tab/link word accepted, too-short and non-ASCII targets rejected,
+  exact full OCR-line match tried before prefix/includes, and unique-match
+  ambiguity left for the caller to refuse (MYTHOS keeps its `occurrence`
+  disambiguator instead of OpenSky's null-on-multiple). OpenSky's per-word
+  0.78 confidence gate was **not** ported: Windows.Media.Ocr exposes no
+  per-word confidence, and adding an OCR dependency was ruled out by the
+  parity plan. MYTHOS's own `looksLikeOutcomeDescription` wording is unchanged.
 
 ## Optional external tools reached at runtime (not redistributed)
 

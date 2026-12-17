@@ -1089,7 +1089,7 @@ async function readScreenRegions(target) {
   return { ok: true, regions: toAbsoluteRegions(result) || [], text: String(result.text || '') };
 }
 
-const { matchRegions, centreOf } = require('./see-and-click-match.js');
+const { matchRegions, centreOf, labelMissReason } = require('./see-and-click-match.js');
 const { settleForChange } = require('./see-and-click-settle.js');
 
 
@@ -1176,9 +1176,9 @@ async function see_and_click({ text, occurrence, expect, pid }) {
     // BUG-398 row 9 (history in ui-target.js): the remedy named no window.
     const remedy = await scopedMissRemedy(coercePid(pid), focusNote,
       () => delegate({ cmd: 'list_windows' }));
-    return fail('I cannot see "' + want + '" on screen. ' + remedy + ' ' + (before.regions.length
+    return fail(labelMissReason(want) || ('I cannot see "' + want + '" on screen. ' + remedy + ' ' + (before.regions.length
       ? 'What I can read: ' + sample + (before.regions.length > 12 ? ' …' : '')
-      : 'OCR returned no text regions at all — the screen may be blank, or this text may be an image or an icon rather than rendered text.'));
+      : 'OCR returned no text regions at all — the screen may be blank, or this text may be an image or an icon rather than rendered text.')));
   }
 
   // Ambiguity is refused, not guessed — same rule as resolveRecipient() in

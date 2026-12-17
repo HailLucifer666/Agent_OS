@@ -347,7 +347,7 @@
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
-      "value": 9141,
+      "value": 9168,
       "label": "tests",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
@@ -661,7 +661,7 @@
       "tools": [
         "screen_read_text"
       ],
-      "ok": 20,
+      "ok": 23,
       "f": 1,
       "note": "OCR of the screen. Used to verify page loads the browser could not confirm.",
       "ev": "21 ok / 1 fail"
@@ -685,7 +685,7 @@
       "tools": [
         "see_and_click"
       ],
-      "ok": 4,
+      "ok": 8,
       "f": 0,
       "note": "LIVE 2026-09-25: could not find \"Tyga, Ariana Grande – Zoom Zoom\" seconds after screen_look read it. An en dash in the vision answer is the likely text mismatch (BUG-471). Find a named thing on screen and click it. Cannot locate elements; the text it reads back is fragmented.",
       "ev": "1 ok / 5 fail over the last three days.\n\"I cannot see 'Video call' on screen. What I can read: MYTHOS | File Edit View | Window | WhatsApp | VOICE | unavailable | 21:12 ...\""
@@ -811,7 +811,7 @@
         "focus_window"
       ],
       "ok": 6,
-      "f": 4,
+      "f": 6,
       "note": "DISPOSITION CLOSED 2026-08-28, and it stays warn on purpose: the escalation ladder is exhausted, Windows refuses deliberately, and no fourth rung may be added. Every failure now names a recovery.",
       "ev": "DISPOSITION 2026-08-28 (Track C-2, BUG-385). THE PREVIOUS NOTE HERE WAS WRONG ABOUT ITS OWN EVIDENCE. It read \"Five of six failures are stale PIDs it created itself. One is a genuine OS refusal.\" Re-derived from the union of both vault roots, the six failures are THREE classes, not two: 3 stale pid (\"Cannot focus PID 18832: ... That pid no longer exists, so nothing was focused. Call list_windows again\"), 2 no-main-window (\"Process 4420 has no main window.\"), 1 foreground-lock (\"...blocked by the OS foreground-lock; tried thread-attach, lock-timeout override and minimize/restore\"). Two corrections: the count is 3/2/1, and \"stale PIDs it created itself\" is false for at least one — the model asked to focus PID 1, which focus_window never handed out. THE DISPOSITION: the ladder (thread-attach, then a foreground-lock-timeout override that is restored in a finally so it never leaks a machine-wide setting, then minimize/restore) is exhausted. Root CLAUDE.md records that the question of whether the denial reproduces in real voice-driven use was CLOSED on 2026-08-17 and the answer is yes; the alternatives are unreliable or user-hostile. A test now asserts the ladder has EXACTLY three rungs, that the refusal names all three, and that the saved timeout is restored inside a finally. ONE REAL GAP FIXED: of the three failure classes, no-main-window was the only one that told the caller nothing to do next, so the model retries the same pid. It now names list_windows, for the same reason the stale-pid failure does — list_windows enumerates WINDOWED processes, so a pid missing from it settles the question. STAYS WARN because it genuinely fails sometimes, for a reason nobody can fix; the failures are honest, not absent."
     },
@@ -853,7 +853,7 @@
         "desktop_controls",
         "desktop_click"
       ],
-      "ok": 14,
+      "ok": 16,
       "f": 1,
       "note": "LIVE 2026-09-25: click_at was delivered three times and honestly reported unverified; it landed on title text, not the video. Each carried a descriptive expect (\"Video starts playing\") that can never verify (BUG-471). OPEN after 2026-08-27 triage. Needs a MEASURED desktop run against a fixed target script, not a code change. 10 calls is too small to mean anything.",
       "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED, and the work order says why: \"needs a MEASURED run against a fixed target script, not a code change. The ladder went 2 rungs to 5 on 08-20 and 10 calls is too small to mean anything.\" Measured: 5 ok / 5 fail across 4 distinct failure reasons, newest failure 2026-08-01 — nearly a month old, and 10 calls total. A 50% rate over 10 samples has a confidence interval wide enough to contain almost anything, so both \"it is broken\" and \"it is fine\" are unsupported. Any code change here would be tuning against noise. Needs the operator at a desktop with a fixed target script; the harness in scripts/verify-dark-nodes.js deliberately does not attempt it, because clicking real windows is not something a test run should do unattended."
@@ -6264,14 +6264,14 @@
       {
         "n": 471,
         "shape": "entry",
-        "state": "open",
+        "state": "fixed",
         "title": "clicking what MYTHOS read on screen misses the video: title-text coordinates, \"expect\" descriptions that can never verify, and a dash that breaks the text match (filed 2026-09-25)",
         "detail": {},
-        "excerpt": "**Status:** 🐞 OPEN — filed 2026-09-25 from the attended run (build fee97e18). Evidence from `.cache/windows-operator/attended-2026-09-25/` and the mic-gate recorder windows (gitignored, this machine only); times are local. **Evidence.** - **The clicks.** From 02:17:21 to 02:19:05, asked to play the fourth YouTube video, `screen_look` found \"Xiaomi made an iPhone Duo\". `click_at` then went to (834,186) and twice to (661,296). Each was delivered and reported unverified; the screen changed on the second only. The operator was asked whether the video started; not confirmed. - **The expectations.** Each click carried `expect: \"Video starts playing\"` or \"Playing video…\", which are descriptions, not text that appears on screen. verify() matches text, so these can never pass. - **The text match.** At 02:22:11 `see_and_click(\"Tyga, Ariana Grande – Zoom Zoom\")` failed with \"I cannot see … on scre…",
+        "excerpt": "**Status:** ✅ VERIFIED 2026-12-17 (Slice 3 of the desktop/CUA parity plan, branch `feat/cua-strict-ocr` stacked on `feat/cua-desktop-controls`). Original entry filed 2026-09-25 from the attended run (build fee97e18). Evidence from `.cache/windows-operator/attended-2026-09-25/` and the mic-gate recorder windows (gitignored, this machine only); times are local. **Evidence.** - **The clicks.** From 02:17:21 to 02:19:05, asked to play the fourth YouTube video, `screen_look` found \"Xiaomi made an iPhone Duo\". `click_at` then went to (834,186) and twice to (661,296). Each was delivered and reported unverified; the screen changed on the second only. The operator was asked whether the video started; not confirmed. - **The expectations.** Each click carried `expect: \"Video starts playing\"` or \"Playing video…\", which are descriptions, not text that appears on screen. verify() matches text, so thes…",
         "campaign": {
-          "disposition": "currently reproduced",
-          "evidence": "[RE-MEASURED 2026-12-16, Slice 0: dash normalizer matched the en-dash title on a local Chromium page; see_and_click found the label but every click missed because click_at is a no-op (BUG-485). Description expects are flagged \"not checkable\"; below-fold coordinates truthfully refused.] [FILED 2026-09-25 from the attended run] Clicking what MYTHOS read on screen misses. click_at landed on title text three times, and each expect was a description, which can never verify. see_and_click could not find a title screen_look had just read (an en dash is the likely mismatch). Remaining evidence: the thumbnail position and the OCR text for that title.",
-          "source": "mythos/src/core/effectors (see_and_click, click_at verify)"
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-12-17, Slice 3 desktop/CUA parity] OpenSky `pointing.js` matching rules ported to `ocr-text-match.js`/`see-and-click-match.js` (lowercase + non-alphanumerics->space + trim, leading \"the\" stripped, full phrase or phrase minus trailing button/tab/link, too-short/non-ASCII-after-dash-quote-folding targets refused with a reason, exact full OCR line before prefix/includes, ambiguity refused unless `occurrence`); `looksLikeOutcomeDescription` wording kept; no OCR confidence gate (Windows OCR lacks it). BUG-485 fixed and live-verified so clicks land. Live 2026-12-17 (isolated Brave on `slice3-probe.html` via app WS hatch): `see_and_click` with a hyphen query matched the OCR en-dash title \"Tyga, Ariana Grande — Zoom Zoom\" and confirmed `Title clicked`; \"the Watch video button\" matched and confirmed `Now watching: Zoom Zoom`; direct `click_at` verified `Second pressed`. Original attended YouTube video not re-run; title-vs-thumbnail exact-line preference is unit-tested, not thumbnail-fixture live-tested.",
+          "source": "mythos/src/core/effectors/ocr-text-match.js; mythos/src/core/effectors/see-and-click-match.js; mythos/src/core/effectors/from-pc.js; mythos/test/bug-471-click-text-match.test.js; mythos/test/slice3-strict-ocr-match.test.js"
         }
       },
       {
@@ -6427,15 +6427,16 @@
       {
         "n": 485,
         "shape": "entry",
-        "state": "open",
+        "state": "fixed",
         "title": "click_at and see_and_click report `clicked:true` while the PowerShell INPUT structs are zeroed and SendInput injects nothing (filed 2026-12-16; reproduced live)",
         "detail": {
-          "cause": "`ps-automation.ps1`'s `Click-AtScreenCoords` builds `NativeInput+INPUT` values with `$inputs[0].type = ...` and `$inputs[0].u.mi.dx = ...`. PowerShell 5.1 copies value types on array/property access, so those nested field assignments never persist; a readback of the constructed element is `type=0 flags=0 dx=0`. `SendInput` accepts the three all-zero INPUT structs and returns 3, `Click-AtScreenCoords` discards the return value, and `Handle-ClickAt` returns `clicked:true`. `Send-VkKey`, `Send-VkKeyDown`, `Send-VkKeyUp`, `Send-VkCombo`, `Handle-ScrollAt`, `Handle-RightClickAt` and `Handle-Drag` use the same construction."
+          "cause": "`ps-automation.ps1`'s `Click-AtScreenCoords` builds `NativeInput+INPUT` values with `$inputs[0].type = ...` and `$inputs[0].u.mi.dx = ...`. PowerShell 5.1 copies value types on array/property access, so those nested field assignments never persist; a readback of the constructed element is `type=0 flags=0 dx=0`. `SendInput` accepts the three all-zero INPUT structs and returns 3, `Click-AtScreenCoords` discards the return value, and `Handle-ClickAt` returns `clicked:true`. `Send-VkKey`, `Send-VkKeyDown`, `Send-VkKeyUp`, `Send-VkCombo`, `Handle-ScrollAt`, `Handle-RightClickAt` and `Handle-Drag` use the same construction.",
+          "verification": "`test/bug-485-ps-input-struct.test.js`: source-shape guards (factories present, zero `New-Object` / nested assignments, all 8 SendInput sites + short-count checks) plus an executable PowerShell 5.1 probe that compiles the real `NativeInput` block and asserts it reproduces the old zeroing as a negative control and that the factories' fields survive array indexing; `test/slice3-strict-ocr-match.test.js`; 16 mutation probes (P-a..P-f, O-a..O-e, M-a..M-d, F-a) applied, sha256-verified, red on their named tests, restored byte-exact; full suite 9168 tests / 9164 pass / 0 fail / 4 skipped; docs gates green."
         },
         "campaign": {
-          "disposition": "currently reproduced",
-          "evidence": "[MEASURED 2026-12-16, Slice 0 desktop/CUA parity] `click_at` and `see_and_click` never deliver the click: PowerShell 5.1 builds `NativeInput+INPUT` structs by assigning nested fields on array elements (`$inputs[0].type = ...`, `$inputs[0].u.mi.dx = ...`), and those value-type mutations do not persist (readback `type=0 flags=0 dx=0`). `SendInput` still returns 3, `Click-AtScreenCoords` ignores the return, and `Handle-ClickAt` returns `clicked:true`. Live: `click_at` at a Brave button (172,376) returned `ok:true, clicked:true` while the cursor stayed at 500,500 and OCR was unchanged; standalone `SetCursorPos` + `mouse_event` at the same point changed the page text. The same construction is used by `Send-VkKey*`, `Send-VkCombo`, `Handle-ScrollAt`, `Handle-RightClickAt` and `Handle-Drag`. Consumers: `click_at`, `see_and_click`, `right_click_at`, `drag`, `scroll_at`, and the `send_key`/`media_key` SendInput legs. Remaining evidence: fix the INPUT construction and re-run the live click/key probes; pin the source shape and an executable probe. Evidence: `mythos/.cache/desktop-audit-2026-12-16/`.",
-          "source": "mythos/adapters/pc-child/ps-automation.ps1"
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-12-17, Slice 3 desktop/CUA parity] PowerShell 5.1 zeroed every `NativeInput+INPUT` because `$inputs[0].type = ...` / `$inputs[0].u.mi.dx = ...` never persisted. Fixed with C# `NativeInput.MakeMouse`/`MakeKey` factories; all 8 SendInput sites use them, and click/scroll/right-click/drag handlers capture the injected count and return a failure string when short. Live 2026-12-17: pc-child `right_click_at` -> title RIGHT_OK, `drag` -> DRAG_OK, `scroll_at` -> SCROLL_OK, `click_at` -> SECOND, `send_key` -> KEY_OK; app-hatch `see_and_click` confirmed `Title clicked` and `Now watching: Zoom Zoom`, `click_at` confirmed `Second pressed` by OCR. Tests: source shape + executable PS 5.1 probe (with the old nested pattern as a negative control) + 16 mutation probes red/restored; full suite 9168 tests / 9164 pass / 0 fail / 4 skipped. Remaining: media_key's SMTC fallback was not separately live-probed (its Send-VkKey fallback shares the tested factory). Evidence: `mythos/.cache/desktop-audit-2026-12-16/slice3-live-results.json`, `slice3-key-probe.js`.",
+          "source": "mythos/adapters/pc-child/ps-automation.ps1; mythos/test/bug-485-ps-input-struct.test.js; mythos/test/slice3-strict-ocr-match.test.js"
         }
       },
       {
@@ -6455,7 +6456,7 @@
       {
         "n": 487,
         "shape": "entry",
-        "state": "open",
+        "state": "verified",
         "title": "desktop_controls / desktop_click: the OpenSky numbered-controls port (filed 2026-12-17, Slice 2; live-verified)",
         "detail": {
           "fix": "`desktop_controls` (T0) asks pc-child's `controls_snapshot` for a bounded UIA walk (600 ms budget, 512 nodes, depth 32, at most 96 controls; role allowlist Button/Hyperlink/TabItem/CheckBox/RadioButton/MenuItem, Button+Toggle -> switch; excludes disabled/offscreen/password/Edit/ComboBox/Spinner subtrees and traverses Window containers), returns a compact numbered list capped at 48 with 36x32 px collision skip and a structural truncation note. `desktop_click` (T3, operator-present-trusted and session-grantable like `ui_click`/`click_at`, mapped to TOOL_OPERATION `pointer`, with FOCUS_FIRST bringing an approved window forward) consumes one numbered control: the PS side re-validates the snapshot id/TTL (20 s), index+token agreement, foreground window identity, fresh FromPoint hit-test, token/role/name/rect equality and enabled state, then invokes through `Handle-UiClick`'s existing pattern…"
@@ -6468,9 +6469,9 @@
       }
     ],
     "counts": {
-      "verified": 95,
-      "fixed": 185,
-      "open": 42,
+      "verified": 96,
+      "fixed": 187,
+      "open": 39,
       "coded": 9,
       "diagnosed": 1,
       "duplicate": 2,
@@ -6511,15 +6512,12 @@
       468,
       469,
       470,
-      471,
       472,
       473,
       476,
       477,
       478,
-      485,
-      486,
-      487
+      486
     ],
     "pointerOnly": 11,
     "generatedFrom": "BUGS.md"
