@@ -1,0 +1,300 @@
+'use strict';
+
+// test/cua-act-evidence.test.js — Slice 4 (2026-12-18): the one honest action
+// loop for cua_* input acts.
+//
+// THE CONTRACT. A delivered cua act must never be a bare ok:true. Either a real
+// oracle verified it (set_value/type_text read-back, or OCR `expect`) or it is
+// evidence.unverified with a reason. A refusal/failure stays a failure and is
+// never turned into "unverified". `expect` is opt-in: no expect means no OCR
+// read, and the driver never receives the expect field.
+//
+// TWO LAYERS. The unit describe drives createCuaActEvidence directly with
+// injected settle/screen-read functions (no desktop, no timers). The
+// integration describe drives the real TOOLS entries in from-cua.js with both
+// the cua-driver adapter and pc-child stubbed at the require boundary — the
+// real settleForChange loop runs, including one full 3-attempt miss.
+//
+// MUTATION PROBES — run 2026-12-18 on branch feat/cua-action-loop with
+// .cache/slice4/mutate.js (exact single replacement asserted + sha256 diffed,
+// named file run, restored byte-exact):
+//   N1 cua-act-evidence.js `if (v.verified) {` -> `if (false) {` -> 3 red:
+//      the unit expected-verifies test + both integration expect-verifies tests
+//      (cua_click, cua_scroll); 12 stayed green.
+//   N2 cua-act-evidence.js the bare-ok unverified return -> `return res;` ->
+//      2 red: "a delivered bare ok becomes unverified ..." and integration
+//      "cua_click with no expect returns unverified ...".
+//   N3 cua-act-evidence.js read-back short-circuit `if (res.unverified === false
+//      && res.evidence) return res;` -> `if (false) return res;` -> 1 red:
+//      "a read-back verified result is returned untouched ...".
+//   N4 from-cua.js `fn: cuaActs.wrap(cua_click, 'cua_click')` -> `fn: cua_click`
+//      -> 4 red: every integration test that goes through cua_click; the
+//      pointer expect test stayed green (pointer wrapping independent).
+//   N5 cua-act-evidence.js `if (!before || !before.ok) {` -> `if (false) {` ->
+//      2 red: unit "baseline read fails" + integration "pc-child OFFLINE turns
+//      expect into an honest unverified"; the rest stayed green.
+// See the block at the bottom of this file for the full transcript.
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const Module = require('node:module');
+
+const { createCuaActEvidence } = require('../src/core/effectors/cua-act-evidence');
+
+const FROM_CUA_PATH = path.resolve(__dirname, '../src/core/effectors/from-cua.js');
+
+const originalRequire = Module.prototype.require;
+
+function mcpOk(structuredContent) {
+  return { content: [], structuredContent: structuredContent || {}, isError: false };
+}
+
+function toolNamed(mod, name) {
+  const t = mod.TOOLS.find((x) => x.name === name);
+  assert.ok(t, 'expected a tool named ' + name);
+  return t;
+}
+
+// The hook stays installed across awaits because the pc-child require inside
+// cua-act-evidence is lazy (at call time, not module load).
+async function withMockedCua(driverMock, pcMock, fn) {
+  Module.prototype.require = function (id) {
+    if (id === '../../../adapters/cua-driver') return driverMock;
+    if (id === '../../../adapters/pc-child') return pcMock;
+    return originalRequire.apply(this, arguments);
+  };
+  delete require.cache[FROM_CUA_PATH];
+  try {
+    const mod = require(FROM_CUA_PATH);
+    return await fn(mod);
+  } finally {
+    Module.prototype.require = originalRequire;
+    delete require.cache[FROM_CUA_PATH];
+  }
+}
+
+function pcScreen(texts) {
+  const calls = [];
+  let i = 0;
+  return {
+    calls,
+    adapter: {
+      getStatus: () => ({ state: 'ONLINE', hint: null }),
+      sendCommand: async (cmd) => {
+        calls.push(cmd);
+        if (cmd.cmd === 'screen_read_text') {
+          const text = Array.isArray(texts) ? texts[Math.min(i++, texts.length - 1)] : texts;
+          return { ok: true, result: { text } };
+        }
+        return { ok: true, result: {} };
+      },
+    },
+  };
+}
+
+describe('cua-act-evidence — the unit contract (injected collaborators)', () => {
+  function harness({ settleKind, settleCalls, screenSeq, fnResult }) {
+    const reads = [];
+    const settles = settleCalls || [];
+    let idx = 0;
+    const seq = screenSeq || [{ ok: true, text: 'before' }, { ok: true, text: 'after' }];
+    const act = createCuaActEvidence({
+      settleForChange: async (opts) => {
+        settles.push(opts);
+        return { kind: settleKind || 'expected', attempts: 2 };
+      },
+      readScreenText: async () => {
+        reads.push(true);
+        return seq[Math.min(idx++, seq.length - 1)];
+      },
+    });
+    const wrapped = act.wrap(async () => fnResult || { ok: true, result: { delivered: true } }, 'cua_press_key');
+    return { wrapped, reads, settles };
+  }
+
+  it('a delivered bare ok becomes unverified with a reason naming the tool and expect', async () => {
+    const h = harness({});
+    const res = await h.wrapped({ pid: 1, key: 'escape' });
+    assert.equal(res.ok, true);
+    assert.equal(res.unverified, true);
+    assert.match(res.reason, /cua_press_key/);
+    assert.match(res.reason, /nothing here reads back/);
+    assert.match(res.reason, /expect/);
+    assert.equal(h.reads.length, 0, 'no expect means no screen read');
+  });
+
+  it('an act\'s own unverified wording is preserved when no expect was given', async () => {
+    const raw = { ok: true, unverified: true, reason: 'scrolled down in pid 1 — the driver accepted the request, but nothing here reads back what it did' };
+    const h = harness({ fnResult: raw });
+    const res = await h.wrapped({ pid: 1, direction: 'down' });
+    assert.equal(res, raw, 'the existing pointer-act sentence must not be rewritten');
+    assert.equal(h.reads.length, 0);
+  });
+
+  it('a read-back verified result is returned untouched and never runs the OCR settle', async () => {
+    const raw = { ok: true, unverified: false, evidence: { oracle: 'read-back', observed: 'element 3 now reads "hi"' }, result: {} };
+    const h = harness({ fnResult: raw });
+    const res = await h.wrapped({ pid: 1, value: 'hi', expect: 'hi' });
+    assert.equal(res, raw);
+    assert.equal(h.settles.length, 0, 'the read-back already proved it');
+  });
+
+  it('a refusal/failure is returned unchanged and never becomes unverified', async () => {
+    const refusal = { ok: false, result: 'cua_press_key requires pid' };
+    const h = harness({ fnResult: refusal });
+    const res = await h.wrapped({ key: 'escape', expect: 'anything' });
+    assert.equal(res, refusal);
+    assert.equal(res.unverified, undefined);
+    assert.equal(h.settles.length, 0, 'a refused action has no effect to verify');
+  });
+
+  it('expect that is on screen afterwards is verified with the ocr oracle and attempts', async () => {
+    const h = harness({
+      settleKind: 'expected',
+      screenSeq: [{ ok: true, text: 'before' }, { ok: true, text: 'Now watching: Zoom Zoom' }],
+    });
+    const res = await h.wrapped({ pid: 1, key: 'return', expect: 'Now watching' });
+    assert.equal(res.ok, true);
+    assert.equal(res.unverified, false);
+    assert.equal(res.evidence.oracle, 'ocr');
+    assert.equal(res.evidence.expected, 'Now watching');
+    assert.match(res.evidence.observed, /on screen after press key/);
+    assert.equal(res.result.attempts, 2);
+    assert.equal(h.settles.length, 1);
+    assert.equal(h.settles[0].expect, 'Now watching');
+    assert.equal(h.settles[0].beforeText, 'before');
+  });
+
+  it('expect whose baseline read fails is unverified, and no settle runs', async () => {
+    const h = harness({ screenSeq: [{ ok: false, error: 'PC automation is OFFLINE' }] });
+    const res = await h.wrapped({ pid: 1, key: 'return', expect: 'Done' });
+    assert.equal(res.ok, true);
+    assert.equal(res.unverified, true);
+    assert.match(res.reason, /could not be read beforehand/);
+    assert.equal(h.settles.length, 0);
+  });
+
+  it('an unchanged screen with a description-style expect says it was not checkable', async () => {
+    const h = harness({ settleKind: 'unchanged' });
+    const res = await h.wrapped({ pid: 1, key: 'return', expect: 'Video starts playing' });
+    assert.equal(res.unverified, true);
+    assert.match(res.reason, /reads exactly the same/);
+    assert.match(res.reason, /reads like a description/);
+  });
+
+  it('a changed screen that does not contain expect is unverified naming the mismatch', async () => {
+    const h = harness({ settleKind: 'changed' });
+    const res = await h.wrapped({ pid: 1, key: 'return', expect: 'Saved' });
+    assert.equal(res.unverified, true);
+    assert.match(res.reason, /did not appear/);
+    assert.match(res.reason, /"Saved"/);
+  });
+
+  it('an unreadable after-read is unverified, distinct from unchanged', async () => {
+    const h = harness({ settleKind: 'unreadable' });
+    const res = await h.wrapped({ pid: 1, key: 'return', expect: 'Saved' });
+    assert.equal(res.unverified, true);
+    assert.match(res.reason, /could not be re-read/);
+  });
+
+  it('an act that already said unverified keeps that reason in front of the expect verdict', async () => {
+    const h = harness({
+      settleKind: 'unchanged',
+      fnResult: { ok: true, unverified: true, reason: 'typed "hi" — the driver could not confirm it (verify=unreadable)' },
+    });
+    const res = await h.wrapped({ pid: 1, key: 'return', expect: 'Saved' });
+    assert.equal(res.unverified, true);
+    assert.match(res.reason, /^typed "hi" — the driver could not confirm it/);
+    assert.match(res.reason, /reads exactly the same/);
+  });
+});
+
+describe('cua-act-evidence — wired through from-cua.js (mocked driver + pc-child)', () => {
+  const driverOk = (calls) => ({
+    getStatus: () => ({ state: 'ONLINE' }),
+    invoke: async (tool, args) => {
+      calls.push({ tool, args });
+      if (tool === 'get_window_state') return { ok: true, result: mcpOk({ elements: [] }) };
+      if (tool === 'list_windows') return { ok: true, result: mcpOk({ windows: [{ pid: 4242, window_id: 'w-1', title: 'T' }] }) };
+      return { ok: true, result: mcpOk({}) };
+    },
+  });
+
+  it('cua_click with no expect returns unverified (never a bare ok) and reads no screen', async () => {
+    const calls = [];
+    const pc = pcScreen(['before', 'after']);
+    await withMockedCua(driverOk(calls), pc.adapter, async (mod) => {
+      const res = await toolNamed(mod, 'cua_click').fn({ pid: 4242, window_id: 'w-1', element_index: 7 });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true);
+      assert.match(res.reason, /cua_click/);
+      assert.match(res.reason, /nothing here reads back/);
+      assert.equal(pc.calls.filter((c) => c.cmd === 'screen_read_text').length, 0,
+        'without expect there is no reason to pay for OCR');
+      assert.equal(calls.filter((c) => c.tool === 'click').length, 1);
+    });
+  });
+
+  it('cua_click with expect proves the click by OCR, and never forwards expect to the driver', async () => {
+    const calls = [];
+    const pc = pcScreen(['Idle', 'Now watching: Zoom Zoom']);
+    await withMockedCua(driverOk(calls), pc.adapter, async (mod) => {
+      const res = await toolNamed(mod, 'cua_click').fn({
+        pid: 4242, window_id: 'w-1', element_index: 7, expect: 'Now watching',
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, false);
+      assert.equal(res.evidence.oracle, 'ocr');
+      assert.match(res.evidence.observed, /Now watching/);
+      const click = calls.find((c) => c.tool === 'click');
+      assert.ok(click, 'the click must still be delivered');
+      assert.equal(Object.hasOwn(click.args, 'expect'), false, 'expect is ours, not a driver field');
+      assert.equal(pc.calls.filter((c) => c.cmd === 'screen_read_text').length, 2);
+    });
+  });
+
+  it('a pointer act (cua_scroll) with expect is also verified by OCR, and expect never reaches the driver', async () => {
+    const calls = [];
+    const pc = pcScreen(['Top of page', 'Bottom of page']);
+    await withMockedCua(driverOk(calls), pc.adapter, async (mod) => {
+      const res = await toolNamed(mod, 'cua_scroll').fn({
+        pid: 4242, direction: 'down', expect: 'Bottom of page',
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, false);
+      assert.equal(res.evidence.oracle, 'ocr');
+      const scroll = calls.find((c) => c.tool === 'scroll');
+      assert.equal(Object.hasOwn(scroll.args, 'expect'), false);
+      assert.equal(scroll.args.direction, 'down');
+    });
+  });
+
+  it('cua_click with a missing expect stays unverified through the real settle loop', async () => {
+    const calls = [];
+    const pc = pcScreen(['Same screen']);
+    await withMockedCua(driverOk(calls), pc.adapter, async (mod) => {
+      const res = await toolNamed(mod, 'cua_click').fn({
+        pid: 4242, window_id: 'w-1', element_index: 7, expect: 'Never appears',
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true);
+      assert.match(res.reason, /reads exactly the same/);
+      assert.equal(res.result.attempts, 3, 'the real settle loop polled three times');
+    });
+  });
+
+  it('pc-child OFFLINE turns expect into an honest unverified rather than a crash', async () => {
+    const calls = [];
+    const pc = { adapter: { getStatus: () => ({ state: 'OFFLINE', hint: 'no pc-child' }), sendCommand: async () => { throw new Error('must not be called'); } } };
+    await withMockedCua(driverOk(calls), pc.adapter, async (mod) => {
+      const res = await toolNamed(mod, 'cua_click').fn({
+        pid: 4242, window_id: 'w-1', element_index: 7, expect: 'Now watching',
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true);
+      assert.match(res.reason, /could not be read beforehand/);
+      assert.equal(calls.filter((c) => c.tool === 'click').length, 1, 'the click itself was still delivered');
+    });
+  });
+});

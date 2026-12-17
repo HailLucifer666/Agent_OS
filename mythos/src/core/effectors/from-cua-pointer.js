@@ -33,6 +33,8 @@
 
 function makeCuaPointerTools(deps) {
   var cuaDriver = deps.cuaDriver;
+  var waitForReads = deps.waitForReads || function () { return Promise.resolve(); };
+  var actEvidence = deps.actEvidence || { wrap: function (fn) { return fn; } };
   var evidence = deps.evidence;
   var coerceWindowId = deps.coerceWindowId;
   var windowGuidance = deps.windowGuidance;
@@ -121,6 +123,7 @@ function makeCuaPointerTools(deps) {
   // if the driver reported it after a partial delivery. The unverified reason
   // names the foreground re-issue instead.
   async function sendPointer(driverTool, args, didWhat) {
+    await waitForReads(); // BUG-439 (Slice 4): never dispatch before an in-flight window read
     var r = await cuaDriver.invoke(driverTool, args);
     if (backgroundUnavailable(r) && args.delivery_mode === undefined) {
       r = await cuaDriver.invoke(driverTool, Object.assign({}, args, { delivery_mode: 'foreground' }));
@@ -243,8 +246,9 @@ function makeCuaPointerTools(deps) {
         x: 'number (optional) - window-local screenshot x coordinate; pair with y instead of element_index',
         y: 'number (optional) - window-local screenshot y coordinate; pair with x',
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
+        expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR',
       },
-      danger: true, driver_tool: 'double_click', read_only: false, injects_input: true, fn: cua_double_click,
+      danger: true, driver_tool: 'double_click', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_double_click, 'cua_double_click'),
     },
     {
       name: 'cua_right_click',
@@ -257,8 +261,9 @@ function makeCuaPointerTools(deps) {
         x: 'number (optional) - window-local screenshot x coordinate; pair with y instead of element_index',
         y: 'number (optional) - window-local screenshot y coordinate; pair with x',
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
+        expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR',
       },
-      danger: true, driver_tool: 'right_click', read_only: false, injects_input: true, fn: cua_right_click,
+      danger: true, driver_tool: 'right_click', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_right_click, 'cua_right_click'),
     },
     {
       name: 'cua_drag',
@@ -274,8 +279,9 @@ function makeCuaPointerTools(deps) {
         duration_ms: 'number (optional) - integer 0 to 10000, default 500',
         steps: 'number (optional) - integer 1 to 200, default 20',
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
+        expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR',
       },
-      danger: true, driver_tool: 'drag', read_only: false, injects_input: true, fn: cua_drag,
+      danger: true, driver_tool: 'drag', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_drag, 'cua_drag'),
     },
     {
       name: 'cua_scroll',
@@ -289,8 +295,9 @@ function makeCuaPointerTools(deps) {
         x: 'number (optional) - window-local screenshot x coordinate of a nested scroll surface (foreground); pair with y',
         y: 'number (optional) - window-local screenshot y coordinate; pair with x',
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
+        expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR',
       },
-      danger: false, driver_tool: 'scroll', read_only: false, injects_input: true, fn: cua_scroll,
+      danger: false, driver_tool: 'scroll', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_scroll, 'cua_scroll'),
     },
   ];
 

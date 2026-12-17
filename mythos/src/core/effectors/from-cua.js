@@ -24,6 +24,8 @@ const cuaDriver = require('../../../adapters/cua-driver');
 const { reasonText } = require('../util/reason-text');
 const evidence = require('./evidence');
 const { makeCuaPointerTools } = require('./from-cua-pointer');
+const readLatch = require('./cua-read-latch'); // BUG-439 (Slice 4): acts wait for in-flight reads
+const cuaActs = require('./cua-act-evidence').createCuaActEvidence({ evidence: evidence }); // Slice 4: expect + honest evidence
 // Bound at module scope so every refusal below can carry `remedy: remedy(...)`
 // in the literal shape BUG-425's ratchet looks for (test/remedy-prose-ratchet).
 const remedy = evidence.remedy;
@@ -85,18 +87,19 @@ function requireOnline() {
   return cuaDriver.getStatus().state === 'ONLINE';
 }
 
-async function cua_list_windows() {
+var cua_list_windows = readLatch.wrap(async function () {
   if (!requireOnline()) return offlineFail();
   var r = await cuaDriver.invoke('list_windows', {});
   if (!r || !r.ok) return fail(cuaErrText(r && r.result, 'cua-driver list_windows failed'));
   return ok(r.result);
-}
+});
 
 // bring_to_front takes a window identifier. cua-driver accepts {pid} or
 // {window_id}; from-spotify.js passes both (pid + window_id from list_windows),
 // so forward whatever the brain provides.
 async function cua_bring_to_front(params) {
   if (!requireOnline()) return offlineFail();
+  await readLatch.wait();
   var p = params || {};
   var r = await cuaDriver.invoke('bring_to_front', { pid: p.pid, window_id: coerceWindowId(p.window_id) });
   if (!r || !r.ok) return fail(cuaErrText(r && r.result, 'cua-driver bring_to_front failed'));
@@ -176,7 +179,7 @@ async function resolveWindowIdForPid(pid) {
 // get_window_state returns the UIA accessibility tree as structured elements —
 // the Chromium-capable equivalent of pc-child's ui_elements. The brain uses it
 // to find an element_index for cua_click when no named element matches.
-async function cua_get_window_state(params) {
+var cua_get_window_state = readLatch.wrap(async function (params) {
   if (!requireOnline()) return offlineFail();
   var p = params || {};
   var windowId = coerceWindowId(p.window_id);
@@ -207,7 +210,7 @@ async function cua_get_window_state(params) {
       (guidanceWindows ? ' ' + formatWindowList(guidanceWindows) : ''));
   }
   return ok(r.result);
-}
+});
 
 // Live session 2026-08-12: cua_click({pid: 2736, element_index: 10}) fired
 // twice and hit "What's New" both times, after the operator said the first
@@ -313,6 +316,7 @@ async function refreshAfterStaleIndex(p, driverText) {
 // from-spotify.js's two-attempt pattern at from-spotify.js:267-276).
 async function cua_click(params) {
   if (!requireOnline()) return offlineFail();
+  await readLatch.wait(); // BUG-439: never dispatch before an in-flight window read
   var p = params || {};
   if (p.element_index === undefined && p.element_index !== null) {
     return fail('cua_click requires element_index (from cua_get_window_state). For a raw coordinate click use click_at instead.');
@@ -531,6 +535,7 @@ async function evidenceForWrite(res, p, wanted, what) {
 // about see_and_click at T3.
 async function cua_set_value(params) {
   if (!requireOnline()) return offlineFail();
+  await readLatch.wait();
   var p = params || {};
   if (p.pid === undefined || p.pid === null) {
     return fail('cua_set_value requires pid — the write is addressed to one window. ' + windowGuidance());
@@ -604,6 +609,7 @@ function cuaKeyProblem(raw) {
 
 async function cua_press_key(params) {
   if (!requireOnline()) return offlineFail();
+  await readLatch.wait();
   var p = params || {};
   if (p.pid === undefined || p.pid === null) {
     return {
@@ -663,6 +669,7 @@ async function cua_press_key(params) {
 // refuses, reading as coverage that is not there.
 async function cua_type_text(params) {
   if (!requireOnline()) return offlineFail();
+  await readLatch.wait();
   var p = params || {};
   if (typeof p.text !== 'string' || p.text === '') {
     return {
@@ -740,6 +747,8 @@ async function cua_type_text(params) {
 // would double-count these four on top of the copy already in TOOLS below.
 var POINTER_TOOLS = makeCuaPointerTools({
   cuaDriver: cuaDriver,
+  waitForReads: readLatch.wait,
+  actEvidence: cuaActs,
   evidence: evidence,
   coerceWindowId: coerceWindowId,
   windowGuidance: windowGuidance,
@@ -754,7 +763,7 @@ const TOOLS = [
   { name: 'cua_list_windows', description: 'List all open windows via the cua-driver (native CUA binary). Use this instead of list_windows when you will follow with cua_click — the window identifiers it returns are what cua_click needs. Offline if cua-driver is not installed (falls back to list_windows).', params: {}, danger: false, driver_tool: 'list_windows', read_only: true, injects_input: false, fn: cua_list_windows, needs_result: true },
   { name: 'cua_bring_to_front', description: 'Bring a window to the foreground via the cua-driver. Pass pid or window_id from cua_list_windows. Use when a Chromium/Electron app needs foreground focus before a cua_click (background clicks are dropped by Chromium).', params: { pid: 'number (optional) - window process ID', window_id: 'string (optional) - window identifier' }, danger: false, driver_tool: 'bring_to_front', read_only: false, injects_input: false, fn: cua_bring_to_front },
   { name: 'cua_get_window_state', description: 'Read the UI Automation tree of a window via the cua-driver, returning structured elements with element_index values. Use this to find the element_index for cua_click when pc-child ui_elements returns no usable named element (common for Chromium/CEF/Electron apps like Spotify desktop, YouTube web, Electron overlays).', params: { pid: 'number (optional) - window process ID', window_id: 'string (optional) - window identifier' }, danger: false, driver_tool: 'get_window_state', read_only: true, injects_input: false, fn: cua_get_window_state, needs_result: true },
-  { name: 'cua_click', description: 'Click a UI element by element_index via the cua-driver. This is the Chromium-capable click: it UIA-hit-tests the exact pixel and invokes the control there, succeeding where pc-child ui_click (name-substring match) fails on apps that expose no named UIA leaf (Spotify, YouTube web, Electron panels). Get element_index from cua_get_window_state. NEVER invent element_index.', params: { element_index: 'number - element index from cua_get_window_state', pid: 'number (optional) - window process ID', window_id: 'string (optional) - window identifier' }, danger: true, driver_tool: 'click', read_only: false, injects_input: true, fn: cua_click },
+  { name: 'cua_click', description: 'Click a UI element by element_index via the cua-driver. This is the Chromium-capable click: it UIA-hit-tests the exact pixel and invokes the control there, succeeding where pc-child ui_click (name-substring match) fails on apps that expose no named UIA leaf (Spotify, YouTube web, Electron panels). Get element_index from cua_get_window_state. NEVER invent element_index.', params: { element_index: 'number - element index from cua_get_window_state', pid: 'number (optional) - window process ID', window_id: 'string (optional) - window identifier', expect: 'string (optional) - literal words visible on screen afterwards, used to verify the click via OCR' }, danger: true, driver_tool: 'click', read_only: false, injects_input: true, fn: cuaActs.wrap(cua_click, 'cua_click') },
 
   // ---- Phase 1 (2026-11-10): read-only ----
   { name: 'cua_list_apps', description: 'List every Windows app the cua-driver can see — running AND installed-but-not-running — with per-app state. Answers "is this app installed, or already running?" before deciding to launch it or attach to it. This is the SLOW cua read (measured 3.8 s, versus 1.1 s for cua_list_windows and 0.06 s for cua_get_accessibility_tree): when only the open windows matter, cua_list_windows is the cheaper answer.', params: {}, danger: false, driver_tool: 'list_apps', read_only: true, injects_input: false, fn: cua_list_apps, needs_result: true },
@@ -762,9 +771,9 @@ const TOOLS = [
   { name: 'cua_get_accessibility_tree', description: 'Return the cua-driver\'s desktop-wide inventory: every process and every on-screen window it can see. The cheapest cua read (0.06 s). Answers "what is running / what is on screen at all"; cua_list_windows carries the window identifiers the other cua tools address, and cua_get_window_state carries one window\'s UIA tree.', params: {}, danger: false, driver_tool: 'get_accessibility_tree', read_only: true, injects_input: false, fn: cua_get_accessibility_tree, needs_result: true },
 
   // ---- Phase 2 (2026-11-10): semantic acts ----
-  { name: 'cua_set_value', description: 'Set the value of a UI Automation control through its ValuePattern — no focus change and no keystrokes, so it works on a window that is behind another one. Addressed by element_index (or element_token) from cua_get_window_state. Pass pid, window_id AND element_index together and the write is READ BACK and verified; pass only pid+value and it returns unverified, because nothing can say which control changed. To clear a field pass value "".', params: { pid: 'number - window process ID', value: 'string - the new value ("" clears the control)', window_id: 'string (optional) - window identifier; required by the driver when element_index is used', element_index: 'number (optional) - element index from cua_get_window_state; needed for a read-back', element_token: 'string (optional) - snapshot-scoped element handle from cua_get_window_state, carries its own window_id' }, danger: true, driver_tool: 'set_value', read_only: false, injects_input: false, fn: cua_set_value },
-  { name: 'cua_press_key', description: 'Press one key, delivered straight to the target pid\'s window via PostMessage — it does not need focus and does not go to whatever is frontmost. pid is required: the window has to be identified before a key goes into it, so "press escape in whatever is focused" belongs to send_key, the pid-less form. For a combination pass key and modifiers separately: {key:"n", modifiers:["ctrl"]}. A "ctrl+n" string is refused with a structured remedy rather than reinterpreted. The keystroke is reported unverified: nothing reads back what a key did.', params: { key: 'string - one key: return, tab, escape, up, down, left, right, space, delete, home, end, pageup, pagedown, f1-f12, or a single letter or digit', pid: 'number - window process ID', window_id: 'string (optional) - window identifier', modifiers: 'array (optional) - held during the press: ctrl, shift, alt, win', element_index: 'number (optional) - focus this UIA element first', delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted keys' }, danger: true, driver_tool: 'press_key', read_only: false, injects_input: true, fn: cua_press_key },
-  { name: 'cua_type_text', description: 'Type text into a NAMED window via the cua-driver. pid is required — the window has to be identified before characters go into it, and "type into whatever is focused" belongs to ui_type, which carries a read-back ladder. With element_index the driver writes through ValuePattern, so the text is read back and verified; without it the characters are posted at the caret and the result comes back unverified. Refuses MYTHOS\'s own window and command windows through the adapter\'s input gate.', params: { text: 'string - the text to insert', pid: 'number - window process ID', window_id: 'string (optional) - window identifier', element_index: 'number (optional) - element index from cua_get_window_state; enables the verified ValuePattern path', element_token: 'string (optional) - snapshot-scoped element handle from cua_get_window_state', delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted characters', delay_ms: 'number (optional) - milliseconds between characters, default 30' }, danger: true, driver_tool: 'type_text', read_only: false, injects_input: true, fn: cua_type_text },
+  { name: 'cua_set_value', description: 'Set the value of a UI Automation control through its ValuePattern — no focus change and no keystrokes, so it works on a window that is behind another one. Addressed by element_index (or element_token) from cua_get_window_state. Pass pid, window_id AND element_index together and the write is READ BACK and verified; pass only pid+value and it returns unverified, because nothing can say which control changed. To clear a field pass value "".', params: { pid: 'number - window process ID', value: 'string - the new value ("" clears the control)', window_id: 'string (optional) - window identifier; required by the driver when element_index is used', element_index: 'number (optional) - element index from cua_get_window_state; needed for a read-back', element_token: 'string (optional) - snapshot-scoped element handle from cua_get_window_state, carries its own window_id', expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR' }, danger: true, driver_tool: 'set_value', read_only: false, injects_input: false, fn: cuaActs.wrap(cua_set_value, 'cua_set_value') },
+  { name: 'cua_press_key', description: 'Press one key, delivered straight to the target pid\'s window via PostMessage — it does not need focus and does not go to whatever is frontmost. pid is required: the window has to be identified before a key goes into it, so "press escape in whatever is focused" belongs to send_key, the pid-less form. For a combination pass key and modifiers separately: {key:"n", modifiers:["ctrl"]}. A "ctrl+n" string is refused with a structured remedy rather than reinterpreted. The keystroke is reported unverified: nothing reads back what a key did.', params: { key: 'string - one key: return, tab, escape, up, down, left, right, space, delete, home, end, pageup, pagedown, f1-f12, or a single letter or digit', pid: 'number - window process ID', window_id: 'string (optional) - window identifier', modifiers: 'array (optional) - held during the press: ctrl, shift, alt, win', element_index: 'number (optional) - focus this UIA element first', delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted keys', expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR' }, danger: true, driver_tool: 'press_key', read_only: false, injects_input: true, fn: cuaActs.wrap(cua_press_key, 'cua_press_key') },
+  { name: 'cua_type_text', description: 'Type text into a NAMED window via the cua-driver. pid is required — the window has to be identified before characters go into it, and "type into whatever is focused" belongs to ui_type, which carries a read-back ladder. With element_index the driver writes through ValuePattern, so the text is read back and verified; without it the characters are posted at the caret and the result comes back unverified. Refuses MYTHOS\'s own window and command windows through the adapter\'s input gate.', params: { text: 'string - the text to insert', pid: 'number - window process ID', window_id: 'string (optional) - window identifier', element_index: 'number (optional) - element index from cua_get_window_state; enables the verified ValuePattern path', element_token: 'string (optional) - snapshot-scoped element handle from cua_get_window_state', delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted characters', delay_ms: 'number (optional) - milliseconds between characters, default 30', expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR' }, danger: true, driver_tool: 'type_text', read_only: false, injects_input: true, fn: cuaActs.wrap(cua_type_text, 'cua_type_text') },
 
   // ---- Phase 3 (2026-12-17): pointer acts (from-cua-pointer.js) ----
   ...POINTER_TOOLS,
