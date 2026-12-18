@@ -40,7 +40,7 @@
 //   P13 renderer MAX_SCREEN_FPS 4→10         → "clamps fps and tail…" RED
 //   P14 renderer tail callback no revert     → "accepts live-screen-rate…auto-reverts" RED
 //   P15 screen-share drops onFpsChange       → "screen-share.js wires the rate message…" RED
-//   P16 bridge drops closed→stopScreenShare  → "screen-share.js wires the rate message…" RED
+//   P16 bridge closed→stopScreenShare (retired in f44feda4 for BUG-059 auto-reopen; replaced by the follow-up closed/disabled pin)
 //   P17 /api/config/s2s stops clamping burst → "Slice 5: screen-share burst values are clamped" RED
 //   P18 .env.example burst fps line removed  → "every burst key is documented" RED
 //   P19 registry notify ignores sharing flag → "never sends a rate message when no Live session…" RED

@@ -981,7 +981,7 @@ export function createS2SBridge({ onState, onCaption, screenShare, sendMessageOv
       endAudioOutSuppression('server-interrupted');
     };
     onLiveStateMsg = (msg) => {
-      const s = msg && msg.state;
+      const s = msg && msg.state; const nonReopenable = s === 'closed' && (msg.reason === 'disabled' || msg.reason === 'no-key'); if (nonReopenable) stopScreenShare();
       // BUG-147: the server answered, so the "no answer" fallback must not fire.
       // Includes the BUG-146 already-open ack, which is the whole reason a click
       // on an already-open session now repaints anything.

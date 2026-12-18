@@ -167,6 +167,19 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
     assert.equal(await registry.run('no-send', 'd', async () => 'ok'), 'ok');
   });
 
+  it('auto-reopen keeps capture; disabled/no-key terminal close and operator stop stop it', () => {
+    const src = fs.readFileSync(path.join(MYTHOS_DIR, 'ui', 'public', 'js', 'voice', 's2s-bridge.js'), 'utf8');
+    const hStart = src.indexOf('onLiveStateMsg = (msg)');
+    const handler = src.slice(hStart, src.indexOf('onBroadcast(', hStart));
+    assert.match(handler, /const nonReopenable = s === 'closed' && \(msg\.reason === 'disabled' \|\| msg\.reason === 'no-key'\); if \(nonReopenable\) stopScreenShare\(\);/,
+      'only non-reopenable terminal closes may stop capture; transient closed keeps BUG-059 auto-reopen capture');
+    assert.ok(!/liveClosed/.test(handler), 'reopen-eligible closed must not stop capture');
+    const stopIdx = src.indexOf('async function stop()');
+    const stopBody = src.slice(stopIdx, stopIdx + 700);
+    assert.match(stopBody, /stopScreenShare\(\);[\s\S]*sendMessage\(\{ type: 'live-close' \}\)/,
+      'operator stop() must still tear capture down before live-close');
+  });
+
   it('same-fps active refresh does not call onFpsChange twice', async () => {
     const { createScreenRate } = await loadScreenRate();
     const timers = fakeTimers();
