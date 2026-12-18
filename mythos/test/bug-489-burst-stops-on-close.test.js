@@ -22,9 +22,12 @@
 //   (a) live-screen-burst.js notify drops the forced-stop branch
 //       (`!(opts && opts.force === true && rate.active === false)`) -> 1 red.
 //   (b) reset stops passing {force:true} -> 1 red.
+//   (c) screen-share.js drops the ws-state reset subscription (reviewer finding
+//       3, the dropped-socket path the server-side stop cannot reach) -> 1 red.
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const burst = require('../src/core/voice/live-screen-burst');
@@ -160,5 +163,21 @@ describe('BUG-489 — a Live close during an in-flight desktop tool still stops 
     await registry2.run('c2', 'cua_click', async () => 'done');
     timers2.advance(100);
     assert.equal(sent2.length, 0, 'no active/tail start frames while Live is closed');
+  });
+
+  it('adjacent: a dropped HUD socket resets the renderer rate itself (reviewer finding 3)', () => {
+    // The forced stop frame is sent over the HUD websocket. If that socket is
+    // already dead, the frame cannot arrive while BUG-059 auto-reopen keeps the
+    // capture alive — so screen-share.js subscribes to the ws transport state
+    // and drops back to base rate whenever the socket leaves 'open'. Source pin
+    // (same convention as the Slice 5 screen-share wiring test); the executable
+    // twin is screen-rate's active:false path above.
+    const share = fs.readFileSync(path.join(MYTHOS_DIR, 'ui', 'public', 'js', 'voice', 'screen-share.js'), 'utf8');
+    assert.match(share, /import \{[^}]*\bonStateChange\b[^}]*\} from '\.\.\/ws\.js'/,
+      'screen-share must import onStateChange from ws.js');
+    assert.match(share, /onStateChange\(\(ws\) => \{\s*if \(ws && ws\.state !== 'open' && rate\) rate\.applyMessage\(\{ type: 'live-screen-rate', active: false \}\);\s*\}\)/,
+      'a socket state other than open must reset the renderer rate to base');
+    assert.match(share, /if \(stateOff\) \{ try \{ stateOff\(\); \} catch \{ \/\* ws gone \*\/ \} stateOff = null; \}/,
+      'stop() must unsubscribe the ws state listener');
   });
 });

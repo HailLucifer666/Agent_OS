@@ -7,18 +7,25 @@
 // voice-agent.js's OUTCOME_CLAIMED_TOOLS included ui_type but not cua_type_text.
 // A real cua_type_text into a compose box therefore did not back "I sent the
 // text" (a false retraction), and an unverified caret-path write could be
-// spoken as an outcome with no corrective brain call. browser_type sat in the
-// same half-registered state in the same two sets.
+// spoken as an outcome with no corrective brain call.
 //
-// THE FIX. Every typing-class tool in TIER_TABLE (name contains 'type') is in
-// both sets. The derived tests below fail the next half-registered write tool.
-// cua_set_value is deliberately NOT here: it has no claim category of its own
-// (recorded in BUG-490) and is outside the typing class.
+// THE FIX. Every value-write tool in TIER_TABLE is in both sets. Reviewer
+// finding 2026-12-19: the first draft derived the class by `name.includes('type')`
+// and missed browser_fill_form and cua_set_value — the same value-into-control
+// siblings (tiers.js groups all five as value-writes) that still flagged "I sent
+// the text hi to that box." as unbacked. The class is now derived by the three
+// write verbs this repo's tool names use (type / fill_form / set_value), the
+// same naming-convention derivation as the clicking category's *click* guard;
+// non-control writes (browser_select_option, clipboard_write, write_file,
+// write_note) are pinned OUT. cua_set_value's own description confirms it can
+// return unverified without a read-back, so it belongs in OUTCOME_CLAIMED_TOOLS.
 //
 // MUTATION PROBES — run 2026-12-19 (each verified applied, run alone, reverted
 // byte-exact, sha256-checked):
 //   (a) claim-check.js removes 'cua_type_text' from sending.backingTools -> 3 red.
 //   (b) voice-agent.js removes 'cua_type_text' from OUTCOME_CLAIMED_TOOLS -> 2 red.
+//   (c) claim-check.js removes 'browser_fill_form' from sending.backingTools ->
+//       reds the derived value-write test + the per-tool backing test.
 
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
@@ -27,26 +34,41 @@ const { CLAIM_CATEGORIES, detectUnbackedClaims } = require('../src/core/voice/cl
 const { TIER_TABLE } = require('../src/core/leash/tiers');
 const { createVoiceAgent, _internal } = require('../src/core/voice/voice-agent');
 
-const TYPING_TOOLS = Object.keys(TIER_TABLE).filter((name) => name.includes('type')).sort();
+// Value-write class derived from TIER_TABLE by the repo's three write verbs —
+// not a hand-typed list (gate D). See header: a `type` substring missed two.
+const WRITE_VERB_RE = /(?:^|_)(?:type|fill_form|set_value)(?:_|$)/;
+const VALUE_WRITE_TOOLS = Object.keys(TIER_TABLE).filter((name) => WRITE_VERB_RE.test(name)).sort();
+const EXCLUDED_NON_CONTROL_WRITES = ['browser_select_option', 'clipboard_write', 'write_file', 'write_note'];
 
-test('BUG-490: the typing class in TIER_TABLE is the three type-writing tools', () => {
-  assert.ok(TYPING_TOOLS.includes('cua_type_text'), 'TIER_TABLE lost cua_type_text?');
-  assert.ok(TYPING_TOOLS.includes('ui_type'), 'TIER_TABLE lost ui_type?');
-  assert.ok(TYPING_TOOLS.length >= 3, 'TIER_TABLE lost typing tools? ' + TYPING_TOOLS.join(', '));
+test('BUG-490: the value-write class in TIER_TABLE is the five text-into-control tools', () => {
+  for (const tool of ['ui_type', 'cua_type_text', 'browser_type', 'browser_fill_form', 'cua_set_value']) {
+    assert.ok(VALUE_WRITE_TOOLS.includes(tool), tool + ' must be in the value-write class; got ' + VALUE_WRITE_TOOLS.join(', '));
+  }
+  assert.ok(VALUE_WRITE_TOOLS.length >= 5, 'TIER_TABLE lost value-write tools? ' + VALUE_WRITE_TOOLS.join(', '));
 });
 
-test('BUG-490: every typing-class tool in TIER_TABLE backs the sending claim', () => {
+test('BUG-490: every value-write tool in TIER_TABLE backs the sending claim', () => {
   const sending = CLAIM_CATEGORIES.find((c) => c.name === 'sending');
   assert.ok(sending, 'sending category must exist');
-  const missing = TYPING_TOOLS.filter((name) => !(sending.backingTools || []).includes(name));
+  const missing = VALUE_WRITE_TOOLS.filter((name) => !(sending.backingTools || []).includes(name));
   assert.deepStrictEqual(missing, [],
-    'typing tools missing from sending.backingTools: ' + missing.join(', '));
+    'value-write tools missing from sending.backingTools: ' + missing.join(', '));
 });
 
-test('BUG-490: a successful cua_type_text backs "I sent the text"', () => {
-  const rows = [{ tool: 'cua_type_text', ok: true, unverified: false, dispatchOk: true }];
-  const claims = detectUnbackedClaims('I sent the text "Checking in, as requested" to that message box.', rows);
-  assert.deepStrictEqual(claims, [], 'a real cua_type_text must back the sentence — flagging it injects a false correction');
+test('BUG-490: non-control writes stay OUT of the sending backing set', () => {
+  const sending = CLAIM_CATEGORIES.find((c) => c.name === 'sending');
+  for (const tool of EXCLUDED_NON_CONTROL_WRITES) {
+    assert.ok(!(sending.backingTools || []).includes(tool),
+      tool + ' does not put text into the focused control and must not back "I sent the text"');
+  }
+});
+
+test('BUG-490: a successful value-write backs "I sent the text"', () => {
+  for (const tool of VALUE_WRITE_TOOLS) {
+    const rows = [{ tool, ok: true, unverified: false, dispatchOk: true }];
+    const claims = detectUnbackedClaims('I sent the text "Checking in, as requested" to that message box.', rows);
+    assert.deepStrictEqual(claims, [], 'a real ' + tool + ' must back the sentence — flagging it injects a false correction');
+  }
 });
 
 test('BUG-490: an unverified (delivered) cua_type_text still backs the act itself, a failed one does not', () => {
@@ -59,10 +81,10 @@ test('BUG-490: an unverified (delivered) cua_type_text still backs the act itsel
   assert.equal(failed[0].category, 'sending');
 });
 
-test('BUG-490: derived — every typing-class tool in TIER_TABLE is in OUTCOME_CLAIMED_TOOLS', () => {
-  const missing = TYPING_TOOLS.filter((name) => !_internal.OUTCOME_CLAIMED_TOOLS[name]);
+test('BUG-490: derived — every value-write tool in TIER_TABLE is in OUTCOME_CLAIMED_TOOLS', () => {
+  const missing = VALUE_WRITE_TOOLS.filter((name) => !_internal.OUTCOME_CLAIMED_TOOLS[name]);
   assert.deepStrictEqual(missing, [],
-    'an unverified typing tool outside OUTCOME_CLAIMED_TOOLS skips the corrective pass: ' + missing.join(', '));
+    'an unverified value-write tool outside OUTCOME_CLAIMED_TOOLS skips the corrective pass: ' + missing.join(', '));
 });
 
 describe('BUG-490 — unverified cua_type_text triggers the corrective pass', () => {

@@ -235,10 +235,10 @@ describe('Slice 5 — burst state machine', () => {
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rates.push(r),
     });
-    c.begin();
+    const t = c.begin();
     assert.equal(c.isActive(), true);
     assert.deepEqual(rates, [{ active: true, fps: 2, tailMs: 100, holding: true }]);
-    c.end();
+    c.end(t);
     assert.equal(c.isActive(), true, 'tail keeps the burst active after the tool returns');
     assert.deepEqual(rates[1], { active: true, fps: 2, tailMs: 100 });
     timers.advance(99);
@@ -261,15 +261,15 @@ describe('Slice 5 — burst state machine', () => {
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rates.push(r),
     });
-    c.begin(); c.end();
+    const t1 = c.begin(); c.end(t1);
     timers.advance(60);
-    c.begin();
+    const t2 = c.begin();
     assert.equal(timers.pending(), 0, 'begin must clear the pending tail timer');
     timers.advance(100); // old timer would have fired here
     assert.equal(c.isActive(), true, 'old tail timer must be cancelled by the new begin');
     assert.equal(rates.length, 3, 'tail-grab re-sends a holding rate after the earlier tail-start');
     assert.equal(rates[2].holding, true);
-    c.end();
+    c.end(t2);
     timers.advance(100);
     assert.equal(c.isActive(), false);
     assert.equal(rates.filter((r) => r.active === false).length, 1);
@@ -283,10 +283,10 @@ describe('Slice 5 — burst state machine', () => {
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rates.push(r),
     });
-    c.begin(); c.begin(); c.end();
+    const t1 = c.begin(); const t2 = c.begin(); c.end(t1);
     assert.equal(c.isActive(), true);
     assert.equal(timers.pending(), 0, 'one tool still in flight means no tail timer yet');
-    c.end();
+    c.end(t2);
     assert.equal(timers.pending(), 1);
     timers.advance(100);
     assert.equal(c.isActive(), false);
@@ -300,7 +300,7 @@ describe('Slice 5 — burst state machine', () => {
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rates.push(r),
     });
-    c.begin(); c.end();
+    const t = c.begin(); c.end(t);
     assert.equal(c.isActive(), false);
     assert.deepEqual(rates, [
       { active: true, fps: 4, tailMs: 0, holding: true },
@@ -324,7 +324,7 @@ describe('Slice 5 — burst state machine', () => {
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rates.push(r),
     });
-    c.begin(); c.end(); c.reset(); c.reset(); c.end();
+    const t = c.begin(); c.end(t); c.reset(); c.reset(); c.end(t);
     assert.equal(c.isActive(), false);
     assert.equal(timers.pending(), 0);
     assert.equal(rates.length, 3);

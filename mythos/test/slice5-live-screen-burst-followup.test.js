@@ -66,10 +66,10 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rate.applyMessage({ type: 'live-screen-rate', ...r }),
     });
-    c.begin();
+    const t = c.begin();
     timers.advance(500); // tool runs 5x tailMs
     assert.equal(rate.getFps(), 2, 'holding keeps the renderer at burst for the whole tool');
-    c.end();
+    c.end(t);
     timers.advance(99);
     assert.equal(rate.getFps(), 2, 'tail starts at tool end, not tool start');
     timers.advance(1);
@@ -86,10 +86,10 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rate.applyMessage({ type: 'live-screen-rate', ...r }),
     });
-    c.begin();
+    const t = c.begin();
     timers.advance(500);
     assert.equal(rate.getFps(), 2, 'holding must survive even when tail is 0');
-    c.end();
+    c.end(t);
     assert.equal(rate.getFps(), 0.5, 'tail 0 stops as soon as the tool returns');
     assert.equal(c.isActive(), false);
   });
@@ -102,7 +102,7 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rates.push(r),
     });
-    c.end(); // idle end must not underflow inFlight
+    c.end(-1); // idle end (stale token) must not underflow inFlight
     const a = c.begin(); // tool A in flight
     assert.equal(rates[0].holding, true, 'idle end() must not underflow inFlight');
     c.reset(); // live-close / state leave: generation bumps, count zeroes
@@ -115,7 +115,7 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
     assert.equal(c.isActive(), false);
     assert.equal(rates.filter((r) => r.active === false).length, 2);
     const d = burst.createLiveScreenBurst({ config: { LIVE_SCREEN_FPS: 0.5, LIVE_SCREEN_BURST_FPS: 2, LIVE_SCREEN_BURST_TAIL_MS: 100 }, setTimer: timers.setTimer, clearTimer: timers.clearTimer, notify: () => {} });
-    d.begin(); d.reset(); d.end();
+    const dt = d.begin(); d.reset(); d.end(dt);
     assert.equal(timers.pending(), 0, 'an end after reset while inactive must not schedule a tail');
   });
 
@@ -149,7 +149,7 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
 
   it('controller without notify and registry guards for missing live/setScreenBurst/send degrade safely', async () => {
     const silent = burst.createLiveScreenBurst({ config: { LIVE_SCREEN_FPS: 0.5, LIVE_SCREEN_BURST_FPS: 2, LIVE_SCREEN_BURST_TAIL_MS: 0 } });
-    silent.begin(); silent.end();
+    const st = silent.begin(); silent.end(st);
     assert.equal(silent.isActive(), false);
 
     const timers = fakeTimers();

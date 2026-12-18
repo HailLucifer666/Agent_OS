@@ -21,6 +21,9 @@
 //       (First run SURVIVED: both tests settled tool A so the count balanced
 //        again; added the never-settles pure and registry tests, then 2 red.)
 //   (c) run() stops passing the begin() token to end() -> 1 red.
+//   (d) end() weakens back to `gen !== undefined && gen !== generation`
+//       (untokened end allowed) -> 1 red: "an untokened end() is ignored".
+//       Reviewer finding 4 (2026-12-19): the guard was opt-in; it is required now.
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
@@ -178,6 +181,17 @@ describe('BUG-491 — generation token replaces the bare inFlight count', () => 
     timers.advance(100);
     assert.equal(registry.isActive('c'), false, 'burst must return to inactive after B tail');
     assert.equal(sent[sent.length - 1].active, false);
+  });
+
+  it('an untokened end() is ignored — the token is required', () => {
+    const timers = fakeTimers();
+    const { c } = controller(timers);
+    const a = c.begin(); // generation 0, one tool in flight
+    c.end(); // no token: must NOT decrement an in-flight tool it did not begin
+    assert.equal(timers.pending(), 0, 'untokened end must not arm the tail');
+    assert.equal(c.isActive(), true, 'the in-flight tool still holds the burst');
+    c.end(a);
+    assert.equal(timers.pending(), 1, 'the tokened end arms the tail as normal');
   });
 
   it('adjacent: parallel tools in the same generation still hold until the last one ends', () => {

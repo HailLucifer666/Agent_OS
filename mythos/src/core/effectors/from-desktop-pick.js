@@ -55,6 +55,12 @@ async function delegate(cmdObj) {
 // BUG-488 (2026-12-18): the OCR read is scoped to the snapshot window's pid
 // when one is known — an unscoped whole-desktop read can match MYTHOS's own
 // HUD or another window. Mirrors cua-act-evidence's readScreenText(pid).
+// LIMIT (reviewer 2026-12-19): pc-child screen_read_text resolves a pid to
+// that process's MAIN window (Resolve-TargetWindow -> MainWindowHandle) — it
+// has no hwnd input. A snapshot taken of a secondary window by hwnd, or a
+// click whose expect appears in a NEW window/process, reads the main window
+// instead and comes back honestly unverified (never false-verified: the
+// baseline refusal still applies to the same scoped read).
 async function readScreenText(pid) {
   const cmd = { cmd: 'screen_read_text' };
   const n = Number(pid);
@@ -138,7 +144,9 @@ async function desktop_click(params) {
   if (!check.ok) return fail(check.error);
 
   const want = (typeof p.expect === 'string' && p.expect.trim()) ? p.expect.trim() : null;
-  // BUG-488: baseline and settle reads are both scoped to the snapshot window.
+  // BUG-488: baseline and settle reads are scoped to the snapshot window pid
+  // (screen_read_text resolves it to the process's main window — see the LIMIT
+  // note above readScreenText).
   const targetPid = rec.window && rec.window.pid;
   const before = want ? await readScreenText(targetPid) : null;
 

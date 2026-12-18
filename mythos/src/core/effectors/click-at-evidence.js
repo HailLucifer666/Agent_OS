@@ -66,8 +66,13 @@ function makeClickAt(deps) {
     // BUG-488 scope decision (2026-12-18): a raw coordinate click has no window
     // identity of its own, so an omitted pid keeps the whole-desktop read the
     // existing callers rely on; an optional pid (same shape as see_and_click)
-    // scopes BOTH reads to that window when the caller knows it. The shared
-    // baseline-key refusal in settleForChange applies either way.
+    // scopes BOTH reads when the caller knows it. The shared baseline-key
+    // refusal in settleForChange applies either way.
+    // LIMIT (reviewer 2026-12-19): pc-child screen_read_text resolves a pid to
+    // that process's MAIN window (Resolve-TargetWindow -> MainWindowHandle), not
+    // an arbitrary hwnd — so an expect visible only in a secondary window of a
+    // multi-window process stays honestly unverified. Fail-safe direction; an
+    // hwnd-aware screen_read_text would be a separate change.
     const scope = { pid: pid };
     // Only read beforehand when there is going to be an after-read to compare it
     // against — otherwise this is pure cost for no evidence.

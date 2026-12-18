@@ -25,7 +25,7 @@
 // the loop stops the moment the session closes, and a frame is skipped whenever
 // the previous one hasn't finished encoding.
 
-import { sendMessage, onBroadcast, offBroadcast } from '../ws.js';
+import { sendMessage, onBroadcast, offBroadcast, onStateChange } from '../ws.js';
 import {
   createScreenRate, clampScreenFps, clampBurstFps, clampBurstTailMs, fpsToIntervalMs,
   DEFAULT_SCREEN_FPS, DEFAULT_BURST_FPS, DEFAULT_BURST_TAIL_MS,
@@ -47,6 +47,7 @@ export function createScreenShare({ onState } = {}) {
   let encoding = false;
   let rate = null;
   let rateHandler = null;
+  let stateOff = null;
 
   function setState(s) { if (onState) onState(s); }
 
@@ -159,6 +160,15 @@ export function createScreenShare({ onState } = {}) {
     // fallback, so a lost stop message cannot leave capture at burst rate.
     rateHandler = (msg) => { if (active && rate) rate.applyMessage(msg); };
     onBroadcast('live-screen-rate', rateHandler);
+    // BUG-489 (reviewer finding, 2026-12-19): a dropped HUD socket loses the
+    // server's forced stop frame (a send on a closed socket goes nowhere) while
+    // BUG-059 auto-reopen keeps capture alive across the reconnect — so the
+    // renderer resets itself to base rate whenever the socket leaves 'open'.
+    // Without this a socket drop during a held desktop tool leaves capture at
+    // burst fps until a later tool's tail.
+    stateOff = onStateChange((ws) => {
+      if (ws && ws.state !== 'open' && rate) rate.applyMessage({ type: 'live-screen-rate', active: false });
+    });
     setState('sharing');
     reschedule(fpsToIntervalMs(rate.getFps()));
     return true;
@@ -169,6 +179,7 @@ export function createScreenShare({ onState } = {}) {
     active = false;
     if (timer) { clearInterval(timer); timer = null; }
     if (rateHandler) { try { offBroadcast('live-screen-rate', rateHandler); } catch { /* ws gone */ } rateHandler = null; }
+    if (stateOff) { try { stateOff(); } catch { /* ws gone */ } stateOff = null; }
     if (rate) { try { rate.stop(); } catch { /* already gone */ } rate = null; }
     releaseStream();
     setState('idle');

@@ -77,7 +77,10 @@ function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
   }
 
   function end(gen) {
-    if (gen !== undefined && gen !== generation) return; // stale tool from an earlier generation
+    // The token is REQUIRED (reviewer finding 2026-12-19): an untokened end()
+    // (undefined !== generation) must never decrement the current generation's
+    // count — that is the BUG-491 steal walking back in through the back door.
+    if (gen !== generation) return; // stale or untokened end from another generation
     if (inFlight === 0) return;
     inFlight -= 1;
     if (inFlight > 0) return;
