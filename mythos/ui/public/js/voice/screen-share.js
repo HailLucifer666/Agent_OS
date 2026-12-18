@@ -25,9 +25,12 @@
 // the loop stops the moment the session closes, and a frame is skipped whenever
 // the previous one hasn't finished encoding.
 
-import { sendMessage } from '../ws.js';
+import { sendMessage, onBroadcast, offBroadcast } from '../ws.js';
+import {
+  createScreenRate, clampScreenFps, clampBurstFps, clampBurstTailMs, fpsToIntervalMs,
+  DEFAULT_SCREEN_FPS, DEFAULT_BURST_FPS, DEFAULT_BURST_TAIL_MS,
+} from './screen-rate.js';
 
-const DEFAULT_FPS = 0.5;
 const DEFAULT_QUALITY = 0.6;
 
 // Downscale cap on the long edge. A 4K desktop encodes to a ~900KB JPEG that
@@ -42,8 +45,15 @@ export function createScreenShare({ onState } = {}) {
   let canvas = null;
   let timer = null;
   let encoding = false;
+  let rate = null;
+  let rateHandler = null;
 
   function setState(s) { if (onState) onState(s); }
+
+  function reschedule(intervalMs) {
+    if (timer) { clearInterval(timer); timer = null; }
+    if (active) timer = setInterval(captureFrame, intervalMs);
+  }
 
   function releaseStream() {
     // getTracks().stop() is not optional bookkeeping: until every track is
@@ -100,7 +110,9 @@ export function createScreenShare({ onState } = {}) {
       return false;
     }
 
-    const fps = Number(opts.fps) > 0 ? Number(opts.fps) : DEFAULT_FPS;
+    const fps = clampScreenFps(opts.fps, DEFAULT_SCREEN_FPS);
+    const burstFps = clampBurstFps(opts.burstFps, DEFAULT_BURST_FPS);
+    const burstTailMs = clampBurstTailMs(opts.burstTailMs, DEFAULT_BURST_TAIL_MS);
     _quality = Number(opts.quality) > 0 ? Number(opts.quality) : DEFAULT_QUALITY;
 
     try {
@@ -136,8 +148,19 @@ export function createScreenShare({ onState } = {}) {
 
     canvas = document.createElement('canvas');
     active = true;
+    rate = createScreenRate({
+      baseFps: fps,
+      burstFps,
+      burstTailMs,
+      onFpsChange: (nextFps) => reschedule(fpsToIntervalMs(nextFps)),
+    });
+    // Slice 5: the server's desktop-tool burst announces its rate on this
+    // message. The rate controller clamps both numbers and runs its own tail
+    // fallback, so a lost stop message cannot leave capture at burst rate.
+    rateHandler = (msg) => { if (active && rate) rate.applyMessage(msg); };
+    onBroadcast('live-screen-rate', rateHandler);
     setState('sharing');
-    timer = setInterval(captureFrame, Math.round(1000 / fps));
+    reschedule(fpsToIntervalMs(rate.getFps()));
     return true;
   }
 
@@ -145,9 +168,11 @@ export function createScreenShare({ onState } = {}) {
     if (!active && !stream) return;
     active = false;
     if (timer) { clearInterval(timer); timer = null; }
+    if (rateHandler) { try { offBroadcast('live-screen-rate', rateHandler); } catch { /* ws gone */ } rateHandler = null; }
+    if (rate) { try { rate.stop(); } catch { /* already gone */ } rate = null; }
     releaseStream();
     setState('idle');
   }
 
-  return { start, stop, isActive: () => active };
+  return { start, stop, isActive: () => active, getFps: () => (rate ? rate.getFps() : null) };
 }

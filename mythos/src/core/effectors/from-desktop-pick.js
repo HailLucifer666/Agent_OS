@@ -207,7 +207,7 @@ const TOOLS = [
       pid: 'number (optional) - window process ID; omit for the active foreground window',
       hwnd: 'number (optional) - exact window handle from ui_elements/list_windows',
     },
-    danger: false, needs_result: true, fn: desktop_controls,
+    danger: false, desktop: true, needs_result: true, fn: desktop_controls,
   },
   {
     name: 'desktop_click',
@@ -217,7 +217,7 @@ const TOOLS = [
       index: 'number - the numbered control to click (1-based, from the desktop_controls list)',
       expect: 'string (optional) - literal words visible on screen afterwards, used to verify the click via OCR; a description like "video starts playing" is not checkable',
     },
-    danger: true, fn: desktop_click,
+    danger: true, desktop: true, fn: desktop_click,
   },
 ];
 

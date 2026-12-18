@@ -369,9 +369,13 @@ function createLiveSession(deps) {
   // of the wire cannot see it.
   let lastAssistantAudioAt = 0;
 
+  // Slice 5: screen-share video gate lives in its own module (this file sits at
+  // its line ratchet). It holds the 2026-08-05 security guards + burst interval.
+  const videoGate = require('./live-video-gate').createLiveVideoGate({ config: config, logger: logger, sendRaw: sendRaw, getState: () => state });
+
   function setState(next, reason) {
     if (state === next) return;
-    state = next; if (noticeQueue && next !== 'open') noticeQueue.suspend(next); // BUG-432: ANY departure from open suspends delivery. close() is not the choke point -- an unsolicited drop never calls it.
+    state = next; if (next !== 'open') videoGate.setBurst(false); if (noticeQueue && next !== 'open') noticeQueue.suspend(next); // BUG-432: ANY departure from open suspends delivery. close() is not the choke point -- an unsolicited drop never calls it. Slice 5: leaving open also clears any burst.
     if (onState) onState({ state, reason: reason || null });
     if (bus && typeof bus.emit === 'function') bus.emit('voice.live.state', { state, reason: reason || null });
   }
@@ -1035,76 +1039,12 @@ function createLiveSession(deps) {
     }
   }
 
-  // Screen-share video input (Electron Slice 3, spine §13). One JPEG frame per
-  // call on the same realtimeInput channel as audio, so §3's "exactly one
-  // top-level key" contract holds.
-  //
-  // Deliberately does NOT call armIdle(), unlike sendAudio(). The idle timer is
-  // what closes a session nobody is talking to, and that is the only thing
-  // stopping an unattended machine from holding a Live session open on the
-  // operator's own Gemini quota. A screen-share frame is not evidence that a
-  // human is present — a desktop streams frames just as happily to an empty
-  // room. So video keeps the session USABLE but never keeps it ALIVE: speech
-  // extends the session, wallpaper does not.
-  // SECURITY (2026-08-05 review, findings C2 + the frame-bound HIGH): this is the
-  // single choke point every caller must pass to put a desktop frame on the wire,
-  // so all three guards live here rather than only in server/index.js's WS branch
-  // (which also checks, to refuse before touching the session). Previously the
-  // ONLY enforcement of LIVE_SCREEN_SHARE_ENABLED was renderer JS, and the only
-  // size bound was ws's 100MB default — so on stock config (no MYTHOS_AUTH_TOKEN,
-  // PIN_SESSION_ENFORCE false, VOICE_S2S_ENABLED true) any local non-browser
-  // process could open the loopback socket with no Origin header and bill
-  // arbitrary images to the operator's own key with screen share switched off.
-  //
-  // Read at call time, not construction: the flag must be able to go false and
-  // take effect on the very next frame.
-  let lastVideoFrameAt = 0;
-  let videoRefusalLogged = false;
-
-  function screenShareEnabled() {
-    // Strict true. An absent or malformed flag means OFF — the failure mode of
-    // guessing wrong here is streaming somebody's desktop unasked.
-    return config.LIVE_SCREEN_SHARE_ENABLED === true;
-  }
-
-  function maxVideoFrameBytes() {
-    const kb = Number(config.LIVE_SCREEN_MAX_FRAME_KB);
-    return (Number.isFinite(kb) && kb > 0 ? kb : 2048) * 1024;
-  }
-
-  function minVideoFrameIntervalMs() {
-    // The legitimate client throttles itself to LIVE_SCREEN_FPS; a direct WS
-    // caller has no such timer. Allow up to 2x the configured rate so ordinary
-    // timer jitter is not punished, and treat everything faster as abuse.
-    const fps = Number(config.LIVE_SCREEN_FPS);
-    const effective = Number.isFinite(fps) && fps > 0 ? fps : 0.5;
-    return 1000 / (effective * 2);
-  }
-
+  // Screen-share video input (Electron Slice 3, spine §13). The choke point and
+  // its guards live in live-video-gate.js; this wrapper stays here so existing
+  // callers/source-shape tests still find sendVideoFrame and so video STILL
+  // never arms idle (wallpaper is not speech — see the gate's header).
   function sendVideoFrame(base64Jpeg) {
-    if (state !== 'open') return false;
-    if (typeof base64Jpeg !== 'string' || !base64Jpeg) return false;
-    if (!screenShareEnabled()) {
-      // Once per session, not per frame — a rejected 0.5fps stream would
-      // otherwise fill the log with the same line.
-      if (!videoRefusalLogged) {
-        videoRefusalLogged = true;
-        logger.warn('live-session: refusing a screen-share frame — LIVE_SCREEN_SHARE_ENABLED is not true');
-      }
-      return false;
-    }
-    if (base64Jpeg.length > maxVideoFrameBytes()) {
-      logger.warn('live-session: refusing an oversized screen-share frame ('
-        + base64Jpeg.length + 'B > LIVE_SCREEN_MAX_FRAME_KB)');
-      return false;
-    }
-    // Rate accounting happens only for frames that are otherwise acceptable, so
-    // a burst of malformed or oversized frames cannot lock out the operator's
-    // own next real one.
-    const now = Date.now();
-    if (now - lastVideoFrameAt < minVideoFrameIntervalMs()) return false;
-    lastVideoFrameAt = now;
-    return sendRaw({ realtimeInput: { video: { mimeType: 'image/jpeg', data: base64Jpeg } } });
+    return videoGate.sendVideoFrame(base64Jpeg);
   }
 
   // Text injection on the realtimeInput channel (NOT clientContent — that breaks VAD
@@ -1191,7 +1131,7 @@ function createLiveSession(deps) {
     setState('closed', reason || 'closed');
   }
 
-  return { open, close, sendAudio, sendVideoFrame, sendText, sendToolResponse,
+  return { open, close, sendAudio, sendVideoFrame, sendText, sendToolResponse, setScreenBurst: (on) => videoGate.setBurst(on),
            getState: () => state, isOpen: () => state === 'open', acceptsNotices };
 }
 

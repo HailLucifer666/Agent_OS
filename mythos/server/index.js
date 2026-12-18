@@ -206,6 +206,7 @@ function createServer(deps) {
   const kanbanEffector = deps.kanbanEffector;    // P7 effectors/kanban.js
   const pipelineEffector = deps.pipelineEffector; // P7 effectors/pipeline.js
   const effectors = deps.effectors;              // hub — .invoke, .breakers, .effectors
+  const screenBursts = require('../src/core/voice/live-screen-burst').createLiveScreenBursts({ effectors: effectors, config: config });
   const geminiLiveBreakers = require('../src/core/voice/live-breakers.js').ensureGeminiLiveBreakerWired({ bus: bus, config: config, effectors }); // BUG-340: wiring lives in voice/live-breakers.js
   const leash = deps.leash;                      // P5 — .check, .confirm.{create,accept,reject}
   const goals = deps.goals;                       // cognitive GoalSystem — .debitBudget
@@ -2189,7 +2190,7 @@ function createServer(deps) {
   // F1: Delegate to shared dispatch-action module — single dispatch surface
   // shared between cortex autonomous loop, voice confirm-accept, and REST.
   async function dispatchAction(decision, ctx) {
-    return sharedDispatch(decision, {
+    return screenBursts.run(ctx.connectionId || null, decision.tool, () => sharedDispatch(decision, {
       effectors: effectors,
       bus: bus,
       goals: goals,
@@ -2213,7 +2214,7 @@ function createServer(deps) {
       acceptedScope: ctx.acceptedScope,
       origin: ctx.origin, // BUG-446: a cortex-raised confirm is re-checked at execution
       consent: ctx.consent, // BUG-464: the operator's consent token, minted server-side (voice/authority-gate.js)
-    });
+    }));
   }
 
   // Voice tool-calling agent: leash-gated actions dispatched through the same
@@ -2812,6 +2813,7 @@ function createServer(deps) {
     // gate and compatibility with server fixtures that never exercise voice.
     let liveSession = null;
     let liveAdapter = null;
+    screenBursts.attach(connectionId, { send: send, getLiveSession: () => liveSession });
     // BUG-447: where each Live answer's audio was cut, so "go ahead" can resume what the room did not hear.
     const unheardTracker = unheardAnswer.createUnheardTracker({ remember: (entry) => unheardAnswer.rememberUnheard(connectionId, entry), forget: () => unheardAnswer.forgetUnheard(connectionId) }); // BUG-447: a heard answer retires an older remainder
     // BUG-433: the HUD registers its onBroadcast('live-audio-out') handler inside
@@ -3618,7 +3620,7 @@ function createServer(deps) {
         // the specific confirm popup that was approved.
         // B2a: a call held for per-call approval runs only with a token bound to
         // the resolved target the operator was shown; this click IS that approval.
-        const outcome = await dispatchAction(decision, { goalId: action.goalId, tier: action.tier, channel: 'confirm-accept', origin: action.origin, traceId: confirmId, surface: surface, acceptedScope: acceptedScope,
+        const outcome = await dispatchAction(decision, { goalId: action.goalId, tier: action.tier, channel: 'confirm-accept', origin: action.origin, traceId: confirmId, surface: surface, acceptedScope: acceptedScope, connectionId: connectionId,
           consent: approvalConsentFor(decision) });
         // S2S (Phase 5): feed the real outcome back to the Live session as a
         // realtimeInput text turn, so the model reports what ACTUALLY
@@ -4027,7 +4029,7 @@ function createServer(deps) {
       else if (msg.type === 'live-video') {
         if (liveSession && config.LIVE_SCREEN_SHARE_ENABLED === true) liveSession.sendVideoFrame(msg.data);
       }
-      else if (msg.type === 'live-close') { clientLiveRequested = false; if (liveSession) liveSession.close('client-request'); }
+      else if (msg.type === 'live-close') { clientLiveRequested = false; screenBursts.reset(connectionId); if (liveSession) liveSession.close('client-request'); }
       else if (msg.type === 'live-text') {
         if (liveSession) { if (liveAdapter) liveAdapter.releaseHeldReplies(); liveSession.sendText(String(msg.text || ''), { site: 'operator-typed', operator: true }); } // BUG-457
       }
@@ -4044,7 +4046,7 @@ function createServer(deps) {
       greetingScheduler.withdraw(connectionId, 'socket-closed');
       clientLiveRequested = false;
       desktop?.close().catch(error => logger.warn('desktop.disconnect-failed', { error: error.message }));
-      if (liveSession) liveSession.close('ws-closed');
+      if (liveSession) liveSession.close('ws-closed'); screenBursts.detach(connectionId);
       liveAdaptersByConnection.delete(connectionId);
       unheardAnswer.forgetUnheard(connectionId);
       // Drop this node's registration — but ONLY if the map still points at THIS

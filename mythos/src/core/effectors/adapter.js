@@ -94,7 +94,7 @@ function effectorFromTool(tool) {
     // definitions (screen_look, media_status, etc.) already declared
     // needs_result:true, but it never survived past this adapter, making it
     // dead metadata the voice loop could never actually enforce.
-    describeMeta: function() { return { name: tool.name, description: tool.description, params: tool.params, needs_result: !!tool.needs_result }; },
+    describeMeta: function() { return { name: tool.name, description: tool.description, params: tool.params, needs_result: !!tool.needs_result, desktop: !!tool.desktop }; },
     validate: function(params) {
       // Presence-only validation: every required key in tool.params (a key whose
       // description string does NOT contain "(optional)") must be present and non-empty.

@@ -1,0 +1,171 @@
+'use strict';
+
+// effectors/voice/live-screen-burst.js — Slice 5 (opt-in + burst).
+//
+// State machine for the Live screen-share burst window: around a desktop-tool
+// dispatch we raise the capture rate from LIVE_SCREEN_FPS (default 0.5) to
+// LIVE_SCREEN_BURST_FPS (default 2) for the tool's lifetime plus a tail
+// (LIVE_SCREEN_BURST_TAIL_MS, default 3000 ms) so the model sees the screen
+// change that the tool just caused. Defaults stay off (LIVE_SCREEN_SHARE_ENABLED
+// is still false) and the tail is bounded so this can never become always-on.
+//
+// Membership is derived from the hub catalog: tool declarations carry
+// `desktop: true`, adapter.js exposes it through describeMeta(), and the
+// registry reads effctors.catalog() — never a hand-typed name list here.
+//
+// Bounds mirror schema.js exactly. clamp* is defensive: loadConfig validates,
+// but a test fake or direct caller can hand this module an unvalidated object.
+
+const BURST_FPS_BOUNDS = Object.freeze({ fallback: 2, min: 1, max: 4 });
+const BASE_FPS_BOUNDS = Object.freeze({ fallback: 0.5, min: 0.1, max: 4 });
+const BURST_TAIL_BOUNDS = Object.freeze({ fallback: 3000, min: 0, max: 30000 });
+
+function clampNumber(raw, bounds) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return bounds.fallback;
+  return Math.min(bounds.max, Math.max(bounds.min, n));
+}
+
+function clampBurstFps(raw) { return clampNumber(raw, BURST_FPS_BOUNDS); }
+function clampBaseFps(raw) { return clampNumber(raw, BASE_FPS_BOUNDS); }
+function clampBurstTailMs(raw) { return clampNumber(raw, BURST_TAIL_BOUNDS); }
+
+// One connection's burst state: idle -> active (>=1 desktop tool in flight) ->
+// tricky tail window (0 in flight, timer running) -> idle. A new begin() during
+// the tail cancels the timer and keeps the same active window (no duplicate
+// start notification). reset()/dispose() clear the timer and activity.
+function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
+  const schedule = setTimer || setTimeout;
+  const cancel = clearTimer || clearTimeout;
+  const cfg = config || {};
+  let active = false;
+  let inFlight = 0;
+  let tailTimer = null;
+
+  function currentRate() {
+    return {
+      active,
+      fps: active ? clampBurstFps(cfg.LIVE_SCREEN_BURST_FPS) : clampBaseFps(cfg.LIVE_SCREEN_FPS),
+      tailMs: clampBurstTailMs(cfg.LIVE_SCREEN_BURST_TAIL_MS),
+    };
+  }
+
+  function clearTail() {
+    if (tailTimer !== null) { cancel(tailTimer); tailTimer = null; }
+  }
+
+  function setActive(next) {
+    if (active === next) return;
+    active = next;
+    if (typeof notify === 'function') notify(currentRate());
+  }
+
+  function begin() {
+    inFlight += 1;
+    clearTail();
+    if (!active) setActive(true);
+  }
+
+  function end() {
+    if (inFlight > 0) inFlight -= 1;
+    if (inFlight > 0) return;
+    clearTail();
+    if (!active) return;
+    const ms = clampBurstTailMs(cfg.LIVE_SCREEN_BURST_TAIL_MS);
+    if (ms <= 0) { setActive(false); return; }
+    tailTimer = schedule(() => {
+      tailTimer = null;
+      if (inFlight === 0) setActive(false);
+    }, ms);
+    if (tailTimer && typeof tailTimer.unref === 'function') tailTimer.unref();
+  }
+
+  function reset() { clearTail(); inFlight = 0; setActive(false); }
+  function dispose() { clearTail(); inFlight = 0; active = false; }
+
+  return {
+    begin,
+    end,
+    reset,
+    dispose,
+    isActive: () => active,
+    currentRate,
+  };
+}
+
+// The hub catalog is the authority for which tools are desktop tools. Missing or
+// throwing catalog() degrades to an empty set — a server test fixture without a
+// catalog simply never bursts, rather than crashing dispatch.
+function desktopToolNames(effectors) {
+  const names = new Set();
+  if (!effectors || typeof effectors.catalog !== 'function') return names;
+  let list;
+  try { list = effectors.catalog(); } catch (_) { return names; }
+  if (!Array.isArray(list)) return names;
+  for (const entry of list) {
+    if (entry && entry.desktop === true && typeof entry.name === 'string') names.add(entry.name);
+  }
+  return names;
+}
+
+function createLiveScreenBursts({ effectors, config, setTimer, clearTimer } = {}) {
+  const controllers = new Map();
+
+  function attach(connectionId, { send, getLiveSession } = {}) {
+    const controller = createLiveScreenBurst({
+      config,
+      setTimer,
+      clearTimer,
+      notify: (rate) => {
+        const live = typeof getLiveSession === 'function' ? getLiveSession() : null;
+        if (!live || typeof live.isOpen !== 'function' || !live.isOpen()) return;
+        if (!config || config.LIVE_SCREEN_SHARE_ENABLED !== true) return;
+        if (typeof live.setScreenBurst === 'function') live.setScreenBurst(rate.active === true);
+        if (typeof send === 'function') {
+          send({ type: 'live-screen-rate', active: rate.active === true, fps: rate.fps, tailMs: rate.tailMs });
+        }
+      },
+    });
+    controllers.set(connectionId, controller);
+    return controller;
+  }
+
+  // Wrap one dispatch: begin before it runs, end after it settles, and never
+  // leave a tool's burst active because the tool threw. Non-desktop tools and
+  // connections without a Live controller take a direct pass-through.
+  function run(connectionId, toolName, fn) {
+    const controller = connectionId ? controllers.get(connectionId) : null;
+    if (!controller || !desktopToolNames(effectors).has(toolName)) return fn();
+    controller.begin();
+    let pending;
+    try { pending = fn(); } catch (err) { controller.end(); throw err; }
+    return Promise.resolve(pending).finally(() => controller.end());
+  }
+
+  function reset(connectionId) {
+    const controller = controllers.get(connectionId);
+    if (controller) controller.reset();
+  }
+
+  function detach(connectionId) {
+    const controller = controllers.get(connectionId);
+    if (controller) controller.dispose();
+    controllers.delete(connectionId);
+  }
+
+  function isActive(connectionId) {
+    const controller = controllers.get(connectionId);
+    return !!(controller && controller.isActive());
+  }
+
+  return { attach, detach, reset, run, isActive };
+}
+
+module.exports = {
+  clampBurstFps,
+  clampBaseFps,
+  clampBurstTailMs,
+  createLiveScreenBurst,
+  createLiveScreenBursts,
+  desktopToolNames,
+};

@@ -15,6 +15,7 @@ const { novaGoalsStats } = require('./goals');
 const { SCHEMA } = require('../../src/core/config/schema');
 const { isSecretShaped } = require('../../src/core/config/settings-store');
 const { findModelFile } = require('../../src/core/setup/model-paths');
+const { clampBurstFps, clampBurstTailMs } = require('../../src/core/voice/live-screen-burst');
 
 // Client-facing error text goes through sanitizeRestError: a raw err.message
 // here disclosed absolute filesystem paths (ENOENT/EACCES carry them) over HTTP
@@ -107,6 +108,8 @@ function mountConfigRoutes(app, deps) {
         enabled: Boolean(config.LIVE_SCREEN_SHARE_ENABLED),
         fps: config.LIVE_SCREEN_FPS,
         quality: config.LIVE_SCREEN_JPEG_QUALITY,
+        burstFps: clampBurstFps(config.LIVE_SCREEN_BURST_FPS),
+        burstTailMs: clampBurstTailMs(config.LIVE_SCREEN_BURST_TAIL_MS),
       },
     });
   });

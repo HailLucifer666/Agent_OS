@@ -248,7 +248,7 @@ function makeCuaPointerTools(deps) {
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
         expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR',
       },
-      danger: true, driver_tool: 'double_click', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_double_click, 'cua_double_click'),
+      danger: true, desktop: true, driver_tool: 'double_click', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_double_click, 'cua_double_click'),
     },
     {
       name: 'cua_right_click',
@@ -263,7 +263,7 @@ function makeCuaPointerTools(deps) {
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
         expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR',
       },
-      danger: true, driver_tool: 'right_click', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_right_click, 'cua_right_click'),
+      danger: true, desktop: true, driver_tool: 'right_click', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_right_click, 'cua_right_click'),
     },
     {
       name: 'cua_drag',
@@ -281,7 +281,7 @@ function makeCuaPointerTools(deps) {
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
         expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR',
       },
-      danger: true, driver_tool: 'drag', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_drag, 'cua_drag'),
+      danger: true, desktop: true, driver_tool: 'drag', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_drag, 'cua_drag'),
     },
     {
       name: 'cua_scroll',
@@ -297,7 +297,7 @@ function makeCuaPointerTools(deps) {
         delivery_mode: 'string (optional) - background (default) or foreground, for surfaces that drop posted input',
         expect: 'string (optional) - literal words visible on screen afterwards, used to verify via OCR',
       },
-      danger: false, driver_tool: 'scroll', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_scroll, 'cua_scroll'),
+      danger: false, desktop: true, driver_tool: 'scroll', read_only: false, injects_input: true, fn: actEvidence.wrap(cua_scroll, 'cua_scroll'),
     },
   ];
 

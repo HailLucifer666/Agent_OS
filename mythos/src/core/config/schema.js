@@ -845,6 +845,9 @@ const SCHEMA = {
   // token spend climbs far faster than the usefulness.
   LIVE_SCREEN_SHARE_ENABLED:   { type: 'bool',   default: false },
   LIVE_SCREEN_FPS:             { type: 'number', default: 0.5, min: 0.1, max: 4 },
+  // Slice 5 burst: desktop-tool dispatch raises the rate to BURST_FPS for the tool + BURST_TAIL_MS, opt-in only.
+  LIVE_SCREEN_BURST_FPS:       { type: 'number', default: 2, min: 1, max: 4 },
+  LIVE_SCREEN_BURST_TAIL_MS:   { type: 'number', default: 3000, min: 0, max: 30000 },
   LIVE_SCREEN_JPEG_QUALITY:    { type: 'number', default: 0.6, min: 0.1, max: 1 },
   // Per-frame size ceiling, enforced in live-session.js's sendVideoFrame. The
   // 2026-08-05 security review found nothing bounded a frame below ws's 100MB
