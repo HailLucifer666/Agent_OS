@@ -101,7 +101,9 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rates.push(r),
     });
+    c.end(); // idle end must not underflow inFlight
     c.begin(); // tool A in flight
+    assert.equal(rates[0].holding, true, 'idle end() must not underflow inFlight');
     c.reset(); // live-close / state leave
     c.begin(); // tool B starts
     assert.equal(c.isActive(), true);
@@ -111,6 +113,9 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
     timers.advance(100);
     assert.equal(c.isActive(), false);
     assert.equal(rates.filter((r) => r.active === false).length, 2);
+    const d = burst.createLiveScreenBurst({ config: { LIVE_SCREEN_FPS: 0.5, LIVE_SCREEN_BURST_FPS: 2, LIVE_SCREEN_BURST_TAIL_MS: 100 }, setTimer: timers.setTimer, clearTimer: timers.clearTimer, notify: () => {} });
+    d.begin(); d.reset(); d.end();
+    assert.equal(timers.pending(), 0, 'an end after reset while inactive must not schedule a tail');
   });
 
   it('server resets the burst controller whenever Live state leaves open (source pin)', () => {
