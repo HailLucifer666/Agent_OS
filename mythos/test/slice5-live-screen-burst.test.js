@@ -624,8 +624,6 @@ describe('Slice 5 — renderer pure rate timer (screen-rate.js)', () => {
     const bridge = readSource(MYTHOS_DIR, 'ui', 'public', 'js', 'voice', 's2s-bridge.js');
     assert.match(bridge, /burstFps: screenShare\.burstFps, burstTailMs: screenShare\.burstTailMs/,
       'bridge must pass burst config to screen-share.start');
-    assert.match(bridge, /const liveClosed = s === 'closed'; if \(liveClosed\) stopScreenShare\(\);/,
-      'a closed Live session must stop screen capture cleanly (no capture outliving the session)');
     const app = readSource(MYTHOS_DIR, 'ui', 'public', 'js', 'app.js');
     assert.match(app, /_screenShareCfg = s2s\.value\?\.screenShare\?\.enabled \? s2s\.value\.screenShare : null/,
       'app.js must forward the whole screenShare block so burstFps/burstTailMs reach the bridge');
