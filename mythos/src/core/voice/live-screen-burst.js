@@ -77,7 +77,6 @@ function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
       tailTimer = null;
       if (inFlight === 0) setActive(false);
     }, ms);
-    if (tailTimer && typeof tailTimer.unref === 'function') tailTimer.unref();
   }
 
   function reset() { clearTail(); inFlight = 0; setActive(false); }
@@ -98,7 +97,6 @@ function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
 // catalog simply never bursts, rather than crashing dispatch.
 function desktopToolNames(effectors) {
   const names = new Set();
-  if (!effectors || typeof effectors.catalog !== 'function') return names;
   let list;
   try { list = effectors.catalog(); } catch (_) { return names; }
   if (!Array.isArray(list)) return names;

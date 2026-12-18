@@ -82,7 +82,6 @@ export function createScreenRate({
         burstTimer = null;
         setFps(base);
       }, tail);
-      if (burstTimer && typeof burstTimer.unref === 'function') burstTimer.unref();
     } else {
       const next = (msg.fps === undefined || msg.fps === null)
         ? base

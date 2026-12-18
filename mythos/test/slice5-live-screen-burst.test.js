@@ -227,7 +227,7 @@ describe('Slice 5 — desktop membership is derived through adapter/hub metadata
   it('desktopToolNames reads the catalog and degrades safely without one', () => {
     assert.deepEqual([...burst.desktopToolNames({ catalog: () => [{ name: 'a', desktop: true }, { name: 'b' }] })], ['a']);
     assert.deepEqual([...burst.desktopToolNames(null)], []);
-    assert.deepEqual([...burst.desktopToolNames({ catalog: () => { throw new Error('no hub'); } })], []);
+    assert.deepEqual([...burst.desktopToolNames({ catalog: () => { throw new Error('no hub'); } })], []); assert.deepEqual([...burst.desktopToolNames({ catalog: () => null })], []);
   });
 });
 
@@ -326,7 +326,7 @@ describe('Slice 5 — burst state machine', () => {
       setTimer: timers.setTimer, clearTimer: timers.clearTimer,
       notify: (r) => rates.push(r),
     });
-    c.begin(); c.end(); c.reset();
+    c.begin(); c.end(); c.reset(); c.reset(); c.end();
     assert.equal(c.isActive(), false);
     assert.equal(timers.pending(), 0);
     assert.equal(rates.length, 2);
@@ -419,7 +419,7 @@ describe('Slice 5 — burst registry around dispatch', () => {
 
     const second = makeRegistry();
     await second.registry.run('conn-1', 'cua_click', async () => 'done');
-    second.registry.reset('conn-1');
+    second.registry.reset('conn-1'); assert.equal(second.sent.length, 2, 'reset sends stop immediately');
     second.timers.advance(100);
     assert.equal(second.sent.length, 2);
     assert.equal(second.sent[1].active, false);
@@ -460,7 +460,7 @@ describe('Slice 5 — live-session video gate uses burst interval and never arms
       assert.equal(gate.sendVideoFrame('A'), false, 'after burst, 0.5 fps applies again');
       advance(700);
       assert.equal(gate.sendVideoFrame('A'), true);
-      state = 'closed';
+      advance(1000); state = 'closed';
       assert.equal(gate.sendVideoFrame('A'), false, 'closed session still refuses');
       assert.ok(sent.length >= 4);
     });
@@ -481,12 +481,14 @@ describe('Slice 5 — live-session video gate uses burst interval and never arms
   });
 
   it('refuses frames while screen share is disabled even when burst is active', () => {
+    const warnings = [];
     const gate = createLiveVideoGate({
       config: { LIVE_SCREEN_SHARE_ENABLED: false, LIVE_SCREEN_FPS: 0.5, LIVE_SCREEN_BURST_FPS: 2 },
-      logger: { warn() {} }, sendRaw: () => { throw new Error('must not send'); }, getState: () => 'open',
+      logger: { warn: (...a) => warnings.push(a.join(' ')) }, sendRaw: () => { throw new Error('must not send'); }, getState: () => 'open',
     });
     gate.setBurst(true);
-    assert.equal(gate.sendVideoFrame('AAAA'), false);
+    assert.equal(gate.sendVideoFrame('AAAA'), false); assert.equal(gate.sendVideoFrame('AAAA'), false);
+    assert.equal(warnings.length, 1, 'refusal warning is logged once per session, not per frame');
   });
 
   it('live-session exposes setScreenBurst, resets burst on close, and keeps the idle guard', async () => {
@@ -575,7 +577,7 @@ describe('Slice 5 — renderer pure rate timer (screen-rate.js)', () => {
       onFpsChange: (f) => changes.push(f),
     });
     assert.equal(rate.getFps(), 0.5);
-    assert.equal(rate.applyMessage({ type: 'live-screen-rate', active: true, fps: 2, tailMs: 100 }), 2);
+    assert.equal(rate.applyMessage({ type: 'other', active: true, fps: 4 }), 0.5); assert.equal(rate.applyMessage({ type: 'live-screen-rate', active: true, fps: 2, tailMs: 100 }), 2);
     assert.equal(rate.getIntervalMs(), 500);
     assert.deepEqual(changes, [2]);
     assert.equal(rate.isBursting(), true);
@@ -613,6 +615,9 @@ describe('Slice 5 — renderer pure rate timer (screen-rate.js)', () => {
     assert.match(share, /from '\.\/screen-rate\.js'/, 'screen-share must consume the pure rate controller');
     assert.match(share, /onBroadcast\('live-screen-rate'/, 'screen-share must accept the live-screen-rate message');
     assert.match(share, /offBroadcast\('live-screen-rate'/, 'stop() must unsubscribe the rate handler');
+    assert.match(share, /rateHandler = \(msg\) => \{ if \(active && rate\) rate\.applyMessage\(msg\); \}/, 'rate handler forwards messages to the controller');
+    assert.match(share, /if \(rate\) \{ try \{ rate\.stop\(\); \}/, 'stop() cancels the burst tail timer via rate.stop()');
+    assert.match(share, /function reschedule\(intervalMs\) \{\s*if \(timer\) \{ clearInterval\(timer\); timer = null; \}[\s\S]*?if \(active\) timer = setInterval\(captureFrame, intervalMs\);/, 'reschedule clears the old interval and re-arms only while active');
     assert.match(share, /onFpsChange:\s*\(nextFps\) => reschedule\(fpsToIntervalMs\(nextFps\)\)/,
       'the capture timer must be rescheduled on fps change');
     assert.match(share, /reschedule\(fpsToIntervalMs\(rate\.getFps\(\)\)\)/,
@@ -702,9 +707,10 @@ describe('Slice 5 — server sends rate frames around desktop-tool dispatch', ()
     const gemini = [];
     const createLiveSocket = () => { const s = new FakeSocket(); gemini.push(s); return s; };
     const invoked = [];
+    let holdToolPromise = null; let releaseHeld = null;
     const effectors = {
       breakers: { allow: () => true },
-      invoke: async (tool) => { invoked.push(tool); return { ok: true, result: 'ok' }; },
+      invoke: async (tool) => { invoked.push(tool); if (holdToolPromise) await holdToolPromise; return { ok: true, result: 'ok' }; },
       effectors: new Map(),
       catalog: () => [
         { name: 'cua_click', description: 'd', params: {}, desktop: true },
@@ -760,13 +766,22 @@ describe('Slice 5 — server sends rate frames around desktop-tool dispatch', ()
       assert.equal(rates[0].active, true, 'confirmed desktop tool must start the burst');
       assert.equal(rates[1].active, false);
 
-      // live-close resets any active burst; a second desktop dispatch after close sends nothing.
+      // live-close during an active burst resets it and sends the stop rate immediately;
+      // a second desktop dispatch after close sends nothing.
+      rates.length = 0;
+      holdToolPromise = new Promise((r) => { releaseHeld = r; });
+      const heldDispatch = server.dispatchAction({ tool: 'cua_click', args: {} }, { connectionId: 'slice5-conn', tier: 0, channel: 'voice-live' });
+      await waitFor(() => rates.length >= 1, 4000, 'held tool burst start');
       ws.send(JSON.stringify({ type: 'live-close' }));
+      await waitFor(() => rates.some((m) => m.active === false), 4000, 'live-close burst stop');
+      holdToolPromise = null; releaseHeld();
+      await heldDispatch;
       await waitFor(() => gemini[0].closed === true, 4000, 'live close gemini socket');
       rates.length = 0;
       await server.dispatchAction({ tool: 'cua_click', args: {} }, { connectionId: 'slice5-conn', tier: 0, channel: 'voice-live' });
       await new Promise((r) => setTimeout(r, 120));
       assert.equal(rates.length, 0, 'closed Live session must receive no rate frames');
+      assert.match(readSource(MYTHOS_DIR, 'server', 'index.js'), /if \(liveSession\) liveSession\.close\('ws-closed'\); screenBursts\.detach\(connectionId\);/, 'socket close must detach the burst controller');
     } finally {
       crypto.randomUUID = origUuid;
       if (origKey === undefined) delete process.env.GOOGLE_API_KEY; else process.env.GOOGLE_API_KEY = origKey;
