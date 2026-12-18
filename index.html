@@ -6417,10 +6417,10 @@
         "state": "fixed",
         "title": "which of the driver's desktop tools MYTHOS wires, and why the other 26 are named instead of silently missing (filed 2026-11-10; decision record)",
         "detail": {},
-        "excerpt": "**Status:** ✅ RECORDED 2026-11-10; re-counted 2026-12-17 after the four pointer acts were wired. This row exists because \"the useful subset\" is not a selector — GATES B asks for the property, and GATES D asks that the set be derived rather than typed. The property used here: > A desktop tool is wired when it either gives MYTHOS a capability no existing effector has, or is the driver's own version of an existing effector **at equal-or-better evidence and lower blast radius**. Everything else is deferred by class, named below. **Inventory, re-counted from the binary rather than from prose.** `cua-driver list-tools` on 0.12.6 prints **50**: **40 desktop** + **10 browser-family** (8 `browser_*`, plus `get_browser_state` and the legacy `page`). The adapter header said \"39\" (from 0.8.3) and an intermediate revision this session said \"42 desktop + 8\" — wrong on both halves, corrected here and i…",
+        "excerpt": "**Status:** ✅ RECORDED 2026-11-10; re-counted 2026-12-17 after the four pointer acts were wired; re-checked at Slice 6 closeout 2026-12-18 (unchanged — Slices 2–5 wired no additional cua-driver tools; desktop_controls/desktop_click are pc-child effectors, BUG-487). This row exists because \"the useful subset\" is not a selector — GATES B asks for the property, and GATES D asks that the set be derived rather than typed. The property used here: > A desktop tool is wired when it either gives MYTHOS a capability no existing effector has, or is the driver's own version of an existing effector **at equal-or-better evidence and lower blast radius**. Everything else is deferred by class, named below. **Inventory, re-counted from the binary rather than from prose.** `cua-driver list-tools` on 0.12.6 prints **50**: **40 desktop** + **10 browser-family** (8 `browser_*`, plus `get_browser_state` and t…",
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[RECORDED 2026-11-10; RE-COUNTED 2026-12-17 after Slice 1] Which of the driver's desktop tools MYTHOS wires, and why the rest are named. Property: a desktop tool is wired when it gives a capability no existing effector has, or is the driver's own version of an existing effector at equal-or-better evidence and lower blast radius. Wired 14 of 40 (4 pre-existing, 3 reads, 3 semantic acts, 4 pointer acts); the other 26 desktop tools are deferred by class in the row's table — launch_app left deferred (1), driver lifecycle/cosmetics plus replay_trajectory's tier bypass (14), driver config (2), duplicate-with-worse-evidence or no consumer (6), diagnostics (3) — and the 10 browser-family tools are a separate transport. Remaining evidence: none; this row is the decision, the wired set is pinned by the declaration test, and wiring any deferred tool must edit this table.",
+          "evidence": "[RECORDED 2026-11-10; RE-COUNTED 2026-12-17 after Slice 1] Which of the driver's desktop tools MYTHOS wires, and why the rest are named. Property: a desktop tool is wired when it gives a capability no existing effector has, or is the driver's own version of an existing effector at equal-or-better evidence and lower blast radius. Wired 14 of 40 (4 pre-existing, 3 reads, 3 semantic acts, 4 pointer acts); the other 26 desktop tools are deferred by class in the row's table — launch_app left deferred (1), driver lifecycle/cosmetics plus replay_trajectory's tier bypass (14), driver config (2), duplicate-with-worse-evidence or no consumer (6), diagnostics (3) — and the 10 browser-family tools are a separate transport. Remaining evidence: none; this row is the decision, the wired set is pinned by the declaration test, and wiring any deferred tool must edit this table. [SLICE 6 CLOSEOUT 2026-12-18: table re-checked; 14 of 40 unchanged — Slices 2–5 wired no additional cua-driver tools (Slice 2's desktop_controls/desktop_click are pc-child effectors, BUG-487; Slice 5 is Live screen-rate only).]",
           "source": "mythos/test/cua-tool-surface-expansion.test.js; mythos/src/core/effectors/from-cua.js; mythos/src/core/effectors/from-cua-pointer.js"
         }
       },
@@ -6466,18 +6466,74 @@
           "evidence": "[LIVE 2026-12-17, Slice 2 desktop/CUA parity] The OpenSky controls-layer port is live: `desktop_controls` (T0) takes a bounded numbered snapshot of a foreground/given window and `desktop_click` (T3) clicks one number through the existing input gate and UIA pattern ladder; the snapshot is single-use and expires after 20 s (PS + JS), and stale/expired/changed/disabled/out-of-range refusals are distinct. Live evidence: HTA scratch host — snapshot 5 controls, click Watch video verified by OCR `expect: \"Now watching\"`, title changed, two rapid snapshots refused the first as `stale-snapshot`, a second click on the consumed snapshot refused; isolated Brave profile on `chromium-probe.html` — first snapshot 15 controls incl Watch video + Deep Chromium Action, Watch clicked + OCR-verified, Deep clicked + OCR-verified; compiled WinForms scratch exe — CheckBox toggle oracle verified (`toggle-state: Off -> On`), RadioButton selection oracle verified (`is-selected false -> true`), Button invoke honestly unverified (BUG-486 oracle gap, expected); Calculator (WinUI3) snapshot after warm-up 34 controls; PowerShell-hosted WinForms snapshot succeeded and clicking it was refused as a command window by the input gate. A second walk inside the same snapshot handles Chromium's lazy a11y tree, and ControlType.Window containers are traversed (WinUI3 content lives under one). Remaining evidence: a Notepad click was not re-run — launching Win11 Notepad restored operator tabs (Slice 0 warning), so the WinUI3 path was verified on Calculator instead; the first snapshot on a cold WinUI/Chromium window can still be honestly time-limited/partial (note says so; the next call is complete).",
           "source": "mythos/src/core/effectors/from-desktop-pick.js; mythos/src/core/effectors/desktop-pick-model.js; mythos/src/core/effectors/desktop-snapshot.js; mythos/adapters/pc-child/ps-automation.ps1; mythos/test/desktop-pick-model.test.js; mythos/test/desktop-pick-effector.test.js; mythos/test/desktop-pick-ps-source.test.js"
         }
+      },
+      {
+        "n": 488,
+        "shape": "entry",
+        "state": "open",
+        "title": "desktop_click / click_at / see_and_click accept an `expect` already on screen before the action (filed 2026-12-18 from the release-readiness gate; open)",
+        "detail": {
+          "cause": "`from-desktop-pick.js` reads the before-OCR baseline around line 135 and runs `settleForChange` + `clickVerdict` around lines 163-166. `see-and-click-settle.js:89-91` returns `kind:'expected'` the moment the AFTER read contains the expected text, without comparing the BEFORE read; `readScreenText()` (`from-desktop-pick.js:55`) takes no pid, so the read covers every visible window including MYTHOS's own HUD. The same shared path is used by `click_at` and `see_and_click`."
+        },
+        "campaign": {
+          "disposition": "currently reproduced",
+          "evidence": "[RELEASE-GATE H2 2026-12-18, desktop/CUA parity stack] desktop_click (and the shared click_at / see_and_click path) can report VERIFIED when the expect text was already on screen before the action: from-desktop-pick.js reads a baseline and then settleForChange returns kind:'expected' the moment the AFTER read contains the expected text, without comparing the BEFORE read; readScreenText() takes no pid, so the OCR read covers every visible window including the HUD. Executed proof: beforeText 'Settings Save', unchanged screen, expect 'Save' -> settleForChange kind:'expected', clickVerdict verified:true. The baseline-key refusal already exists in cua-act-evidence.js:105-113 for cua acts. Recorded Slice 4 residual; not introduced by Slice 5. Remaining evidence: baseline-key refusal (expect already in before.text -> unverified) and pid-scoped OCR on desktop_click/click_at/see_and_click, plus a no-op-click + pre-existing-expect regression test.",
+          "source": "mythos/src/core/effectors/from-desktop-pick.js; mythos/src/core/effectors/see-and-click-settle.js; mythos/src/core/effectors/cua-act-evidence.js"
+        }
+      },
+      {
+        "n": 489,
+        "shape": "entry",
+        "state": "open",
+        "title": "Live close during an in-flight desktop tool can leave the renderer stuck at burst fps (filed 2026-12-18 from the release-readiness gate; open)",
+        "detail": {
+          "cause": "`live-screen-burst.js:122` refuses to notify while `live.isOpen()` is false and `:85` `reset()` sets the controller inactive before the client is told. The renderer's holding message carries no tail timer (`screen-rate.js:83`), and after `f44feda4` capture deliberately survives a transient `closed` state (BUG-059 auto-reopen; `s2s-bridge.js:984`). So a session close during a desktop tool sends no stop message and arms no client timer, leaving capture at 2-4 fps until a later tool's tail or a manual share toggle."
+        },
+        "campaign": {
+          "disposition": "blocked",
+          "evidence": "[RELEASE-GATE M1 2026-12-18, desktop/CUA parity stack] A Live session that closes while a desktop tool is in flight can leave the renderer stuck at burst fps: live-screen-burst.js notify refuses while live.isOpen() is false and reset() sets the controller inactive without telling the client; the holding rate message carries no tail timer and capture deliberately survives a recoverable closed state (BUG-059 auto-reopen), so no stop message and no client timer leaves capture at 2-4 fps until a later tool's tail or a manual share toggle. Precondition: LIVE_SCREEN_SHARE_ENABLED=true, Live open, desktop tool in flight, unsolicited close; bounded 1-4 fps and the closed gate refuses frames. Fix direction: send active:false on reset regardless of Live-open (keep the Live-open gate on start/setScreenBurst) or reset renderer rate on any non-open live-state; test close during a held tool -> fps back to base, capture still active. Verified by code-path trace, not live reproduced.",
+          "source": "mythos/src/core/voice/live-screen-burst.js; mythos/ui/public/js/voice/screen-rate.js; mythos/ui/public/js/voice/s2s-bridge.js"
+        }
+      },
+      {
+        "n": 490,
+        "shape": "entry",
+        "state": "open",
+        "title": "`cua_type_text` is missing from the voice honesty layer (filed 2026-12-18 from the release-readiness gate; open)",
+        "detail": {
+          "cause": "`claim-check.js:113` `backingTools: ['ui_type','send_key']` omits `cua_type_text`, and `voice-agent.js:413-417` `OUTCOME_CLAIMED_TOOLS` includes `ui_type` but not `cua_type_text`. A real `cua_type_text` into a compose box therefore does not back \"I sent it\" (a false retraction, the BUG-434 direction), and an unverified caret-path write can be spoken as an outcome with no corrective brain call. `cua_set_value` has the same shape but no existing claim category."
+        },
+        "campaign": {
+          "disposition": "blocked",
+          "evidence": "[RELEASE-GATE M2 2026-12-18, desktop/CUA parity stack] cua_type_text is missing from the voice honesty layer: claim-check.js:113 backingTools is ['ui_type','send_key'] and voice-agent.js:413-417 OUTCOME_CLAIMED_TOOLS includes ui_type but not cua_type_text, so a real cua_type_text into a compose box does not back \"I sent it\" (false retraction, BUG-434 direction) and an unverified caret-path write can be spoken as an outcome with no corrective brain call; cua_set_value has the same shape with no existing claim category. Fix direction: add cua_type_text to both sets and extend the derivation test from click tools to the typing class (TIER_TABLE). Remaining evidence: code fix, regression test and attended voice check.",
+          "source": "mythos/src/core/voice/claim-check.js; mythos/src/core/voice/voice-agent.js"
+        }
+      },
+      {
+        "n": 491,
+        "shape": "entry",
+        "state": "open",
+        "title": "`reset()` keeps `inFlight`, so a hung tool across Live close/reopen can hold a burst forever (filed 2026-12-18 from the release-readiness gate; open)",
+        "detail": {
+          "cause": "`live-screen-burst.js:85` `reset()` deliberately keeps `inFlight` so a stale tool end cannot stop a later tool. If a dispatch hangs across a Live state loss and reopen, the later tool's `end()` never reaches zero and the tail never starts; capture stays at burst rate while sharing is enabled."
+        },
+        "campaign": {
+          "disposition": "blocked",
+          "evidence": "[RELEASE-GATE M3 2026-12-18, desktop/CUA parity stack] reset() keeps inFlight (a deliberate fix so a stale tool end cannot stop a later tool), so a tool promise that never settles across a Live state loss and reopen can keep a later burst active: the later tool's end() never reaches zero and the tail never starts while sharing is enabled. Precondition: a hung dispatchAction (effector timeout boundary) plus close/reopen; bounded 1-4 fps and opt-in sharing. Fix direction: replace the count with a generation token — reset()/attach() bumps the generation, stale end() calls are ignored, the new generation counts only its own tools. Verified by code-path trace, not live reproduced.",
+          "source": "mythos/src/core/voice/live-screen-burst.js"
+        }
       }
     ],
     "counts": {
       "verified": 97,
       "fixed": 187,
-      "open": 37,
+      "open": 41,
       "coded": 10,
       "diagnosed": 1,
       "duplicate": 2,
       "unrecorded": 0
     },
-    "total": 334,
+    "total": 338,
     "openDeclared": [
       274,
       275,
@@ -6515,7 +6571,11 @@
       473,
       476,
       477,
-      478
+      478,
+      488,
+      489,
+      490,
+      491
     ],
     "pointerOnly": 11,
     "generatedFrom": "BUGS.md"
