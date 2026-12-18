@@ -343,11 +343,11 @@
 
 <script type="application/json" id="map-data">
 {
-  "generated": "2026-12-18",
+  "generated": "2026-12-19",
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
-      "value": 9248,
+      "value": 9274,
       "label": "tests",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
@@ -365,21 +365,21 @@
       "label": "withheld from voice",
       "tone": "warn",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-12-18"
+      "measuredAt": "2026-12-19"
     },
     "registered": {
       "value": 201,
       "label": "registered tools",
       "tone": "ok",
       "source": "computeEffectorTools()",
-      "measuredAt": "2026-12-18"
+      "measuredAt": "2026-12-19"
     },
     "voiceReachable": {
       "value": 140,
       "label": "reachable by voice",
       "tone": "ok",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-12-18"
+      "measuredAt": "2026-12-19"
     },
     "untriaged": {
       "value": 1,
@@ -6470,64 +6470,68 @@
       {
         "n": 488,
         "shape": "entry",
-        "state": "open",
-        "title": "desktop_click / click_at / see_and_click accept an `expect` already on screen before the action (filed 2026-12-18 from the release-readiness gate; open)",
+        "state": "fixed",
+        "title": "desktop_click / click_at / see_and_click accept an `expect` already on screen before the action (filed 2026-12-18 from the release-readiness gate; FIXED 2026-12-19)",
         "detail": {
-          "cause": "`from-desktop-pick.js` reads the before-OCR baseline around line 135 and runs `settleForChange` + `clickVerdict` around lines 163-166. `see-and-click-settle.js:94-96` returns `kind:'expected'` the moment the AFTER read contains the expected text, without comparing the BEFORE read; `readScreenText()` (`from-desktop-pick.js:55`) takes no pid, so the read covers every visible window including MYTHOS's own HUD. The same shared path is used by `click_at` and `see_and_click`."
+          "cause": "`from-desktop-pick.js` reads the before-OCR baseline around line 135 and runs `settleForChange` + `clickVerdict` around lines 163-166. `see-and-click-settle.js:94-96` returns `kind:'expected'` the moment the AFTER read contains the expected text, without comparing the BEFORE read; `readScreenText()` (`from-desktop-pick.js:55`) takes no pid, so the read covers every visible window including MYTHOS's own HUD. The same shared path is used by `click_at` and `see_and_click`.",
+          "verification": "`test/bug-488-expect-baseline.test.js`: shared helper, zero after-reads on a refused baseline, desktop_click/click_at/see_and_click no-op + pre-existing expect become unverified, expect-appears-after still verifies, pid-scoped command assertions on both reads, click_at pid-omitted whole-desktop default. Five mutation probes run 2026-12-19 (baseline refusal, desktop_click pid drop, click_at pid drop, clickVerdict baseline branch, seeAndClick baseline wording): 4/2/1/2/1 red respectively, each sha256-verified restored byte-exact."
         },
         "campaign": {
-          "disposition": "currently reproduced",
-          "evidence": "[RELEASE-GATE H2 2026-12-18, desktop/CUA parity stack] desktop_click (and the shared click_at / see_and_click path) can report VERIFIED when the expect text was already on screen before the action: from-desktop-pick.js reads a baseline and then settleForChange returns kind:'expected' the moment the AFTER read contains the expected text, without comparing the BEFORE read; readScreenText() takes no pid, so the OCR read covers every visible window including the HUD. Executed proof: beforeText 'Settings Save', unchanged screen, expect 'Save' -> settleForChange kind:'expected', clickVerdict verified:true. The baseline-key refusal already exists in cua-act-evidence.js:108-113 for cua acts. Recorded Slice 4 residual; not introduced by Slice 5. Remaining evidence: baseline-key refusal (expect already in before.text -> unverified) on all three, pid-scoped OCR where a target pid exists (desktop_click snapshot pid; see_and_click optional pid), an explicit scope decision for click_at (no pid parameter today), plus a no-op-click + pre-existing-expect regression test.",
-          "source": "mythos/src/core/effectors/from-desktop-pick.js; mythos/src/core/effectors/see-and-click-settle.js; mythos/src/core/effectors/cua-act-evidence.js"
+          "disposition": "blocked",
+          "evidence": "[FIXED 2026-12-19, desktop/CUA parity gate follow-up H2] Shared `baselineContainsExpect` rule in ocr-text-match.js now sits inside settleForChange: an expect already in the BEFORE OCR text returns kind:'baseline' before any after-read, and clickVerdict/seeAndClickUnverifiedReason report unverified (\"already on screen beforehand\"). Pid-scoped OCR: desktop_click scopes baseline+settle reads to rec.window.pid; see_and_click uses its optional pid on both reads; click_at gains an optional pid (scope decision: no pid keeps the whole-desktop read, pid scopes both reads). cua-act-evidence uses the shared helper. Tests test/bug-488-expect-baseline.test.js (11 tests) + five mutation probes 2026-12-19 all red. Remaining evidence: attended live desktop click check.",
+          "source": "mythos/src/core/effectors/from-desktop-pick.js; mythos/src/core/effectors/see-and-click-settle.js; mythos/src/core/effectors/cua-act-evidence.js; mythos/src/core/effectors/ocr-text-match.js; mythos/src/core/effectors/ui-target.js; mythos/src/core/effectors/click-at-evidence.js"
         }
       },
       {
         "n": 489,
         "shape": "entry",
-        "state": "open",
-        "title": "Live close during an in-flight desktop tool can leave the renderer stuck at burst fps (filed 2026-12-18 from the release-readiness gate; open)",
+        "state": "fixed",
+        "title": "Live close during an in-flight desktop tool can leave the renderer stuck at burst fps (filed 2026-12-18 from the release-readiness gate; FIXED 2026-12-19)",
         "detail": {
-          "cause": "`live-screen-burst.js:122` refuses to notify while `live.isOpen()` is false, and `:85` `reset()` sets the controller inactive without the client being told (notify returns at the Live-open gate). The renderer's holding message carries no tail timer (`screen-rate.js:83`), and after `f44feda4` capture deliberately survives a transient `closed` state (BUG-059 auto-reopen; `s2s-bridge.js:984`). So a session close during a desktop tool sends no stop message and arms no client timer, leaving capture at 1-4 fps (default 2) until a later tool's tail or a manual share toggle."
+          "cause": "`live-screen-burst.js:122` refuses to notify while `live.isOpen()` is false, and `:85` `reset()` sets the controller inactive without the client being told (notify returns at the Live-open gate). The renderer's holding message carries no tail timer (`screen-rate.js:83`), and after `f44feda4` capture deliberately survives a transient `closed` state (BUG-059 auto-reopen; `s2s-bridge.js:984`). So a session close during a desktop tool sends no stop message and arms no client timer, leaving capture at 1-4 fps (default 2) until a later tool's tail or a manual share toggle.",
+          "verification": "`test/bug-489-burst-stops-on-close.test.js`: close during a held tool -> stop frame sent while Live closed, renderer `screen-rate` back to base fps, no timers left; open-Live reset unchanged; sharing-disabled silent and closed-Live start/tail still suppressed. Mutation probes 2026-12-19: forced-stop branch dropped -> 1 red; reset drops force -> 1 red."
         },
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[RELEASE-GATE M1 2026-12-18, desktop/CUA parity stack] A Live session that closes while a desktop tool is in flight can leave the renderer stuck at burst fps: live-screen-burst.js notify refuses while live.isOpen() is false and reset() sets the controller inactive without telling the client; the holding rate message carries no tail timer and capture deliberately survives a recoverable closed state (BUG-059 auto-reopen), so no stop message and no client timer leaves capture at 1-4 fps (default 2) until a later tool's tail or a manual share toggle. Precondition: LIVE_SCREEN_SHARE_ENABLED=true, Live open, desktop tool in flight, unsolicited close; bounded 1-4 fps and the closed gate refuses frames. Fix direction: send active:false on reset regardless of Live-open (keep the Live-open gate on start/setScreenBurst) or reset renderer rate on any non-open live-state; test close during a held tool -> fps back to base, capture still active. Verified by code-path trace, not live reproduced.",
-          "source": "mythos/src/core/voice/live-screen-burst.js; mythos/ui/public/js/voice/screen-rate.js; mythos/ui/public/js/voice/s2s-bridge.js"
+          "evidence": "[FIXED 2026-12-19, desktop/CUA parity gate follow-up M1] createLiveScreenBurst reset() calls setActive(false, {force:true}) and the registry notify lets a forced active:false frame through while live.isOpen() is false; the Live-open gate stays on start/tail and setScreenBurst, sharing-disabled stays silent, capture lifetime untouched (BUG-059 auto-reopen). Tests test/bug-489-burst-stops-on-close.test.js prove the stop frame while closed, renderer rate back to base fps, no timers; two mutation probes red. Remaining evidence: attended Electron+Gemini live close check.",
+          "source": "mythos/src/core/voice/live-screen-burst.js; mythos/test/bug-489-burst-stops-on-close.test.js"
         }
       },
       {
         "n": 490,
         "shape": "entry",
-        "state": "open",
-        "title": "`cua_type_text` is missing from the voice honesty layer (filed 2026-12-18 from the release-readiness gate; open)",
+        "state": "fixed",
+        "title": "`cua_type_text` is missing from the voice honesty layer (filed 2026-12-18 from the release-readiness gate; FIXED 2026-12-19)",
         "detail": {
-          "cause": "`claim-check.js:113` `backingTools: ['ui_type','send_key']` omits `cua_type_text`, and `voice-agent.js:413-417` `OUTCOME_CLAIMED_TOOLS` includes `ui_type` but not `cua_type_text`. A real `cua_type_text` into a compose box therefore does not back \"I sent it\" (a false retraction, the BUG-434 direction), and an unverified caret-path write can be spoken as an outcome with no corrective brain call. `cua_set_value` has the same shape but no existing claim category."
+          "cause": "`claim-check.js:113` `backingTools: ['ui_type','send_key']` omits `cua_type_text`, and `voice-agent.js:413-417` `OUTCOME_CLAIMED_TOOLS` includes `ui_type` but not `cua_type_text`. A real `cua_type_text` into a compose box therefore does not back \"I sent it\" (a false retraction, the BUG-434 direction), and an unverified caret-path write can be spoken as an outcome with no corrective brain call. `cua_set_value` has the same shape but no existing claim category.",
+          "verification": "`test/bug-490-typing-voice-honesty.test.js`: derived typing class = every `*type*` TIER_TABLE key, every one in `sending.backingTools` and in `OUTCOME_CLAIMED_TOOLS`; successful and delivered `cua_type_text` back \"I sent the text\", a failed one does not; an unverified `cua_type_text` forces the corrective pass. Mutation probes 2026-12-19: remove `cua_type_text` from backingTools -> 3 red; from `OUTCOME_CLAIMED_TOOLS` -> 2 red."
         },
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[RELEASE-GATE M2 2026-12-18, desktop/CUA parity stack] cua_type_text is missing from the voice honesty layer: claim-check.js:113 backingTools is ['ui_type','send_key'] and voice-agent.js:413-417 OUTCOME_CLAIMED_TOOLS includes ui_type but not cua_type_text, so a real cua_type_text into a compose box does not back \"I sent it\" (false retraction, BUG-434 direction) and an unverified caret-path write can be spoken as an outcome with no corrective brain call; cua_set_value has the same shape with no existing claim category. Fix direction: add cua_type_text to both sets and extend the derivation test from click tools to the typing class (TIER_TABLE). Remaining evidence: code fix, regression test and attended voice check.",
-          "source": "mythos/src/core/voice/claim-check.js; mythos/src/core/voice/voice-agent.js"
+          "evidence": "[FIXED 2026-12-19, desktop/CUA parity gate follow-up M2] cua_type_text (and browser_type, in the same half-registered state) added to claim-check.js sending.backingTools and voice-agent.js OUTCOME_CLAIMED_TOOLS; derived typing-class tests pin every *type* tool in TIER_TABLE. Tests test/bug-490-typing-voice-honesty.test.js + two mutation probes red. cua_set_value stays out (no claim category). Remaining evidence: attended voice check.",
+          "source": "mythos/src/core/voice/claim-check.js; mythos/src/core/voice/voice-agent.js; mythos/test/bug-490-typing-voice-honesty.test.js"
         }
       },
       {
         "n": 491,
         "shape": "entry",
-        "state": "open",
-        "title": "`reset()` keeps `inFlight`, so a hung tool across Live close/reopen can hold a burst forever (filed 2026-12-18 from the release-readiness gate; open)",
+        "state": "fixed",
+        "title": "`reset()` keeps `inFlight`, so a hung tool across Live close/reopen can hold a burst forever (filed 2026-12-18 from the release-readiness gate; FIXED 2026-12-19)",
         "detail": {
-          "cause": "`live-screen-burst.js:85` `reset()` deliberately keeps `inFlight` so a stale tool end cannot stop a later tool. If a dispatch hangs across a Live state loss and reopen, the later tool's `end()` never reaches zero and the tail never starts; capture stays at burst rate while sharing is enabled."
+          "cause": "`live-screen-burst.js:85` `reset()` deliberately keeps `inFlight` so a stale tool end cannot stop a later tool. If a dispatch hangs across a Live state loss and reopen, the later tool's `end()` never reaches zero and the tail never starts; capture stays at burst rate while sharing is enabled.",
+          "verification": "`test/bug-491-burst-generation-token.test.js`: a never-settling tool across reset cannot hold a later burst (pure + registry); a stale end from an old generation is ignored while a later tool is in flight; parallel same-generation tools still hold; dispose bumps the generation. `slice5-live-screen-burst-followup.test.js`'s stale-end test updated to pass generation tokens. Mutation probes 2026-12-19: end generation check dropped -> 2 red; reset stops bumping/zeroing -> 2 red (first run survived because both tests settled tool A; the never-settles pure and registry tests were added); run stops passing the token -> 1 red."
         },
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[RELEASE-GATE M3 2026-12-18, desktop/CUA parity stack] reset() keeps inFlight (a deliberate fix so a stale tool end cannot stop a later tool), so a tool promise that never settles across a Live state loss and reopen can keep a later burst active: the later tool's end() never reaches zero and the tail never starts while sharing is enabled. Precondition: a hung dispatchAction (effector timeout boundary) plus close/reopen; bounded 1-4 fps and opt-in sharing. Fix direction: replace the count with a generation token — reset()/attach() bumps the generation, stale end() calls are ignored, the new generation counts only its own tools. Verified by code-path trace, not live reproduced.",
-          "source": "mythos/src/core/voice/live-screen-burst.js"
+          "evidence": "[FIXED 2026-12-19, desktop/CUA parity gate follow-up M3] Generation token replaces the bare inFlight count: begin() returns the generation, run() passes it to end(token), reset()/dispose() bump the generation and zero inFlight, stale ends are ignored. Tests test/bug-491-burst-generation-token.test.js (never-settling tool, stale end while a later tool is in flight, parallel tools, dispose); three mutation probes red. Remaining evidence: attended Electron+Gemini burst check shared with BUG-489.",
+          "source": "mythos/src/core/voice/live-screen-burst.js; mythos/test/bug-491-burst-generation-token.test.js"
         }
       }
     ],
     "counts": {
       "verified": 97,
-      "fixed": 187,
-      "open": 41,
+      "fixed": 191,
+      "open": 37,
       "coded": 10,
       "diagnosed": 1,
       "duplicate": 2,
@@ -6571,11 +6575,7 @@
       473,
       476,
       477,
-      478,
-      488,
-      489,
-      490,
-      491
+      478
     ],
     "pointerOnly": 11,
     "generatedFrom": "BUGS.md"

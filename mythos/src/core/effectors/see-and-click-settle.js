@@ -39,7 +39,7 @@
 
 // Three post-click attempts. Raising this widens the false-positive window
 // described above — see the block comment before changing it.
-const { normalizeOcrText, expectProblem } = require('./ocr-text-match.js'); // BUG-471
+const { normalizeOcrText, expectProblem, baselineContainsExpect } = require('./ocr-text-match.js'); // BUG-471, BUG-488
 
 const SETTLE_ATTEMPTS = 3;
 const SETTLE_BACKOFF_MS = 500;
@@ -61,6 +61,8 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 //   'unreadable' — a re-read failed. Distinct from 'unchanged': "I could not
 //                  look" and "I looked and nothing moved" are different facts and
 //                  collapsing them hides which one happened.
+//   'baseline'   — `expect` was already in the BEFORE text; its presence
+//                  afterwards proves nothing (BUG-488). No after-read is spent.
 //   'expected'   — `expect` appeared. The strong oracle.
 //   'changed'    — the screen text differs. Weak: something moved, not
 //                  necessarily the thing that was clicked.
@@ -78,6 +80,15 @@ async function settleForChange(opts) {
   // truncated into a fragment that includes-matches another word. Treat it as
   // no oracle here; clickVerdict/expectMissNote reports it as not checkable.
   const want = (options.expect && !expectProblem(options.expect)) ? normalizeOcrText(options.expect) : '';
+
+  // BUG-488 (2026-12-18): an expect already on screen BEFORE the action cannot
+  // prove the action caused it. Executed proof from the release gate: baseline
+  // 'Settings Save', unchanged screen, expect 'Save' -> kind:'expected' and a
+  // no-op click reported verified. Refuse before spending a single after-read;
+  // callers turn 'baseline' into the unverified reason.
+  if (want && baselineContainsExpect(beforeText, options.expect)) {
+    return { kind: 'baseline', after: null, attempts: 0 };
+  }
 
   let after = null;
   // Slice 2 (2026-12-17) live probe: when `expect` was given, an unrelated

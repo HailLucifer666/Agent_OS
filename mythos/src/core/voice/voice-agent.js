@@ -411,7 +411,7 @@ function humanizeArgs(args) {
 // could not trigger re-derivation at all. The reason above covers every
 // *click* tool in TIER_TABLE, so the set is completed, not patched by one name.
 const OUTCOME_CLAIMED_TOOLS = {
-  ui_type: true, app_reply: true, whatsapp_send: true, gmail_send: true,
+  ui_type: true, cua_type_text: true, browser_type: true, app_reply: true, whatsapp_send: true, gmail_send: true, // BUG-490: typing class derived-guarded
   spotify_play: true, launch_app: true,
   ui_click: true, browser_click: true, click_at: true, right_click_at: true,
   see_and_click: true, cua_click: true, cua_double_click: true, cua_right_click: true, desktop_click: true,

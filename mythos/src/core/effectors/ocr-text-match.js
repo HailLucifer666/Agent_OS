@@ -158,6 +158,18 @@ function expectMissNote(expect) {
     + 'visible afterwards (a title, a button label), or omit expect';
 }
 
+// BUG-488 (2026-12-18): an `expect` whose text was ALREADY on screen before the
+// action cannot prove the action caused it. Returns the comparable key when it
+// is present in the baseline text, else ''. One definition shared by
+// settleForChange (desktop_click / click_at / see_and_click) and
+// cua-act-evidence (cua_* acts) so the rule cannot drift between the paths.
+// A non-comparable expect (non-ASCII / no letters) returns '' — callers report
+// it as not checkable, never silently match it.
+function baselineContainsExpect(beforeText, expect) {
+  const key = expectProblem(expect) ? '' : normalizeOcrText(expect);
+  return (key && normalizeOcrText(beforeText).includes(key)) ? key : '';
+}
+
 module.exports = {
   normalizeOcrText,
   ocrLabelNames,
@@ -165,4 +177,5 @@ module.exports = {
   expectProblem,
   looksLikeOutcomeDescription,
   expectMissNote,
+  baselineContainsExpect,
 };

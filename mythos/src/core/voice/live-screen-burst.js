@@ -40,6 +40,7 @@ function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
   const cfg = config || {};
   let active = false;
   let inFlight = 0;
+  let generation = 0; // BUG-491: bumped by reset()/dispose(); stale end() tokens are ignored
   let tailTimer = null;
 
   function currentRate() {
@@ -54,21 +55,29 @@ function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
     if (tailTimer !== null) { cancel(tailTimer); tailTimer = null; }
   }
 
-  function setActive(next) {
+  function setActive(next, opts) {
     if (active === next) return;
     active = next;
-    if (typeof notify === 'function') notify(currentRate());
+    if (typeof notify === 'function') notify(currentRate(), opts || {});
   }
 
+  // BUG-491 (2026-12-18): begin() returns the generation token its tool belongs
+  // to. run() hands it back to end(); a reset()/dispose() bumps the generation
+  // and zeroes the count, so a tool hung across a Live close/reopen cannot hold
+  // a later burst — its stale end() is ignored and the new generation counts
+  // only its own tools.
   function begin() {
+    const gen = generation;
     const wasTailing = active && inFlight === 0;
     inFlight += 1;
     clearTail();
     if (!active) setActive(true);
     else if (wasTailing && typeof notify === 'function') notify(currentRate());
+    return gen;
   }
 
-  function end() {
+  function end(gen) {
+    if (gen !== undefined && gen !== generation) return; // stale tool from an earlier generation
     if (inFlight === 0) return;
     inFlight -= 1;
     if (inFlight > 0) return;
@@ -82,8 +91,17 @@ function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
     }, ms);
   }
 
-  function reset() { clearTail(); setActive(false); }
-  function dispose() { clearTail(); inFlight = 0; active = false; }
+  // BUG-489 (2026-12-18): reset() passes {force:true} so the stop frame is sent
+  // even while live.isOpen() is false. onState resets the burst on every
+  // non-open transition; without the forced stop the renderer's holding rate
+  // message (no tail timer) left capture at burst fps until a later tool's tail.
+  function reset() {
+    generation += 1;
+    inFlight = 0;
+    clearTail();
+    setActive(false, { force: true });
+  }
+  function dispose() { generation += 1; inFlight = 0; clearTail(); active = false; }
 
   return {
     begin,
@@ -117,11 +135,18 @@ function createLiveScreenBursts({ effectors, config, setTimer, clearTimer } = {}
       config,
       setTimer,
       clearTimer,
-      notify: (rate) => {
+      notify: (rate, opts) => {
         const live = typeof getLiveSession === 'function' ? getLiveSession() : null;
-        if (!live || typeof live.isOpen !== 'function' || !live.isOpen()) return;
+        const liveOpen = !!(live && typeof live.isOpen === 'function' && live.isOpen());
+        // BUG-489 (2026-12-18): a Live close during an in-flight desktop tool
+        // resets the burst while isOpen() is false. The STOP frame must still
+        // reach the renderer — capture deliberately survives a transient closed
+        // state (BUG-059 auto-reopen), so suppressing it left capture stuck at
+        // burst fps until a later tool's tail. Start/tail frames stay gated on
+        // an open session; opts.force is only passed by reset() for active:false.
+        if (!liveOpen && !(opts && opts.force === true && rate.active === false)) return;
         if (!config || config.LIVE_SCREEN_SHARE_ENABLED !== true) return;
-        if (typeof live.setScreenBurst === 'function') live.setScreenBurst(rate.active === true);
+        if (liveOpen && typeof live.setScreenBurst === 'function') live.setScreenBurst(rate.active === true);
         if (typeof send === 'function') {
           send({ type: 'live-screen-rate', active: rate.active === true, fps: rate.fps, tailMs: rate.tailMs, ...(rate.holding === true ? { holding: true } : {}) });
         }
@@ -137,10 +162,10 @@ function createLiveScreenBursts({ effectors, config, setTimer, clearTimer } = {}
   function run(connectionId, toolName, fn) {
     const controller = connectionId ? controllers.get(connectionId) : null;
     if (!controller || !desktopToolNames(effectors).has(toolName)) return fn();
-    controller.begin();
+    const token = controller.begin();
     let pending;
-    try { pending = fn(); } catch (err) { controller.end(); throw err; }
-    return Promise.resolve(pending).finally(() => controller.end());
+    try { pending = fn(); } catch (err) { controller.end(token); throw err; }
+    return Promise.resolve(pending).finally(() => controller.end(token));
   }
 
   function reset(connectionId) {

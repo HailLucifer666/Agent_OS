@@ -110,7 +110,8 @@ const CLAIM_CATEGORIES = [
     //     failed in the window — the model may have typed into the messaging app
     //     after the API send failed, and guessing which it meant risks the one
     //     error this file must never make (telling MYTHOS to retract the truth).
-    backingTools: ['ui_type', 'send_key'],
+    // BUG-490 (2026-12-18): cua_type_text/browser_type put text into the control by the same reason; derived guard test/bug-490-typing-voice-honesty.test.js.
+    backingTools: ['ui_type', 'cua_type_text', 'browser_type', 'send_key'],
     // BUG-448: "sent the keystroke" is key-press's; B2b-2: "sent the play command" is dispatch's.
     re: new RegExp("\\b(?:i(?:'ve| have) |i )(sent|texted|emailed|messaged)\\b(?!\\s+(?:the |a |that )?(?:key(?:stroke|press)?s?|shortcut|hotkey|\\S{1,12} key)\\b|\\s+" + DISPATCH_OBJECT + ')', 'i'),
     // A3 (2026-08-14): the measured false claim was "Message sent to Alex, sir."

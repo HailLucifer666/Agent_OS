@@ -59,13 +59,19 @@ function makeClickAt(deps) {
     return delegateWithRetry({ cmd: 'click_at', x, y }, { attempts: 3 });
   }
 
-  async function click_at({ x, y, expect }) {
+  async function click_at({ x, y, expect, pid }) {
     if (typeof x !== 'number' || typeof y !== 'number') return fail('x and y coordinates are required (numbers).');
 
     const want = (typeof expect === 'string' && expect.trim()) ? expect.trim() : null;
+    // BUG-488 scope decision (2026-12-18): a raw coordinate click has no window
+    // identity of its own, so an omitted pid keeps the whole-desktop read the
+    // existing callers rely on; an optional pid (same shape as see_and_click)
+    // scopes BOTH reads to that window when the caller knows it. The shared
+    // baseline-key refusal in settleForChange applies either way.
+    const scope = { pid: pid };
     // Only read beforehand when there is going to be an after-read to compare it
     // against — otherwise this is pure cost for no evidence.
-    const before = want ? await readScreenRegions({}) : null;
+    const before = want ? await readScreenRegions(scope) : null;
 
     const clicked = await clickAtRaw({ x, y });
     if (!clicked.ok) return clicked;
@@ -87,7 +93,7 @@ function makeClickAt(deps) {
     }
 
     const settled = await settleForChange({
-      read: () => readScreenRegions({}), beforeText: before.text, expect: want,
+      read: () => readScreenRegions(scope), beforeText: before.text, expect: want,
     });
     const verdict = clickVerdict(settled.kind, want, x, y);
     const base = shape({ attempts: settled.attempts });

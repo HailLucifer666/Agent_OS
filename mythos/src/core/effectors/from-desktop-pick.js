@@ -52,10 +52,16 @@ async function delegate(cmdObj) {
   }
 }
 
-async function readScreenText() {
-  const res = await delegate({ cmd: 'screen_read_text' });
+// BUG-488 (2026-12-18): the OCR read is scoped to the snapshot window's pid
+// when one is known — an unscoped whole-desktop read can match MYTHOS's own
+// HUD or another window. Mirrors cua-act-evidence's readScreenText(pid).
+async function readScreenText(pid) {
+  const cmd = { cmd: 'screen_read_text' };
+  const n = Number(pid);
+  if (Number.isInteger(n) && n > 0) cmd.pid = n;
+  const res = await delegate(cmd);
   if (!res.ok) return { ok: false, error: res.result };
-  return { ok: true, text: String((res.result && res.result.text) || '') };
+  return { ok: true, text: String((res.result && typeof res.result === 'object' && res.result.text) || '') };
 }
 
 async function desktop_controls(params) {
@@ -132,7 +138,9 @@ async function desktop_click(params) {
   if (!check.ok) return fail(check.error);
 
   const want = (typeof p.expect === 'string' && p.expect.trim()) ? p.expect.trim() : null;
-  const before = want ? await readScreenText() : null;
+  // BUG-488: baseline and settle reads are both scoped to the snapshot window.
+  const targetPid = rec.window && rec.window.pid;
+  const before = want ? await readScreenText(targetPid) : null;
 
   const cmd = {
     cmd: 'controls_click',
@@ -161,7 +169,7 @@ async function desktop_click(params) {
     const cx = item.rect.x + item.rect.width / 2;
     const cy = item.rect.y + item.rect.height / 2;
     const settled = await settleForChange({
-      read: () => readScreenText(), beforeText: before.text, expect: want,
+      read: () => readScreenText(targetPid), beforeText: before.text, expect: want,
     });
     const verdict = clickVerdict(settled.kind, want, cx, cy);
     const withAttempts = Object.assign({}, base, {

@@ -2,8 +2,9 @@
 
 // Slice 5 follow-up — reviewer findings (independent preflight review, 2026-12-18).
 // Proves the fixes for: (1) renderer holding burst through a tool longer than
-// tailMs and only tailing after the tool ends; (2) reset not zeroing inFlight
-// so a stale tool end cannot stop a later tool; (3) server reset on every
+// tailMs and only tailing after the tool ends; (2) a stale tool end cannot stop
+// a later tool (updated BUG-491: generation token, reset zeroes the count);
+// (3) server reset on every
 // non-open Live state; (4) base fps > burst fps never lowering capture; (5)
 // video gate failing closed without getState; (6) missing guards/notify/
 // setScreenBurst/send paths and the same-fps guard.
@@ -93,7 +94,7 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
     assert.equal(c.isActive(), false);
   });
 
-  it('reset keeps the in-flight count: a stale tool end cannot stop a later tool', () => {
+  it('BUG-491: a stale tool end (old generation token) cannot stop a later tool', () => {
     const timers = fakeTimers();
     const rates = [];
     const c = burst.createLiveScreenBurst({
@@ -102,14 +103,14 @@ describe('Slice 5 reviewer fixes — server controller and renderer clocks toget
       notify: (r) => rates.push(r),
     });
     c.end(); // idle end must not underflow inFlight
-    c.begin(); // tool A in flight
+    const a = c.begin(); // tool A in flight
     assert.equal(rates[0].holding, true, 'idle end() must not underflow inFlight');
-    c.reset(); // live-close / state leave
-    c.begin(); // tool B starts
+    c.reset(); // live-close / state leave: generation bumps, count zeroes
+    const b = c.begin(); // tool B starts in the new generation
     assert.equal(c.isActive(), true);
-    c.end(); // stale tool A settles
+    c.end(a); // stale tool A settles: old generation token is ignored
     assert.equal(c.isActive(), true, 'stale tool A end must not tail/stop tool B');
-    c.end(); // tool B settles
+    c.end(b); // tool B settles
     timers.advance(100);
     assert.equal(c.isActive(), false);
     assert.equal(rates.filter((r) => r.active === false).length, 2);

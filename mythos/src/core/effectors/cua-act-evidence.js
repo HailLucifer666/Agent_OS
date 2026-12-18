@@ -23,7 +23,7 @@
 function createCuaActEvidence(deps) {
   const evidence = (deps && deps.evidence) || require('./evidence');
   const settleForChange = (deps && deps.settleForChange) || require('./see-and-click-settle').settleForChange;
-  const { expectMissNote, expectProblem, normalizeOcrText } = require('./ocr-text-match');
+  const { expectMissNote, baselineContainsExpect } = require('./ocr-text-match');
   const readScreenText = (deps && deps.readScreenText) || defaultReadScreenText;
 
   async function defaultReadScreenText(pid) {
@@ -104,9 +104,11 @@ function createCuaActEvidence(deps) {
         }
         // Reviewer finding 1 (2026-12-18): settleForChange only checks that
         // `want` is on screen AFTER. If it was already there before the action,
-        // a no-op click would be "proven" by text it did not cause.
-        const wantKey = expectProblem(want) ? '' : normalizeOcrText(want);
-        if (wantKey && normalizeOcrText(before.text).includes(wantKey)) {
+        // a no-op click would be "proven" by text it did not cause. Shared rule
+        // (BUG-488): the same baseline refusal now lives inside settleForChange
+        // for desktop_click / click_at / see_and_click, and this pre-check
+        // keeps cua_* acts from spending an after-read at all.
+        if (baselineContainsExpect(before.text, want)) {
           return evidence.unverified(res, priorReason(res) + didWhat + ' was delivered, but "' + want
             + '" was already on screen beforehand, so its presence afterwards cannot prove the action caused it'
             + expectMissNote(want));
