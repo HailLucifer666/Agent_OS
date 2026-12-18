@@ -31,7 +31,8 @@ function createLiveVideoGate({ config, logger, sendRaw, getState }) {
     // The legitimate client throttles itself to the active rate; a direct WS
     // caller has no such timer. Allow up to 2x the configured rate so ordinary
     // timer jitter is not punished, and treat everything faster as abuse.
-    const fps = burstActive ? clampBurstFps(cfg.LIVE_SCREEN_BURST_FPS) : clampBaseFps(cfg.LIVE_SCREEN_FPS);
+    const base = clampBaseFps(cfg.LIVE_SCREEN_FPS);
+    const fps = burstActive ? Math.max(base, clampBurstFps(cfg.LIVE_SCREEN_BURST_FPS)) : base;
     return 1000 / (fps * 2);
   }
 
@@ -40,7 +41,7 @@ function createLiveVideoGate({ config, logger, sendRaw, getState }) {
   }
 
   function sendVideoFrame(base64Jpeg) {
-    if (typeof getState === 'function' && getState() !== 'open') return false;
+    if ((typeof getState === 'function' ? getState() : 'closed') !== 'open') return false;
     if (typeof base64Jpeg !== 'string' || !base64Jpeg) return false;
     if (!screenShareEnabled()) {
       // Once per session, not per frame — a rejected 0.5fps stream would

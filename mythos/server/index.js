@@ -2933,7 +2933,7 @@ function createServer(deps) {
             send({ type: 'live-transcript', role: t.role, text: t.text, ...(desktop ? { operatorReqId } : {}) });
             if (t.role === 'user' && liveTurnUserSpeechAt === null) liveTurnUserSpeechAt = Date.now();
           },
-          onState: (s) => { if (outputGeneration === liveOutputGeneration) send({ type: 'live-state', state: s.state, reason: s.reason }); },
+          onState: (s) => { if (s.state !== 'open') screenBursts.reset(connectionId); if (outputGeneration === liveOutputGeneration) send({ type: 'live-state', state: s.state, reason: s.reason }); },
           onTurnComplete: (turn) => {
             if (outputGeneration !== liveOutputGeneration) return;
             unheardTracker.turnEnd(turn); // before 'live-turn-complete' below: the HUD's report answers it

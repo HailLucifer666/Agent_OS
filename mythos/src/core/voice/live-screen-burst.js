@@ -43,11 +43,11 @@ function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
   let tailTimer = null;
 
   function currentRate() {
-    return {
-      active,
-      fps: active ? clampBurstFps(cfg.LIVE_SCREEN_BURST_FPS) : clampBaseFps(cfg.LIVE_SCREEN_FPS),
-      tailMs: clampBurstTailMs(cfg.LIVE_SCREEN_BURST_TAIL_MS),
-    };
+    const base = clampBaseFps(cfg.LIVE_SCREEN_FPS);
+    const burstFps = Math.max(base, clampBurstFps(cfg.LIVE_SCREEN_BURST_FPS));
+    const rate = { active, fps: active ? burstFps : base, tailMs: clampBurstTailMs(cfg.LIVE_SCREEN_BURST_TAIL_MS) };
+    if (active && inFlight > 0) rate.holding = true;
+    return rate;
   }
 
   function clearTail() {
@@ -61,25 +61,28 @@ function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
   }
 
   function begin() {
+    const wasTailing = active && inFlight === 0;
     inFlight += 1;
     clearTail();
     if (!active) setActive(true);
+    else if (wasTailing && typeof notify === 'function') notify(currentRate());
   }
 
   function end() {
-    if (inFlight > 0) inFlight -= 1;
+    if (inFlight === 0) return;
+    inFlight -= 1;
     if (inFlight > 0) return;
-    clearTail();
     if (!active) return;
     const ms = clampBurstTailMs(cfg.LIVE_SCREEN_BURST_TAIL_MS);
     if (ms <= 0) { setActive(false); return; }
+    if (typeof notify === 'function') notify(currentRate()); // tail phase: holding omitted, renderer arms its tail timer
     tailTimer = schedule(() => {
       tailTimer = null;
-      if (inFlight === 0) setActive(false);
+      setActive(false);
     }, ms);
   }
 
-  function reset() { clearTail(); inFlight = 0; setActive(false); }
+  function reset() { clearTail(); setActive(false); }
   function dispose() { clearTail(); inFlight = 0; active = false; }
 
   return {
@@ -120,7 +123,7 @@ function createLiveScreenBursts({ effectors, config, setTimer, clearTimer } = {}
         if (!config || config.LIVE_SCREEN_SHARE_ENABLED !== true) return;
         if (typeof live.setScreenBurst === 'function') live.setScreenBurst(rate.active === true);
         if (typeof send === 'function') {
-          send({ type: 'live-screen-rate', active: rate.active === true, fps: rate.fps, tailMs: rate.tailMs });
+          send({ type: 'live-screen-rate', active: rate.active === true, fps: rate.fps, tailMs: rate.tailMs, ...(rate.holding === true ? { holding: true } : {}) });
         }
       },
     });

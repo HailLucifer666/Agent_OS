@@ -210,13 +210,8 @@ describe('Slice 5 — desktop membership is derived through adapter/hub metadata
     for (const tool of buildTools({})) assert.equal(tool.desktop, true, tool.name + ' must be desktop:true');
 
     const pc = require('../src/core/effectors/from-pc').TOOLS;
-    const byName = new Map(pc.map((t) => [t.name, t]));
-    for (const name of ['launch_app', 'list_windows', 'focus_window', 'ui_click', 'ui_type', 'send_key', 'click_at', 'see_and_click', 'move_window', 'snap_window', 'scroll_at', 'right_click_at', 'drag', 'show_desktop', 'screen_read_text']) {
-      assert.equal(byName.get(name).desktop, true, name + ' must be desktop:true');
-    }
-    for (const name of ['set_volume', 'get_volume', 'media_status', 'write_note']) {
-      assert.notEqual(byName.get(name).desktop, true, name + ' must NOT be a desktop tool');
-    }
+    const nonDesktop = new Set(['media_key', 'get_volume', 'set_volume', 'set_app_volume', 'get_app_volume', 'set_app_mute', 'write_note', 'ambient_awareness', 'media_status', 'set_wallpaper']);
+    for (const tool of pc) assert.equal(tool.desktop === true, !nonDesktop.has(tool.name), tool.name + ' desktop classification');
     const computer = require('../src/core/effectors/from-computer').TOOLS;
     for (const name of ['open_file', 'open_folder']) {
       const tool = computer.find((t) => t.name === name);
@@ -225,7 +220,7 @@ describe('Slice 5 — desktop membership is derived through adapter/hub metadata
   });
 
   it('desktopToolNames reads the catalog and degrades safely without one', () => {
-    assert.deepEqual([...burst.desktopToolNames({ catalog: () => [{ name: 'a', desktop: true }, { name: 'b' }] })], ['a']);
+    assert.deepEqual([...burst.desktopToolNames({ catalog: () => [{ name: 'a', desktop: true }, { name: 'b' }, null, { desktop: true }, { name: 7, desktop: true }] })], ['a']);
     assert.deepEqual([...burst.desktopToolNames(null)], []);
     assert.deepEqual([...burst.desktopToolNames({ catalog: () => { throw new Error('no hub'); } })], []); assert.deepEqual([...burst.desktopToolNames({ catalog: () => null })], []);
   });
@@ -242,14 +237,16 @@ describe('Slice 5 — burst state machine', () => {
     });
     c.begin();
     assert.equal(c.isActive(), true);
-    assert.deepEqual(rates, [{ active: true, fps: 2, tailMs: 100 }]);
+    assert.deepEqual(rates, [{ active: true, fps: 2, tailMs: 100, holding: true }]);
     c.end();
     assert.equal(c.isActive(), true, 'tail keeps the burst active after the tool returns');
+    assert.deepEqual(rates[1], { active: true, fps: 2, tailMs: 100 });
     timers.advance(99);
     assert.equal(c.isActive(), true);
     timers.advance(1);
     assert.equal(c.isActive(), false);
     assert.deepEqual(rates, [
+      { active: true, fps: 2, tailMs: 100, holding: true },
       { active: true, fps: 2, tailMs: 100 },
       { active: false, fps: 0.5, tailMs: 100 },
     ]);
@@ -270,7 +267,8 @@ describe('Slice 5 — burst state machine', () => {
     assert.equal(timers.pending(), 0, 'begin must clear the pending tail timer');
     timers.advance(100); // old timer would have fired here
     assert.equal(c.isActive(), true, 'old tail timer must be cancelled by the new begin');
-    assert.equal(rates.length, 1, 'still the same active window — no second start message');
+    assert.equal(rates.length, 3, 'tail-grab re-sends a holding rate after the earlier tail-start');
+    assert.equal(rates[2].holding, true);
     c.end();
     timers.advance(100);
     assert.equal(c.isActive(), false);
@@ -305,7 +303,7 @@ describe('Slice 5 — burst state machine', () => {
     c.begin(); c.end();
     assert.equal(c.isActive(), false);
     assert.deepEqual(rates, [
-      { active: true, fps: 4, tailMs: 0 },
+      { active: true, fps: 4, tailMs: 0, holding: true },
       { active: false, fps: 4, tailMs: 0 },
     ]);
     const timers2 = fakeTimers();
@@ -329,7 +327,7 @@ describe('Slice 5 — burst state machine', () => {
     c.begin(); c.end(); c.reset(); c.reset(); c.end();
     assert.equal(c.isActive(), false);
     assert.equal(timers.pending(), 0);
-    assert.equal(rates.length, 2);
+    assert.equal(rates.length, 3);
     rates.length = 0;
     c.begin();
     c.dispose();
@@ -363,16 +361,17 @@ describe('Slice 5 — burst registry around dispatch', () => {
       return 'clicked';
     });
     assert.equal(result, 'clicked');
-    assert.deepEqual(live.burst, [true]);
-    assert.deepEqual(sent[0], { type: 'live-screen-rate', active: true, fps: 2, tailMs: 100 });
+    assert.deepEqual(live.burst, [true, true]);
+    assert.deepEqual(sent[0], { type: 'live-screen-rate', active: true, fps: 2, tailMs: 100, holding: true });
+    assert.deepEqual(sent[1], { type: 'live-screen-rate', active: true, fps: 2, tailMs: 100 });
     assert.equal(registry.isActive('conn-1'), true, 'tail timer keeps burst active');
     timers.advance(100);
-    assert.deepEqual(live.burst, [true, false]);
-    assert.deepEqual(sent[1], { type: 'live-screen-rate', active: false, fps: 0.5, tailMs: 100 });
+    assert.deepEqual(live.burst, [true, true, false]);
+    assert.deepEqual(sent[2], { type: 'live-screen-rate', active: false, fps: 0.5, tailMs: 100 });
     assert.equal(registry.isActive('conn-1'), false);
 
     await registry.run('other-conn', 'cua_click', async () => 'no-controller');
-    assert.equal(sent.length, 2, 'a different connection must not receive rate frames');
+    assert.equal(sent.length, 3, 'a different connection must not receive rate frames');
   });
 
   it('ends the burst even when the tool throws or rejects', async () => {
@@ -412,17 +411,17 @@ describe('Slice 5 — burst registry around dispatch', () => {
   it('detach cancels a pending tail without sending; reset stops an active burst', async () => {
     const { timers, sent, registry } = makeRegistry();
     await registry.run('conn-1', 'cua_click', async () => 'done');
-    assert.equal(sent.length, 1);
+    assert.equal(sent.length, 2);
     registry.detach('conn-1');
     timers.advance(100);
-    assert.equal(sent.length, 1, 'detached connection must not receive a late stop');
+    assert.equal(sent.length, 2, 'detached connection must not receive a late stop');
 
     const second = makeRegistry();
     await second.registry.run('conn-1', 'cua_click', async () => 'done');
-    second.registry.reset('conn-1'); assert.equal(second.sent.length, 2, 'reset sends stop immediately');
+    second.registry.reset('conn-1'); assert.equal(second.sent.length, 3, 'reset sends stop immediately');
     second.timers.advance(100);
-    assert.equal(second.sent.length, 2);
-    assert.equal(second.sent[1].active, false);
+    assert.equal(second.sent.length, 3);
+    assert.equal(second.sent[2].active, false);
   });
 });
 
@@ -751,10 +750,11 @@ describe('Slice 5 — server sends rate frames around desktop-tool dispatch', ()
       // Desktop dispatch: start + tail + stop.
       const outcome = await server.dispatchAction({ tool: 'cua_click', args: {} }, { connectionId: 'slice5-conn', tier: 0, channel: 'voice-live' });
       assert.equal(outcome.ok, true);
-      await waitFor(() => rates.length >= 1, 4000, 'burst start rate');
-      assert.deepEqual(rates[0], { type: 'live-screen-rate', active: true, fps: 2, tailMs: 80 });
-      await waitFor(() => rates.length >= 2, 4000, 'burst stop rate');
-      assert.deepEqual(rates[1], { type: 'live-screen-rate', active: false, fps: 0.5, tailMs: 80 });
+      await waitFor(() => rates.length >= 2, 4000, 'burst start + tail-start rates');
+      assert.deepEqual(rates[0], { type: 'live-screen-rate', active: true, fps: 2, tailMs: 80, holding: true });
+      assert.deepEqual(rates[1], { type: 'live-screen-rate', active: true, fps: 2, tailMs: 80 });
+      await waitFor(() => rates.length >= 3, 4000, 'burst stop rate');
+      assert.deepEqual(rates[2], { type: 'live-screen-rate', active: false, fps: 0.5, tailMs: 80 });
       assert.deepEqual(invoked, ['set_volume', 'cua_click']);
 
       // confirm-accept is a second dispatch surface for the same connection: a
@@ -762,9 +762,11 @@ describe('Slice 5 — server sends rate frames around desktop-tool dispatch', ()
       rates.length = 0;
       confirmAction = { decision: { tool: 'cua_click', args: {} }, tier: 3 };
       ws.send(JSON.stringify({ type: 'confirm-reply', confirmId: 'cf-slice5', accept: true }));
-      await waitFor(() => rates.length >= 2, 4000, 'confirm-accept burst start/stop');
+      await waitFor(() => rates.some((m) => m.active === false), 4000, 'confirm-accept burst start/tail/stop');
       assert.equal(rates[0].active, true, 'confirmed desktop tool must start the burst');
-      assert.equal(rates[1].active, false);
+      assert.equal(rates[0].holding, true);
+      assert.equal(rates[1].active, true, 'tail-start rate follows the tool end');
+      assert.equal(rates[2].active, false);
 
       // live-close during an active burst resets it and sends the stop rate immediately;
       // a second desktop dispatch after close sends nothing.

@@ -75,13 +75,18 @@ export function createScreenRate({
     const active = msg.active === true;
     clearBurst();
     if (active) {
-      const next = clampBurstFps(msg.fps, defaultBurst);
+      const next = Math.max(base, clampBurstFps(msg.fps, defaultBurst));
       setFps(next);
-      const tail = clampBurstTailMs(msg.tailMs, defaultTail);
-      burstTimer = setTimeoutFn(() => {
-        burstTimer = null;
-        setFps(base);
-      }, tail);
+      // holding:true means a desktop tool is still in flight — no tail timer
+      // yet; the server sends the tail-start message (holding absent) when the
+      // last in-flight tool ends, and active:false when the tail expires.
+      if (msg.holding !== true) {
+        const tail = clampBurstTailMs(msg.tailMs, defaultTail);
+        burstTimer = setTimeoutFn(() => {
+          burstTimer = null;
+          setFps(base);
+        }, tail);
+      }
     } else {
       const next = (msg.fps === undefined || msg.fps === null)
         ? base
