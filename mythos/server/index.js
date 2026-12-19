@@ -781,7 +781,7 @@ function createServer(deps) {
   }
   app.use(setCspHeaders);
 
-  app.use(express.json({ limit: '1mb' }));
+  const jsonBody = express.json({ limit: '1mb' }); // issue #203: body parsing moved AFTER the /api origin + rate-limit + auth guards (below)
 
   // BUG-337: DNS-rebinding guard — implementation in boot-guards.js; loopback binds only (behind a proxy Host IS foreign and tokens are mandatory anyway).
   const { createLoopbackHostGuard } = require('../src/core/server/boot-guards.js');
@@ -891,7 +891,7 @@ function createServer(deps) {
   app.use('/api', clearLegacyCookies);
   app.use('/api', (req, res, next) => {
     if (AUTH_EXEMPT_PATHS.has(req.path)) return next();
-    return requireToken(req, res, next);
+    return requireToken(req, res, () => jsonBody(req, res, next)); // issue #203: body is parsed only after auth passes
   });
   // BUG-317: a signed artifact link substitutes for the bearer token.
   app.use('/vault/builds', crossOriginGuard);
