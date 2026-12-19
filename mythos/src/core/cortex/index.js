@@ -3,7 +3,7 @@
 // Reentrancy guard + generation token prevent overrun. Timer unref'd.
 
 const ooda = require('./ooda');
-const { dispatchAction } = require('../effectors/dispatch-action');
+const { dispatchAction, operationSignal } = require('../effectors/dispatch-action');
 const { createDiffGate } = require('./diff-gate');
 
 // Confirm-popup text — plain "key: value" pairs instead of a raw JSON dump
@@ -93,6 +93,10 @@ function createCortex({ bus, memory, goals, brain, leash, effectors, config }) {
   let timer = null;
   let running = false;
   let generation = 0;
+  // Wave 1.5A / #210: one cancellation signal per started session. stop()
+  // aborts it so an in-flight dispatch learns the session ended — a signal
+  // composed SEPARATELY from the per-dispatch deadline (operationSignal).
+  let cancelController = null;
   // BUG-282: confirmSuppressionKey(decision) -> { confirmId, suppressedCount }.
   // Per-cortex-instance, so two cortexes (or two tests) never share it.
   // There is no expiry timer here on purpose: leash.confirm owns the TTL, and
@@ -296,7 +300,8 @@ function createCortex({ bus, memory, goals, brain, leash, effectors, config }) {
       }
 
       // -- ACT --
-      await act(decision, { bus, memory, goals, brain, leash, effectors, config, working, ACTION_TIMEOUT_MS });
+      var cancelSignal = cancelController ? cancelController.signal : undefined;
+      await act(decision, { bus, memory, goals, brain, leash, effectors, config, working, ACTION_TIMEOUT_MS, cancelSignal });
       // REMEDIATION P1-5: act() awaits the effector dispatch (up to
       // ACTION_TIMEOUT_MS) — another real restart-race window. A stale tick
       // must not proceed to REFLECT/CONSOLIDATE on a superseded generation.
@@ -508,7 +513,11 @@ function createCortex({ bus, memory, goals, brain, leash, effectors, config }) {
       // confirm's confirmId.
       traceId: 'tick-' + working.tick,
       spentTokens: working.spendThisTick,
-      signal: AbortSignal.timeout(ACTION_TIMEOUT_MS),
+      // #210: the deadline used to be an unconditional AbortSignal.timeout here,
+      // which defeated the SELF_TIMED_TOOLS exemption for every autonomous
+      // build. operationSignal gives self-timed tools no dispatcher deadline,
+      // ordinary tools the budget, and both the session's cancellation signal.
+      signal: operationSignal(decision.tool, ACTION_TIMEOUT_MS, ctx.cancelSignal),
     });
   }
 
@@ -678,6 +687,10 @@ function createCortex({ bus, memory, goals, brain, leash, effectors, config }) {
     generation++;
     var myGen = generation;
     running = true;
+    // A fresh session owns a fresh cancellation signal; a previous session's
+    // in-flight work is no longer current.
+    if (cancelController) cancelController.abort(new Error('cortex-restarted'));
+    cancelController = new AbortController();
     var tickMs = (config && config.MYTHOS_TICK_MS) || 1000;
     timer = setInterval(function() {
       if (generation !== myGen) return;
@@ -696,6 +709,11 @@ function createCortex({ bus, memory, goals, brain, leash, effectors, config }) {
     // every tick on the freshly-started cortex would see _inFlight===true and
     // silently no-op forever, even though healer already announced "Self-healed".
     tickOnce._inFlight = false;
+    // #210: cancellation reaches an in-flight dispatch through the signal it
+    // was handed (operationSignal composed it with the deadline). The worker
+    // is told to stop; whatever may already have landed stays recorded as an
+    // aborted-in-flight dispatch, never a clean failure.
+    if (cancelController) { cancelController.abort(new Error('cortex-stopped')); cancelController = null; }
     if (bus) bus.emit('lifecycle.stopped', { component: 'cortex' });
   }
 

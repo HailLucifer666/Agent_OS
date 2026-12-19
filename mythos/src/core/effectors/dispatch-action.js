@@ -61,6 +61,22 @@ const SELF_TIMED_TOOLS = new Set([
   'run_mission', 'pipeline_execute',
 ]);
 
+function isSelfTimedTool(tool) { return SELF_TIMED_TOOLS.has(tool); }
+
+// Wave 1.5A / issue #210 (2026-12-20): the ONE place a dispatch's deadline is
+// composed with the session's cancellation signal. Before this, cortex/act()
+// passed `AbortSignal.timeout(ACTION_TIMEOUT_MS)` on EVERY autonomous dispatch,
+// and an explicit caller signal defeats the SELF_TIMED_TOOLS exemption below —
+// so a 10-minute build was abandoned at 30 s while the engine kept running.
+// A self-timed tool gets NO dispatcher deadline (its own budget governs); an
+// ordinary tool gets the deadline; both get the cancellation signal, which
+// fires separately (cortex.stop()). `cancelSignal` absent -> deadline alone.
+function operationSignal(tool, budgetMs, cancelSignal) {
+  const deadline = (!isSelfTimedTool(tool) && budgetMs > 0) ? AbortSignal.timeout(budgetMs) : null;
+  if (deadline && cancelSignal) return AbortSignal.any([deadline, cancelSignal]);
+  return deadline || cancelSignal || undefined;
+}
+
 async function dispatchAction(decision, ctx) {
   const { effectors, bus, goals, memory, config } = ctx;
   const goalId = ctx.goalId || null;
@@ -377,4 +393,4 @@ async function dispatchAction(decision, ctx) {
   return result;
 }
 
-module.exports = { dispatchAction: dispatchAction, humanizeArgs: humanizeArgs };
+module.exports = { dispatchAction: dispatchAction, humanizeArgs: humanizeArgs, isSelfTimedTool: isSelfTimedTool, operationSignal: operationSignal };
