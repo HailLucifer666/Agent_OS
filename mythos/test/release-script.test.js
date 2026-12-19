@@ -268,7 +268,7 @@ describe('the release workflow', () => {
     // exponentially and the test hung instead of failing. Found by mutation probe
     // R17 on 2026-09-29 (it ran for 14 minutes before it was noticed).
     const lines = text.split('\n');
-    const at = lines.findIndex((l) => /^\s*- uses: actions\/checkout@v4\s*$/.test(l));
+    const at = lines.findIndex((l) => /^\s*- uses: actions\/checkout@[0-9a-f]{40}(?:\s+#\s*v[0-9.]+)?\s*$/.test(l));
     assert.ok(at >= 0, 'the checkout step must exist');
     const block = [];
     for (let i = at + 1; i < lines.length && !/^\s*- /.test(lines[i]); i += 1) block.push(lines[i].trim());
