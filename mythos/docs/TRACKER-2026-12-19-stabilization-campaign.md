@@ -1,9 +1,9 @@
 # MYTHOS — Local work recovery and stabilization tracker
 
-**Status:** ACTIVE — Phases 0–1 complete; Phase 2 next
+**Status:** ACTIVE — Phases 0–2 complete; Phase 3 next
 **Started:** 2026-12-19
 **Source:** 2026-12-19 local recovery and issue-resolution plan (read-only planning session)
-**Integration branch:** `stabilization/phase-1-verification-gates`
+**Integration branch:** `stabilization/phase-2-security-authority`
 **Worktree:** `.worktrees/stabilization`
 
 > Concurrent-session note: another active session is handling the release gate on
@@ -17,13 +17,13 @@
 
 | Field | Value |
 |---|---|
-| Current phase | Phase 0 — COMPLETE; Phase 1 — COMPLETE; Phase 2 next |
-| Current branch | `stabilization/phase-1-verification-gates` at `42fbf529` (plus this tracker update) |
-| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 integration @ `42fbf529` |
+| Current phase | Phase 0 — COMPLETE; Phase 1 — COMPLETE; Phase 2 — COMPLETE; Phase 3 next |
+| Current branch | `stabilization/phase-2-security-authority` (this tracker update on top of `1d9c8a4d` + final docs sync) |
+| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1d9c8a4d` (final docs-sync/tracker commits on top) |
 | GitHub `main` | `2b89c0ea` (published baseline) |
 | Local `main` | `b92a6633` (8 commits ahead of GitHub `main`, clean after recovery) |
 | Preserved merge | `recovery/fix160-merge` = `718c2d7d` (parents `b92a6633`, `42acc92d`) |
-| Next action | Start Phase 2 — critical security and operator authority (#201, #202, #205, #220, #226, #203, #221, #228, #225, #216, #219; PRs #160/#162/#161) |
+| Next action | Start Phase 3 — existing engagement repairs (#198, #199, action receipts, #204, #200, interrupted-operation handling, #210) from the Phase 2 branch |
 
 ### Progress log
 
@@ -42,6 +42,20 @@
 | 2026-12-19 | 1 | #211 golden-path FAIL precedence + turn-specific action attribution | `fix/211-golden-path-verdict` @ `cccc86bd` + `5a7b7191`; 58/58 related tests | DONE |
 | 2026-12-19 | 1 | #213 skip bound, complete TAP summary, fixture skips removed, placeholder assertions removed | `fix/213-test-gate-blind-spots` @ `d9cdd890`; 100/100 affected tests (2 local Chrome skips) | DONE (residual noted) |
 | 2026-12-19 | 1 | Integrated all Phase 1 branches; fixed server/index.js file-size ratchet; synced counts and regenerated capability map | `stabilization/phase-1-verification-gates` @ `42fbf529`; 9050 tests, 9048 pass, 0 fail, 2 skipped; `npm run docs:check` exit 0 | DONE |
+| 2026-12-19 | 2 | #201 command allowlist: bare entry = zero args, every arg must be listed, multi-word phrases pin order; installer keeps its membership contract for fixed stages | `fix/201-command-allowlist` @ `3b07be03`; test 14/14 red-first, 4 probes RED, hook suite 0 fail | DONE |
+| 2026-12-19 | 2 | #205 skill containment + allowlist | `fix/205-skill-containment` @ `66ddbf73`; test 8/8 red-first, probes M1–M5/M2b RED, hook 0 fail | DONE |
+| 2026-12-19 | 2 | #202 browser SSRF guard | `fix/202-browser-ssrf` @ `5307a0f9`; test 20/20 red-first, probes P1–P7 RED, hook 0 fail | DONE |
+| 2026-12-19 | 2 | #220 browser_evaluate target constraint + expression-only | `fix/220-browser-evaluate` @ `6fde76d4` (on #202); test 14/14 red-first, probes M1–M3 RED, hook 0 fail | DONE |
+| 2026-12-19 | 2 | #226 untrusted-content boundary | `fix/226-untrusted-content` @ `6a28075e`; test 6/6 red-first, probes M1–M5 RED; RULES trimmed under its 19000 ceiling; hook 0 fail | DONE |
+| 2026-12-19 | 2 | #203 body parsing after origin/rate-limit/auth | `fix/203-preauth-body-parse` @ `08a5c6e6`; test 6/6 red-first, probes M1–M4 RED, hook 0 fail | DONE |
+| 2026-12-19 | 2 | #221 trusted-proxy rate limit | `fix/221-trusted-proxy-rate-limit` @ `d3fd774e` (on #203); test 3/3, probes RED, hook 0 fail | DONE |
+| 2026-12-19 | 2 | #228 Secure cookie behind TLS proxy | `fix/228-secure-cookie-proxy` @ `478dbec2` (on #221); test 3/3, probe RED, hook 0 fail | DONE |
+| 2026-12-19 | 2 | #225 log redaction before stdout + args hash | `fix/225-log-redaction` @ `69abb4eb` (on #228); test 4/4 red-first, probes M1–M5 RED, hook 0 fail | DONE |
+| 2026-12-19 | 2 | #219 enforced CSP + HUD HTML-sink guard | `fix/219-csp-and-html-guard` @ `b71e025b` (on #225); 3/3 CSP red-first + guard 2/2, probes P1–P4 RED, hook 0 fail | DONE |
+| 2026-12-19 | 2 | #216 *.env ignore in git / Docker / Electron | `fix/216-credential-file-protection` @ `3c03d5c0`; test 3/3 (2 red-first), probes RED, hook 0 fail | DONE |
+| 2026-12-19 | 2 | 2C: verified PR #160 already in baseline; merged PR #161 and PR #162 | PR #161 merge `dcee31ff` (clean; 174/174); PR #162 merge `eb054ceb` (3 conflicts resolved; 3 tests adapted; 56/56 + authority suites); hook suite 0 fail | DONE |
+| 2026-12-19 | 2 | Phase 2 integrated verification (pre-review): full suite, docs:check, live server proof, docs sync | `stabilization/phase-2-security-authority` @ `09c390fc`; suite 9199 tests / 9197 pass / 0 fail / 2 skipped; `npm run docs:check` exit 0; live proof 11/11 | DONE |
+| 2026-12-20 | 2 | Independent read-only review + review-fix commit; final re-verification | review fixes `1d9c8a4d` (3 IMPORTANT + 6 ADVISORY fixed; 9/9 review probes RED; targeted 338/338); final TAP suite 9206 tests / 9204 pass / 0 fail / 2 skipped; docs:check exit 0; live proof 11/11 | DONE |
 
 ---
 
@@ -261,38 +275,62 @@ flowchart TD
 ## Phase 2 — Critical security and operator authority
 
 **Priority: P0 | Team: Security Auditor and Devteam Harden**
-**Status: PENDING**
+**Status: DONE (2026-12-20)**
 
 ### 2A — Direct execution boundaries
 
-| Issue | Required work | Status |
+| Issue | Required work | Status / Evidence |
 |---|---|---|
-| [#201](https://github.com/HailLucifer666/Agent_OS/issues/201) | Close command allowlist bypasses through arguments and subcommands. | PENDING |
-| [#202](https://github.com/HailLucifer666/Agent_OS/issues/202) | Guard browser navigation against private networks, loopback addresses and unsafe redirects. | PENDING |
-| [#205](https://github.com/HailLucifer666/Agent_OS/issues/205) | Enforce skill path containment and the configured allowlist. | PENDING |
-| [#220](https://github.com/HailLucifer666/Agent_OS/issues/220) | Restrict model-supplied browser JavaScript execution. | PENDING |
-| [#226](https://github.com/HailLucifer666/Agent_OS/issues/226) | Establish an untrusted-content boundary for webpages, emails, documents and external tools. | PENDING |
+| [#201](https://github.com/HailLucifer666/Agent_OS/issues/201) | Close command allowlist bypasses through arguments and subcommands. | DONE — `fix/201-command-allowlist` @ `3b07be03`. Strict argument allowlist: bare entry = zero args; every arg (flag or positional) must be listed; multi-word phrases pin order; installer keeps membership for its code-fixed stages, strict matcher for caller healthCommand. test 14/14 red-first; 4 probes RED. |
+| [#202](https://github.com/HailLucifer666/Agent_OS/issues/202) | Guard browser navigation against private networks, loopback addresses and unsafe redirects. | DONE — `fix/202-browser-ssrf` @ `5307a0f9`. `browser-ssrf-guard.js` reuses `net-address`: pre-flight check + context-level Playwright route for redirect hops and subresources; unresolved hostnames deferred to the request-time layer (fail closed); `/vault/` mapping exempt. test 20/20 red-first; probes P1–P7 RED. |
+| [#205](https://github.com/HailLucifer666/Agent_OS/issues/205) | Enforce skill path containment and the configured allowlist. | DONE — `fix/205-skill-containment` @ `66ddbf73`. Name regex + relPath checks + containment + allowlist-gated reads; `use_skill` repeats the checks with precise refusals. test 8/8 red-first; probes M1–M5 / M2b RED. |
+| [#220](https://github.com/HailLucifer666/Agent_OS/issues/220) | Restrict model-supplied browser JavaScript execution. | DONE — `fix/220-browser-evaluate` @ `6fde76d4` (on #202). Refuses non-http(s)/private/loopback/.local pages; expression-only evaluation (statements throw, IIFEs work); T4 unchanged. test 14/14 red-first; probes M1–M3 RED. |
+| [#226](https://github.com/HailLucifer666/Agent_OS/issues/226) | Establish an untrusted-content boundary for webpages, emails, documents and external tools. | DONE — `fix/226-untrusted-content` @ `6a28075e`. UNTRUSTED CONTENT RULE in RULES (both prompts); `<untrusted-content origin=...>` envelope with delimiter escaping for batch TOOL RESULTS; Live functionResponse contentTrust/origin fields. test 6/6 red-first; probes M1–M5 RED. |
 
 ### 2B — Server and data boundaries
 
-| Issue | Required work | Status |
+| Issue | Required work | Status / Evidence |
 |---|---|---|
-| [#203](https://github.com/HailLucifer666/Agent_OS/issues/203) | Apply authentication, origin and rate-limit protections before expensive body parsing where applicable. | PENDING |
-| [#221](https://github.com/HailLucifer666/Agent_OS/issues/221) | Correct rate limiting behind trusted proxies. | PENDING |
-| [#228](https://github.com/HailLucifer666/Agent_OS/issues/228) | Ensure session cookies use secure transport behind TLS-terminating proxies. | PENDING |
-| [#225](https://github.com/HailLucifer666/Agent_OS/issues/225) | Redact sensitive tool arguments before logs leave the application. | PENDING |
-| [#216](https://github.com/HailLucifer666/Agent_OS/issues/216) | Protect local credential files and conduct a targeted exposure assessment. | PENDING |
-| [#219](https://github.com/HailLucifer666/Agent_OS/issues/219) | Strengthen enforced Content Security Policy and protect renderer HTML insertion. | PENDING |
+| [#203](https://github.com/HailLucifer666/Agent_OS/issues/203) | Apply authentication, origin and rate-limit protections before expensive body parsing where applicable. | DONE — `fix/203-preauth-body-parse` @ `08a5c6e6`. JSON parser after origin + global limit + auth; `/api/auth/session` parses after its exchange limiter. test 6/6 red-first; probes M1–M4 RED. |
+| [#221](https://github.com/HailLucifer666/Agent_OS/issues/221) | Correct rate limiting behind trusted proxies. | DONE — `fix/221-trusted-proxy-rate-limit` @ `d3fd774e` (on #203). `TRUST_PROXY_HOPS` (default 0); app.set trust proxy when > 0; render.yaml sets 1. test 3/3; probes RED. |
+| [#228](https://github.com/HailLucifer666/Agent_OS/issues/228) | Ensure session cookies use secure transport behind TLS-terminating proxies. | DONE — `fix/228-secure-cookie-proxy` @ `478dbec2` (on #221). Behaviour via #221 trust proxy; test 3/3 + probe RED. |
+| [#225](https://github.com/HailLucifer666/Agent_OS/issues/225) | Redact sensitive tool arguments before logs leave the application. | DONE — `fix/225-log-redaction` @ `69abb4eb` (on #228). `log-redact.js`; logger.emit redacts before any write; relay uses the same module; duplicate-signature logs argsHash. test 4/4 red-first; probes M1–M5 RED. |
+| [#216](https://github.com/HailLucifer666/Agent_OS/issues/216) | Protect local credential files and conduct a targeted exposure assessment. | DONE — `fix/216-credential-file-protection` @ `3c03d5c0`. `*.env` in `.gitignore`, `.dockerignore`, `build.files`; test reads no secrets. Exposure (names only): `mythos/.env`, `Nvidia NIM.env`, `Hermes Agent/.env` exist untracked, ignored, absent from git history, excluded from packages — rotation is an operator action. |
+| [#219](https://github.com/HailLucifer666/Agent_OS/issues/219) | Strengthen enforced Content Security Policy and protect renderer HTML insertion. | DONE — `fix/219-csp-and-html-guard` @ `b71e025b` (on #225). One enforced CSP (`script-src 'self' 'wasm-unsafe-eval'`; weather hosts in connect-src; `data:` in media-src); report-only removed; HUD HTML-sink guard with `xss-safe` markers. test 3/3 red-first + guard 2/2; probes P1–P4 RED. |
 
 ### 2C — Existing authorization PRs
 
-Review and integrate in dependency order.
+- [x] [PR #160](https://github.com/HailLucifer666/Agent_OS/pull/160) — VERIFIED ALREADY IN BASELINE: `f0721647` (PR head) and the local follow-up `42acc92d` are ancestors of `718c2d7d` / the Phase 1 baseline. No unlanded PR work; the origin PR head is 3 of the 4 commits and CONFLICTING — operator decides whether to update/close it (nothing pushed).
+- [x] [PR #162](https://github.com/HailLucifer666/Agent_OS/pull/162) — MERGED as `eb054ceb` with three conflicts resolved: `server/index.js` confirm-accept consent = `approvalConsentFor(decision) || consentForClickedConfirm(decision, surface)`; `authority-gate.js` union of B2a + BUG-446 goal + BUG-464 note consent regimes; `memory/index.js` keeps BUG-451 `inheritsDoubt` and BUG-464 `withoutOperatorLines`. Tests adapted: `notes-store` (c) uses the `take()` consent helper; `bug-464-background-writers` (d2) derives the union of the three regimes; `launch-app-authorization` accepts the two-minter line.
+- [x] [PR #161](https://github.com/HailLucifer666/Agent_OS/pull/161) — MERGED clean as `dcee31ff`; 174/174 of its tests green on the integrated tree; the MODEL_BILLING_POLICY schema comment was compressed to hold the 870-line ratchet.
 
-- [ ] [PR #160](https://github.com/HailLucifer666/Agent_OS/pull/160) — Goals require explicit operator authority, including the local follow-up.
-- [ ] [PR #162](https://github.com/HailLucifer666/Agent_OS/pull/162) — Memory persistence requires operator consent.
-- [ ] [PR #161](https://github.com/HailLucifer666/Agent_OS/pull/161) — Model billing choices remain operator-controlled.
+**Integration evidence (2026-12-20, `stabilization/phase-2-security-authority` @ `09c390fc` + this tracker commit):**
 
-**Exit gate:** Unauthorized actions fail at the execution boundary, including when model instructions are influenced by external content. Legitimate operator-authorized workflows continue to work.
+- Merge order / commits: #201 `8093cc5e`; #205 `ba24f7ec`; #220 (+#202) `3b6ba6b3`; #226 `24e69999`; #219 stack (#203,#221,#228,#225,#219) `002db003`; #216 `eb2b47e3`; PR #161 `dcee31ff`; PR #162 `eb054ceb`; docs sync `09c390fc`; review fixes `1d9c8a4d`; final docs sync + this tracker commit. The only textual conflict in 2A/2B was `live-tool-adapter.js`'s import line (kept both same-line imports to hold the ratchet).
+- Full suite (TAP, free ports, long-form TEMP/TMP, `.cache/full-phase2-final.tap`): **9206 tests, 9204 pass, 0 fail, 2 skipped** (the two known Chrome/DOM skips), exit 0; the pre-review run was 9199/9197/0/2; every commit's pre-commit hook suite (branches, merge resolutions, review-fix commit) was 0 failures.
+- `npm run docs:check` (TAP on stdin): exit 0 — sync-test-count, lint-bug-registry, build-index, build-capability-map, lint-env-flags all OK.
+- Live server proof (`src/main.js`, real HTTP on a free port, throwaway vault, test token; 11/11): boot + `/health`; enforced CSP with `script-src` and no report-only header; unauthenticated malformed JSON → 401; unauthenticated route → 401; authenticated malformed JSON → 400; `POST /api/auth/session` → 200 + HttpOnly/SameSite=Strict cookie (no Secure over plain HTTP); that cookie authenticates `GET /api/status`; authenticated valid JSON → 200.
+- Ratchets: prose ratchet ran with one dated RULES-block SWAP (still 9 sites); file-size ratchet at or under ceiling for every clamped file (server/index.js 4596/4680, schema 870/870, from-pc 1390/1390, live-tool-adapter 1448/1449, voice-agent 905/906, from-browser 1608/1610).
+- `/kee preflight`-style: the generic `preflight.sh` targets a different repo layout (documented gotcha); the equivalent checks were run directly — suite, docs:check, per-issue red/green + mutation probes, independent read-only review, live proof.
+- Independent read-only review (Explore subagent, security-auditor lens; read-only): 3 IMPORTANT + 6 ADVISORY findings + notes, all triaged in `1d9c8a4d`:
+  - IMPORTANT, all FIXED: (1) the #202 request guard aborted `browser_navigate`'s own `/vault/` mapping (also found in self-attack) — explicit `allowPrefix` for the code-produced vault prefix; (2) `browser_evaluate`'s target check was deterministic-only and accepted a pre-loaded private-LAN hostname page — now the DNS-aware #202 classifier (fail closed on unresolved); (3) PR #162 merge left `GOAL_TOOLS` without click-confirm consent — `consentForClickedConfirm` now covers them.
+  - ADVISORY, fixed: Secure cookie now reads the proxy-appended right-most `X-Forwarded-Proto` when a trusted proxy is configured (Express reads the forgeable left-most); WS-upgrade limiter follows the same trusted-proxy client-IP rule; log redaction covers `NAME=value` assignments and depth>5 objects; skill relPath validator rejects Windows trailing dot/space segments (exported for a direct unit assertion); late-outcome / confirm-resolved system notices wrap the embedded Result JSON in the untrusted envelope; #220 expression-only wording corrected (paren wrap rejects plain statement lists, not a sandbox).
+  - ADVISORY, kept as recorded residuals: PR #161 lets MCP add-ons receive paid keys (its own test (h) pins the follow-up); CSP `connect-src ws:/wss:` + `img-src`/`frame-src` breadth; HTML-sink scanner gaps (`document.write`, `srcdoc`, `h({html})`, HTML files); WS interception and DNS rebinding in the attached browser.
+  - Review-fix proof: 7 new regression tests, 9/9 mutation probes RED (restored), targeted suites 338/338.
+
+**Residual risks / what remains open:**
+
+- #202: DNS rebinding inside the attached browser (pinning the resolver needs a proxy or `--host-resolver-rules` at launch); WebSocket requests (`routeWebSocket`) and operator-opened localhost tabs are not guarded.
+- #220: the target check is DNS-aware (fail closed); the paren wrap rejects plain statement lists, but a deliberate paren breakout can still reach statements — grammar hygiene, NOT a sandbox (T4 confirm remains the authority boundary).
+- #226: the prompt rule is defence in depth; "refuse an action whose only justification is external content" is stated to the model, not mechanically enforced. Late-outcome / confirm-resolved notices now wrap the Result JSON in the envelope.
+- #203: per-route tts limiters still run after the (now authenticated, globally limited) parse; the body-parser 2.4 bump stays with #207.
+- #225: redaction is key-list + secret-pattern/assignment based; arbitrary non-pattern text is protected only where the one raw-args log site hashes args.
+- #216: the three working-tree credential files should be rotated by the operator.
+- #219: the HUD HTML-sink guard is a source-text heuristic (misses `document.write`, `srcdoc`, `h({html})`, HTML files); the enforced CSP still allows `connect-src ws: wss:` and `img-src`/`frame-src` to any http(s) host; Electron/HUD rendering under the enforced CSP was not attended in this run (served HUD + headers verified over HTTP).
+- PR #161: MCP add-ons can still receive paid provider keys (its own test (h) pins the follow-up; operator decision 2026-10-06).
+- PRs #160/#162/#161 remain OPEN on GitHub with stale heads; nothing was pushed (per instruction).
+
+**Exit gate:** MET at the automated/code level: unauthorized actions fail at the execution boundary (command arguments, browser targets, skill paths, body-parse ordering, auth/limits, CSP), the token-gated routes now enforce auth before parsing, and the memory/goal/billing consent paths (#160 in baseline; #162 and #161 merged) gate model-initiated writes and spending behind operator authority. Attended voice/Electron verification is out of scope for this run and listed above.
 
 ## Phase 3 — Engagement and autonomous execution
 
@@ -444,6 +482,10 @@ The existing `RESUME.md` records a success streak of zero. Stages 2–7 of the o
 | CI costs versus automatic verification | Require CI before merge and deployment, using focused PR checks where practical. | APPLIED PER RECOMMENDATION (Phase 1, #214) — PR trigger restored, push:main stays off, Render autoDeploy disabled. Confirm before pushing/merging; cost allowance remains the operator's call. |
 | Commercial Windows code signing | Adopt signing before commercial distribution and assess interim update behavior. | OPEN |
 | Historical experimental features | Preserve and defer them until Stage 1 achieves live qualification. | OPEN |
+| Local credential rotation (#216) | Rotate `mythos/.env`, `Nvidia NIM.env`, `Hermes Agent/.env` (treated as exposed to local tooling); `*.env` ignore rules are now in place. | OPEN — operator action |
+| Render proxy topology (#221/#228) | `render.yaml` sets `TRUST_PROXY_HOPS: "1"` for Render's single TLS-terminating proxy; set the real hop count if the topology differs. | APPLIED PER RECOMMENDATION — confirm |
+| browser_evaluate expression-only (#220) | Model scripts now evaluate as one expression (statements throw; IIFEs work). | APPLIED — confirm acceptable |
+| GitHub PRs #160/#162/#161 | Local Phase 2 branch contains #162/#161 and #160's follow-up; origin PR heads are stale/conflicting. Operator decides whether to update or close them (nothing pushed). | OPEN — operator decision |
 
 The existing licensing gate for commercial distribution also remains applicable.
 
