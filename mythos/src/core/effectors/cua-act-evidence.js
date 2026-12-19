@@ -117,12 +117,12 @@ function createCuaActEvidence(deps) {
             'the action was delivered, but the screen could not be read beforehand, so there is nothing to compare against '
             + 'and I cannot confirm the effect' + expectMissNote(want));
         }
-        // Reviewer finding 1 (2026-12-18): settleForChange only checks that
-        // `want` is on screen AFTER. If it was already there before the action,
-        // a no-op click would be "proven" by text it did not cause. Shared rule
-        // (BUG-488): the same baseline refusal now lives inside settleForChange
-        // for desktop_click / click_at / see_and_click, and this pre-check
-        // keeps cua_* acts from spending an after-read at all.
+        // Reviewer finding 1 (2026-12-18) added this pre-check; BUG-488 later
+        // moved the same baseline rule inside settleForChange (desktop_click /
+        // click_at / see_and_click). Kept here so cua_* acts short-circuit
+        // before entering settleForChange at all - the test pins zero settles.
+        // The 'baseline' arm in verdict() below is the unreachable backstop if
+        // this pre-check ever stops running first.
         if (baselineContainsExpect(before.text, want)) {
           return evidence.unverified(res, priorReason(res) + didWhat + ' was delivered, but "' + want
             + '" was already on screen beforehand, so its presence afterwards cannot prove the action caused it'

@@ -22,7 +22,9 @@
 //
 // MUTATION PROBES — run 2026-12-19 (each verified applied, run alone, reverted
 // byte-exact, sha256-checked):
-//   (a) claim-check.js removes 'cua_type_text' from sending.backingTools -> 3 red.
+//   (a) claim-check.js removes 'cua_type_text' from sending.backingTools -> 2 red
+//       (the derived value-write test + the per-tool backing test; was 3 red
+//       before the real-wire fixture fix below — code-audit re-audit LOW).
 //   (b) voice-agent.js removes 'cua_type_text' from OUTCOME_CLAIMED_TOOLS -> 2 red.
 //   (c) claim-check.js removes 'browser_fill_form' from sending.backingTools ->
 //       reds the derived value-write test + the per-tool backing test.
