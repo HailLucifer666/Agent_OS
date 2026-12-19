@@ -722,7 +722,7 @@ function createServer(deps) {
   // The function bodies are unchanged; see that file for the two policies.
   const { sanitizeErrorForClient, sanitizeRestError } = require('./sanitize-error');
 
-  const app = express();
+  const app = express(); if (config.TRUST_PROXY_HOPS > 0) app.set('trust proxy', config.TRUST_PROXY_HOPS); // issue #221: req.ip (rate-limit key) + req.secure follow the trusted proxy hops
   app.use((req, res, next) => { req.id = crypto.randomUUID(); next(); });
 
   // H7 (security audit, 2026-08-08) — no Content-Security-Policy anywhere in

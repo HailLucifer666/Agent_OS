@@ -600,6 +600,10 @@ const SCHEMA = {
   // Server rate limiting + WS origin allowlist
   RATE_LIMIT_GLOBAL:           { type: 'number', default: 240, min: 1 },
   RATE_LIMIT_EXPENSIVE:        { type: 'number', default: 8,   min: 1 },
+  // Issue #221: trusted reverse-proxy hops (0 = none, the default). Set 1 behind
+  // Render's proxy so req.ip (rate-limit key) and req.secure (Secure cookie) follow
+  // the proxy chain; with 0, X-Forwarded-For / X-Forwarded-Proto are ignored.
+  TRUST_PROXY_HOPS:            { type: 'number', default: 0, min: 0, max: 10 },
   ALLOWED_ORIGINS:             { type: 'string', default: '' }, // comma-sep WS/CORS allowlist
 
   // Cortex drain cap per tick (the 50-per-tick perception cap, §11.1)
