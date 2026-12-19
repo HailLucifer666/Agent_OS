@@ -117,14 +117,16 @@ function verdictForStep(step, turn, oracle) {
   return { id: step.id, verdict: VERDICT.PASS, reason: proof.payload.tool + (oracle && oracle.title ? ' / now playing: ' + oracle.title : '') };
 }
 
-// Worst-outcome-wins, in the order that keeps the streak honest: a missing
-// prerequisite means the run did not happen; a FAIL beats an UNVERIFIED; and a
-// run with zero steps is not a pass — it is a run that did not happen.
+// Worst-outcome-wins, in the order that keeps the streak honest: an observed
+// FAIL must never be hidden by a missing prerequisite (PREREQ days are skipped
+// by streakOf(), so letting PREREQ outrank FAIL could silently preserve a
+// broken streak). FAIL beats PREREQ, which beats UNVERIFIED; and a run with
+// zero steps is not a pass — it is a run that did not happen.
 function overallVerdict(results) {
   const list = Array.isArray(results) ? results : [];
   if (list.length === 0) return VERDICT.PREREQ;
-  if (list.some((r) => r.verdict === VERDICT.PREREQ)) return VERDICT.PREREQ;
   if (list.some((r) => r.verdict === VERDICT.FAIL)) return VERDICT.FAIL;
+  if (list.some((r) => r.verdict === VERDICT.PREREQ)) return VERDICT.PREREQ;
   if (list.some((r) => r.verdict === VERDICT.UNVERIFIED)) return VERDICT.UNVERIFIED;
   return VERDICT.PASS;
 }
@@ -157,6 +159,16 @@ function streakOf(lines) {
 
 // ---- live plumbing -----------------------------------------------------------
 
+// Action frames are broadcast to every subscriber, so the client must match
+// each one to THIS turn before crediting it. The server relays the dispatcher's
+// traceId (the voice reqId for utterance turns); legacy frames with no
+// correlation are not attributable and must not be credited to this turn.
+function actionBelongsToTurn(msg, reqId) {
+  if (!msg || msg.type !== 'action') return false;
+  const correlation = (msg.payload && msg.payload.traceId) || msg.reqId || null;
+  return correlation === reqId;
+}
+
 // Subscribe and send on ONE socket so the action listener is installed before the
 // utterance goes out. ackMs is the time to the FIRST frame carrying our reqId —
 // the HUD's acknowledgement, which is what the 2 s p95 target names.
@@ -177,7 +189,7 @@ function captureTurn(port, token, text) {
     const timer = setTimeout(() => finish(true), TURN_TIMEOUT_MS);
     ws.on('message', (raw) => {
       let msg; try { msg = JSON.parse(raw.toString()); } catch (_) { return; }
-      if (msg.type === 'action') actions.push(msg);
+      if (actionBelongsToTurn(msg, reqId)) actions.push(msg);
       if (msg.reqId !== reqId) return;
       if (ackMs === null) ackMs = Date.now() - sentAt;
       events.push(msg);
@@ -301,7 +313,7 @@ async function main() {
   return overall === VERDICT.PASS ? 0 : overall === VERDICT.PREREQ ? 2 : 1;
 }
 
-module.exports = { STEPS, VERDICT, actionProves, verdictForStep, overallVerdict, p95, formatLogLine, streakOf, probeCdp, LOG_FILE };
+module.exports = { STEPS, VERDICT, actionProves, verdictForStep, overallVerdict, p95, formatLogLine, streakOf, probeCdp, captureTurn, actionBelongsToTurn, LOG_FILE };
 
 // Requiring this file must not drive the operator's browser.
 if (require.main === module) {

@@ -80,7 +80,7 @@ async function dispatchAction(decision, ctx) {
   // 1. Breaker check
   if (effectors.breakers && typeof effectors.breakers.allow === 'function') {
     if (!effectors.breakers.allow(decision.tool)) {
-      bus.emit('action.blocked', Object.assign({}, decision, { reason: 'circuit-open' }));
+      bus.emit('action.blocked', Object.assign({}, decision, { reason: 'circuit-open', traceId: ctx.traceId || null }));
       return { ok: false, result: 'circuit-open' };
     }
   }
@@ -91,7 +91,7 @@ async function dispatchAction(decision, ctx) {
   // goals/execution-gate.js. Non-autonomous callers pass straight through.
   const gate = executionGate.admit(decision, ctx, goals);
   if (!gate.admitted) {
-    bus.emit('action.blocked', Object.assign({}, decision, { reason: gate.reason, goalId: goalId, detail: gate.detail }));
+    bus.emit('action.blocked', Object.assign({}, decision, { reason: gate.reason, goalId: goalId, detail: gate.detail, traceId: ctx.traceId || null }));
     if (memory && memory.audit && typeof memory.audit.write === 'function') {
       try {
         memory.audit.write({ tool: decision.tool, tier: tier, decision: 'blocked', outcome: 'fail',
@@ -255,6 +255,9 @@ async function dispatchAction(decision, ctx) {
   bus.emit('action.completed', {
     tool: decision.tool, ok: actionOk, goalId: goalId,
     unverified: actionUnverified, reason: unverifiedReason,
+    // Correlation id: the voice turn's reqId, the confirm id, or the cortex
+    // tick. Golden-path uses it to credit only actions from its own turn.
+    traceId: traceId,
   });
 
   // B4: Audit-log the action outcome for traceability.

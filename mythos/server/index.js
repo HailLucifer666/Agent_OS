@@ -4166,6 +4166,11 @@ function createServer(deps) {
     const payload = {
       tool, state, ok: e.payload.ok, goalId: e.payload.goalId,
       reason: e.payload.reason, unverified: e.payload.unverified,
+      // Turn correlation (issue #211): action frames are broadcast to every
+      // client, so the golden-path harness must be able to tell its own turn's
+      // action from another connection's/turn's. traceId is the reqId for voice
+      // utterance turns and the confirmId/tick id for their dispatch paths.
+      traceId: e.payload.traceId || null,
       // BUG-273 D2: the BUS event's own time, not the client's arrival time. The
       // Agent Actions feed had no way to tell two calls of the SAME tool apart, and
       // on 2026-08-18 that cost trust: an open_web widget rendered at 11:44:01 and a

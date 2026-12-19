@@ -111,12 +111,13 @@ test('timeout, missing done and turn error are FAIL', () => {
   assert.equal(gp.verdictForStep(step, turnWith([doneFrame({ error: 'boom' })], []), null).verdict, VERDICT.FAIL);
 });
 
-test('overall verdict: worst outcome wins, PREREQ above FAIL above UNVERIFIED', () => {
+test('overall verdict: worst outcome wins, FAIL above PREREQ above UNVERIFIED', () => {
   const v = (list) => gp.overallVerdict(list.map((verdict, i) => ({ id: String(i), verdict, reason: '' })));
   assert.equal(v([VERDICT.PASS, VERDICT.PASS]), VERDICT.PASS);
   assert.equal(v([VERDICT.PASS, VERDICT.UNVERIFIED]), VERDICT.UNVERIFIED);
   assert.equal(v([VERDICT.UNVERIFIED, VERDICT.FAIL]), VERDICT.FAIL);
-  assert.equal(v([VERDICT.FAIL, VERDICT.PREREQ]), VERDICT.PREREQ);
+  assert.equal(v([VERDICT.FAIL, VERDICT.PREREQ]), VERDICT.FAIL,
+    'an observed failure must never be hidden by a missing prerequisite — PREREQ days are skipped by streakOf');
 });
 
 test('zero steps is not a pass', () => {
