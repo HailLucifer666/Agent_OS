@@ -124,6 +124,22 @@ async function dispatchAction(decision, ctx) {
     return { ok: false, result: gate.message, notExecuted: true, reason: gate.reason };
   }
 
+  // 1.6 Wave 1.5A: durable goal-level operation identity (goals/goal-operations).
+  // For an autonomous goal dispatch, the logical operation receipt is written
+  // BEFORE invoke, and a still-uncertain same action is refused here, at the
+  // execution boundary — a later tick or replan must not re-dispatch an effect
+  // that may already have landed. The settle after invoke classifies the
+  // outcome with Wave 1C's evidence policy; 'uncertain' pauses the goal.
+  let goalOperation = null;
+  if (goalId && executionGate.isAutonomous(ctx) && goals && typeof goals.beginGoalOperation === 'function') {
+    try { goalOperation = goals.beginGoalOperation(goalId, decision); } catch (_) { goalOperation = null; }
+    if (goalOperation && goalOperation.blocked) {
+      gate.release(); // the reservation was taken above; nothing will be invoked
+      bus.emit('action.blocked', Object.assign({}, decision, { reason: 'goal-operation-uncertain', goalId, traceId: ctx.traceId || null }));
+      return { ok: false, result: 'goal-operation-uncertain', notExecuted: true, reason: 'goal-operation-uncertain' };
+    }
+  }
+
   // 2. Dispatch
   // BUG-398 row 13: `channel` rides along so an effector can tell WHICH surface
   // is calling it. The audit line below has always recorded it (as `actor`);
@@ -146,6 +162,11 @@ async function dispatchAction(decision, ctx) {
         // outcome under the same id as this call's Audit row (send-fence.js).
         traceId: ctx.traceId || null });
   } catch (err) {
+    // A throw proves nothing about the world: settle the goal operation as
+    // uncertain (1C's classify) before the reservation is released.
+    if (goalOperation && goalOperation.operationId && goals && typeof goals.settleGoalOperation === 'function') {
+      try { goals.settleGoalOperation(goalId, goalOperation.operationId, { ok: false, error: (err && err.message) || String(err) }); } catch (_) {}
+    }
     // Work that started is charged once, and its reservation is released, so a
     // throw can neither leak capacity nor run free.
     if (gate.reserved && goalId && goals && typeof goals.debitBudget === 'function') {
@@ -153,6 +174,13 @@ async function dispatchAction(decision, ctx) {
     }
     gate.release();
     throw err;
+  }
+
+  // Wave 1.5A: settle the goal-level operation receipt from the dispatch
+  // evidence. confirmed / proven-not-applied resolve it; uncertain pauses the
+  // goal with reason 'operation-uncertain' so the operator can resume (= retry).
+  if (goalOperation && goalOperation.operationId && goals && typeof goals.settleGoalOperation === 'function') {
+    try { goals.settleGoalOperation(goalId, goalOperation.operationId, result); } catch (_) {}
   }
 
   // REMEDIATION P2-12: the one per-turn correlation id already threaded
