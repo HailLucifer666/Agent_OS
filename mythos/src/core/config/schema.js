@@ -600,6 +600,10 @@ const SCHEMA = {
   // Server rate limiting + WS origin allowlist
   RATE_LIMIT_GLOBAL:           { type: 'number', default: 240, min: 1 },
   RATE_LIMIT_EXPENSIVE:        { type: 'number', default: 8,   min: 1 },
+  // Issue #221: trusted reverse-proxy hops (0 = none, the default). Set 1 behind
+  // Render's proxy so req.ip (rate-limit key) and req.secure (Secure cookie) follow
+  // the proxy chain; with 0, X-Forwarded-For / X-Forwarded-Proto are ignored.
+  TRUST_PROXY_HOPS:            { type: 'number', default: 0, min: 0, max: 10 },
   ALLOWED_ORIGINS:             { type: 'string', default: '' }, // comma-sep WS/CORS allowlist
 
   // Cortex drain cap per tick (the 50-per-tick perception cap, §11.1)
@@ -636,9 +640,8 @@ const SCHEMA = {
   // verification). v1 is allowlist + timeout, NOT a full sandbox. Empty
   // allowlist → fail-closed ('run_command disabled — set RUN_COMMAND_ALLOWLIST').
   // Format: 'cmd:arg,arg;cmd2:arg;cmd3' (semicolons between commands, colon
-  // precedes a command's allowed arguments — EVERY argument, flag or
-  // positional, must be listed; a bare entry accepts no arguments). Keep
-  // minimal; never allow sh/bash/cmd/powershell.
+  // precedes a command's allowed arguments — EVERY argument, flag or positional,
+  // must be listed; a bare entry accepts no arguments). Keep minimal; never allow sh/bash/cmd/powershell.
   RUN_COMMAND_ALLOWLIST:       { type: 'string', default: '' },
   RUN_COMMAND_TIMEOUT_MS:      { type: 'number', default: 60000, min: 1000 },
 

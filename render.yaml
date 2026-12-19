@@ -55,6 +55,12 @@ services:
       # app at all; the schema default is 127.0.0.1.
       - key: MYTHOS_BIND
         value: "0.0.0.0"
+      # Issue #221: Render terminates TLS and proxies one hop in front of the
+      # app. Trust exactly that hop so the rate-limit key is the client address
+      # (not the shared proxy IP) and req.secure follows X-Forwarded-Proto
+      # (Secure session cookie behind the TLS terminator).
+      - key: TRUST_PROXY_HOPS
+        value: "1"
       - key: MYTHOS_NAME
         value: "MYTHOS"
       - key: LOG_LEVEL

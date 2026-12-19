@@ -71,7 +71,7 @@ const {
 
 // B3 (2026-08-12 diagnosis, G4): reuse voice-agent.js's own NEGATIVE_RE rather
 // than keep a second, driftable copy of the same regex in this module.
-const { NEGATIVE_RE } = require('./voice-agent'); const untrustedContent = require('./untrusted-content'); // issue #226: origin-label every Live tool response
+const { NEGATIVE_RE } = require('./voice-agent'); const untrustedContent = require('./untrusted-content'); const logRedact = require('../log-redact'); // issues #225/#226: origin-label every Live tool response; args hashed in logs
 
 
 function createLiveToolAdapter(deps) {
@@ -640,7 +640,7 @@ function createLiveToolAdapter(deps) {
       // status string, since both mean the same thing to the model: nothing
       // ran a second time.
       if (isDuplicateSignature(myGeneration, call.name, call.args || {})) {
-        logger.info('live.duplicate-tool-call-signature', { tool: call.name, args: call.args || {} });
+        logger.info('live.duplicate-tool-call-signature', { tool: call.name, argsHash: logRedact.hashArgs(call.args || {}) }); // issue #225: args hashed, never logged raw
         responses.push({ id: call.id, name: call.name, response: {
           status: 'duplicate-suppressed',
           message: 'You already issued this exact call earlier in this turn. It was NOT run a second ' +

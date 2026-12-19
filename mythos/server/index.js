@@ -30,9 +30,9 @@ const { snapshotSystemMetrics } = require('./routes/system');
 const spend = require('../src/core/brain/spend');
 const { dispatchAction: sharedDispatch } = require('../src/core/effectors/dispatch-action');
 const { reasonText } = require('../src/core/util/reason-text');
-// A2: reuse credential-scanner's curated pattern list (single source of truth)
-// to scrub secret-shaped values out of the client-bound log copy.
-const { _PATTERNS: LOG_SECRET_PATTERNS } = require('../src/core/effectors/credential-scanner');
+// Issue #225: redaction (moved out of this file) now runs inside logger.emit
+// before ANY write as well as on the relay copy — see src/core/log-redact.js.
+const { redactLogEntry } = require('../src/core/log-redact');
 // S2S (V2 §6-§10, merged-order step 4, Phase 5 wiring): Gemini Live transport,
 // hub->functionDeclarations conversion, and the tool-adapter safety seam.
 const { createLiveSession } = require('../src/core/voice/live-session');
@@ -132,70 +132,10 @@ function recallWithTimeout(promise, ms) {
   ]);
 }
 
-// A2 — logger redaction at the WS relay choke point. The onLog relay below is
-// the ONE seam feeding both broadcastAll({type:'log'}) and pushReplay('log'),
-// so scrubbing here covers every live client AND the replay buffer in a single
-// place. stdout/container logging is untouched: logger.js writes its own line
-// to stdout before notifying listeners, and redactLogEntry returns a NEW object
-// (never mutates the entry), so the operator still sees the full record.
-//
-// Key-name list duplicated from src/core/memory/audit-writer.js's REDACT_KEYS
-// (closure-scoped there, not exported; hoisting it would be a refactor the task
-// brief explicitly discourages). Keep the two lists in sync. Value patterns are
-// NOT duplicated — they reuse credential-scanner's exported _PATTERNS so there
-// is one source of truth. Over-matching (e.g. a benign 'token' substring) is
-// acceptable: redaction errs safe.
-//
-// PINNED DISPOSITION (2026-08-17 review): the substring semantics STAY, and the
-// list is deliberately NOT narrowed. Reviewed because 'session' and 'token' are
-// the kind of words that appear in ordinary diagnostic field names, so the
-// over-match risked the failure mode that matters most here — a fix that hides
-// the evidence trail (rules/core.md §11.2). Three things settled it:
-//   * Measured, not assumed: a sweep of every real logger/anomaly payload key in
-//     src/ + server/ found exactly ONE collateral key, `sessionsClosed`, a
-//     counter that nothing read programmatically. It is now `closedCount`.
-//   * audit-writer.js's REDACT_KEYS is byte-identical AND matches by substring
-//     too. Narrowing one list would leave two redaction rules with different
-//     semantics, which is strictly worse than one over-broad rule — the comment
-//     above already asks for them to be kept in sync.
-//   * The blast radius is one frame type. redactLogEntry is applied only to the
-//     logger.onLog relay, not to /api responses or any other WS frame.
-// So the enforcement is a gate, not a narrower list:
-// test/log-redaction-collateral.test.js sweeps the real emitters and fails when a
-// NEW payload key would be swallowed — the drift becomes a red commit instead of
-// something noticed by eye months later. If a future key legitimately collides,
-// rename the key; do not narrow this list without also narrowing audit-writer's.
-const LOG_REDACT_KEYS = ['apiKey', 'api_key', 'token', 'authorization', 'password', 'secret', 'cookie', 'credential', 'session'];
-
-function redactLogValue(str) {
-  for (let i = 0; i < LOG_SECRET_PATTERNS.length; i++) {
-    const re = LOG_SECRET_PATTERNS[i].re;
-    re.lastIndex = 0; // patterns carry the global flag; reset before each use
-    str = str.replace(re, '[REDACTED]');
-  }
-  return str;
-}
-
-// Recursive copy-and-redact. Bounded by credential-scanner's depth cap (5) so a
-// pathological/circular object cannot stall the hot log path.
-function redactLogEntry(obj, depth) {
-  depth = depth || 0;
-  if (depth > 5) return obj;
-  if (typeof obj === 'string') return redactLogValue(obj);
-  if (Array.isArray(obj)) return obj.map((item) => redactLogEntry(item, depth + 1));
-  if (!obj || typeof obj !== 'object') return obj;
-  const copy = {};
-  const keys = Object.keys(obj);
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i];
-    if (LOG_REDACT_KEYS.some((r) => k.toLowerCase().includes(r.toLowerCase()))) {
-      copy[k] = '[REDACTED]';
-    } else {
-      copy[k] = redactLogEntry(obj[k], depth + 1);
-    }
-  }
-  return copy;
-}
+// A2 (2026-08-17) / issue #225 (2026-12-19): redaction now lives in
+// src/core/log-redact.js and runs inside logger.emit before any write
+// (stdout/container logs included); the relay below still calls the same
+// redactLogEntry on the client-bound copy (idempotent once redacted).
 
 function createServer(deps) {
   const bus = deps.bus;
@@ -722,66 +662,30 @@ function createServer(deps) {
   // The function bodies are unchanged; see that file for the two policies.
   const { sanitizeErrorForClient, sanitizeRestError } = require('./sanitize-error');
 
-  const app = express();
+  const app = express(); if (config.TRUST_PROXY_HOPS > 0) app.set('trust proxy', config.TRUST_PROXY_HOPS); // issue #221: req.ip (rate-limit key) + req.secure follow the trusted proxy hops
   app.use((req, res, next) => { req.id = crypto.randomUUID(); next(); });
 
-  // H7 (security audit, 2026-08-08) — no Content-Security-Policy anywhere in
-  // the response pipeline. Not independently exploitable today (no
-  // reflected-XSS route was found), but it is the layer that would have
-  // contained a B2-style key-theft chain — an attacker-influenced string
-  // (open_web/model output) becoming script instead of just being displayed.
-  //
-  // Two headers, split deliberately after grepping ui/public/js for every
-  // pattern that would make a strict policy break the HUD:
-  //
-  // 1. ENFORCING now, narrow, and verified safe: no <base>/<object>/<embed>
-  //    exists anywhere in the HUD, and nothing legitimately frames it from
-  //    another origin. These three directives cost the app nothing.
-  // 2. REPORT-ONLY, broader, for everything that CANNOT be safely turned on
-  //    yet without breaking a real, documented feature:
-  //      - style-src needs 'unsafe-inline': views/conversation.js sets
-  //        element.style.cssText directly, which CSP treats as inline style
-  //        with no nonce mechanism for JS-set style attributes.
-  //      - frame-src has to stay wide open (https:/http:): views/web-panel.js
-  //        embeds ARBITRARY URLs from the open_web tool (YouTube videos and
-  //        general web pages) — that is the feature, not a bug, and no scoped
-  //        allowlist can express "any URL the operator asked to open."
-  //      - connect-src needs the two geo-IP fallback hosts
-  //        widgets/kinds/weather.js calls directly from the browser
-  //        (ipapi.co, ip-api.com).
-  //    script-src itself DID come back clean — no eval()/new Function() and
-  //    no inline <script>/on*= handlers exist anywhere in ui/public/js or
-  //    index.html — so it rides along in the report-only line as 'self'
-  //    'wasm-unsafe-eval' (the latter only for onnxruntime-web's WASM
-  //    compile step, ui/public/js/voice/{wakeword,silero-vad}.js) to observe
-  //    whether anything trips it before it is ever made enforcing for real.
-  //
-  // UNVERIFIED, left alone rather than guessed at: no COOP/COEP headers are
-  // set here (deliberately — they would break web-panel's third-party iframe
-  // embeds by requiring every framed origin to opt in), so onnxruntime-web's
-  // cross-origin-isolation-gated threaded WASM variant should never be
-  // selected — matching today's un-isolated behaviour either way, but not
-  // independently re-verified by this change.
+  // H7 (2026-08-08) / issue #219 (2026-12-19): ONE enforcing policy. It used to
+  // be split into a narrow enforcing header plus a broad REPORT-ONLY one while
+  // directives were unverified. Each was audited before promotion (grep of
+  // ui/public + index.html):
+  //   - script-src 'self' 'wasm-unsafe-eval': no eval/new Function, no inline
+  //     <script>, no on*= handlers exist; the wasm grant is onnxruntime-web's
+  //     WASM compile (voice wakeword/vad).
+  //   - style-src keeps 'unsafe-inline': views/conversation.js sets cssText.
+  //   - frame-src stays https: http:: views/web-panel.js embeds open_web URLs.
+  //   - connect-src adds the weather widgets' hosts: api.bigdatacloud.net,
+  //     api.open-meteo.com (alongside the geo-IP hosts).
+  //   - media-src adds data:: voice-loop/voice-picker play new Audio('data:').
   function setCspHeaders(req, res, next) {
-    res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
-    res.setHeader(
-      'Content-Security-Policy-Report-Only',
-      "default-src 'self'; " +
-      "script-src 'self' 'wasm-unsafe-eval'; " +
-      "style-src 'self' 'unsafe-inline'; " +
-      "img-src 'self' data: blob: https: http:; " +
-      "media-src 'self' blob:; " +
-      "font-src 'self'; " +
-      "worker-src 'self' blob:; " +
-      "connect-src 'self' ws: wss: https://ipapi.co https://ip-api.com http://ip-api.com; " +
-      "frame-src https: http:; " +
-      "object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
-    );
+    // Single-line literal on purpose: preview-isolation.test.js reads this
+    // policy with a source regex to compare the global CSP to the preview CSP.
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' blob: data:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' ws: wss: https://ipapi.co https://ip-api.com http://ip-api.com https://api.bigdatacloud.net https://api.open-meteo.com; frame-src https: http:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
     next();
   }
   app.use(setCspHeaders);
 
-  app.use(express.json({ limit: '1mb' }));
+  const jsonBody = express.json({ limit: '1mb' }); // issue #203: body parsing moved AFTER the /api origin + rate-limit + auth guards (below)
 
   // BUG-337: DNS-rebinding guard — implementation in boot-guards.js; loopback binds only (behind a proxy Host IS foreign and tokens are mandatory anyway).
   const { createLoopbackHostGuard } = require('../src/core/server/boot-guards.js');
@@ -891,7 +795,7 @@ function createServer(deps) {
   app.use('/api', clearLegacyCookies);
   app.use('/api', (req, res, next) => {
     if (AUTH_EXEMPT_PATHS.has(req.path)) return next();
-    return requireToken(req, res, next);
+    return requireToken(req, res, () => jsonBody(req, res, next)); // issue #203: body is parsed only after auth passes
   });
   // BUG-317: a signed artifact link substitutes for the bearer token.
   app.use('/vault/builds', crossOriginGuard);

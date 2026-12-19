@@ -22,6 +22,11 @@
 
 const { createLimiter } = require('../rate-limit');
 const { SESSION_COOKIE, LEGACY_COOKIES, readCookie } = require('../credentials');
+const express = require('express');
+
+// Issue #203: the exempt login route parses its own body, AFTER the tight
+// exchange limiter — a flooded or malformed body never reaches the parser first.
+const parseJson = express.json({ limit: '1mb' });
 
 // Deliberately tight, and deliberately not a lockout. The token is boot-checked
 // for >=16 chars of real entropy (boot-guards.js), so 5 guesses/min is not a
@@ -61,7 +66,7 @@ function mountAuthRoutes(app, deps) {
 
   // ---- POST /api/auth/session { token } — exempt from the /api gate (it IS
   // the way in), rate-limited on its own. ----
-  app.post('/api/auth/session', exchangeLimit, (req, res) => {
+  app.post('/api/auth/session', exchangeLimit, parseJson, (req, res) => {
     if (!authToken || !sessions) {
       return res.status(404).json({ error: 'No MYTHOS_AUTH_TOKEN is configured for this deployment.' });
     }
