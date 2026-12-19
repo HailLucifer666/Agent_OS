@@ -394,13 +394,18 @@ test('expiring the leftover prompt of an approved stage neither rejects nor cras
   // the record but leaves the registry's checkpoint pending. On expiry the old
   // sweep called onReject with an invalid transition, the promise was never
   // awaited, and crash-handlers.js exits(1) on an unhandled rejection.
-  const h = fixture(t, { checkpointTtlMs: 60 });
+  // A 60 ms TTL raced the approve call itself under full-suite load (the
+  // proof's expiresAt is minted when parked): the transition was refused with
+  // "Stage approval requires the pending checkpoint" before the sweep ever ran
+  // (hook failure 2026-12-20). A 1 s TTL leaves the approve call ample room and
+  // the wait below runs to the persisted expiry instant rather than a guess.
+  const h = fixture(t, { checkpointTtlMs: 1000 });
   const checkpoint = await park(h);
   const accepted = await h.manager.engagement.transition(h.id, 'approve', { checkpointId: checkpoint.id });
   assert.equal(accepted.status, 'EXECUTING');
   await waitFor(() => h.engagementStore.read(h.id).status === 'COMPLETED');
 
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await new Promise((resolve) => setTimeout(resolve, Math.max(0, checkpoint.expiresAt - Date.now() + 20)));
   assert.equal(h.checkpoints.sweep(), 1);
   await new Promise((resolve) => setTimeout(resolve, 10));
 

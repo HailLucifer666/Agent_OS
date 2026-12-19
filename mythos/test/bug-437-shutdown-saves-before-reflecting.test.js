@@ -135,6 +135,22 @@ describe('BUG-437 — the saving steps run first and cannot be held hostage', ()
     assert.equal(completeLine(r).clean, false, 'complete alone must not read as success');
   });
 
+  test('(c2) the hard-exit backstop cannot fire after the sequence finished, even when the loop stalled past it', async () => {
+    // Flake seen under full-suite load (2026-12-20): the sequence cleared the
+    // hard-exit timer only AFTER its setImmediate yield, so when a stalled loop
+    // made the step deadline (350 ms) and the backstop (400 ms) due in one
+    // timers phase, proc.exit(1) fired on an already-finished shutdown.
+    const { lc, r, proc } = lifecycle();
+    lc.registerShutdownStep('stuck', never);
+    const p = lc.shutdown(400);
+    await wait(330);
+    const until = Date.now() + 120;
+    while (Date.now() < until) { /* block the loop past the backstop */ }
+    await within(p, 1500, HELD);
+    assert.deepEqual(proc.exits, [], 'the backstop is disarmed when the sequence finishes, not after the next yield');
+    assert.equal(completeLine(r).clean, false, 'the stalled step still makes the sequence unclean');
+  });
+
   test('ADJACENT: healthy steps are all ok, complete says clean:true', async () => {
     const { lc, r } = lifecycle();
     lc.registerShutdownStep('one', () => {});

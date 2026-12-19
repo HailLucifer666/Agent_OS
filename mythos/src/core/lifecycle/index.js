@@ -145,8 +145,13 @@ function createLifecycle({ bus, logger, config, proc: injectedProc, shutdownRese
       for (let i = 0; i < shutdownSteps.length; i++) {
         outcomes.push(await runBounded(shutdownSteps[i].name, shutdownSteps[i].fn, deadline - Date.now()));
       }
-      await new Promise(function(resolve) { setImmediate(resolve); });
+      // The steps are finished: disarm the hard-exit backstop BEFORE the
+      // setImmediate yield. Clearing it after the yield let a stalled event
+      // loop (step deadline and backstop due in one timers phase) fire
+      // proc.exit(1) on a shutdown that had already completed (BUG-437 (c2),
+      // 2026-12-20).
       if (shutdownTimer) clearTimeout(shutdownTimer);
+      await new Promise(function(resolve) { setImmediate(resolve); });
       state = 'dead';
       const notOk = outcomes.filter(function(o) { return o.status !== 'ok'; });
       // `complete` alone is not success: `clean` says whether every step finished.
