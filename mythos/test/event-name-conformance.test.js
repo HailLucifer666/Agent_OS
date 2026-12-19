@@ -92,6 +92,7 @@ const ALLOWED_EVENTS = new Set([
   'goal.budget-debited',
   'goal.completed',     // V3 (Phase 4): autonomous completion + distillation trigger
   'goal.tier-granted',  // 2026-07-31 security fix: records WHICH tools a T3 grant covers
+  'goal.operation-uncertain', // Wave 1.5A (2026-12-20): an abandoned goal dispatch left the goal paused for the operator
 
   // mission.* (P11 — mission orchestrator)
   'mission.update',

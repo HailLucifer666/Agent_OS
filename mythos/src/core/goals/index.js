@@ -47,6 +47,8 @@ const GOAL_TOKEN_BUDGET_FALLBACK = 250000;
 
 function createGoalSystem({ fs, config, bus, memory, brain }) {
   var goals = new Map(); // id -> goal record (in-memory index)
+  // Wave 1.5A goal-level operation receipts (durable identity + uncertainty).
+  var goalOps = require('./goal-operations').createGoalOperations({ goals: goals, saveGoal: saveGoal, bus: bus });
 
   function nextId() {
     return 'goal-' + crypto.randomUUID();
@@ -104,6 +106,7 @@ function createGoalSystem({ fs, config, bus, memory, brain }) {
       updated[key] = patch[key];
     }
     updated.updatedAt = Date.now();
+    goalOps.onStatusChange(goal, updated); // activating a paused goal = operator retry
     goals.set(id, updated);
     saveGoal(id);
     if (bus) bus.emit('goal.updated', { id: id, status: updated.status, title: updated.title });
@@ -634,20 +637,11 @@ function createGoalSystem({ fs, config, bus, memory, brain }) {
   }
 
   // Phase 4 / Area A (B-3): advance the plan queue after a step finishes.
-  // Called by dispatchAction once the action outcome is recorded. Marks the
-  // current 'executing' step done|failed and clears the queue if every step
-  // has resolved (so plan() will re-plan fresh next tick).
-  // `unverified` is the evidence contract's third outcome (see
-  // effectors/dispatch-action.js): the effector returned ok:true but could NOT
-  // prove the world changed. It must resolve the step WITHOUT scoring it —
-  // 'done' would launder an unproven action into a success, and 'failed' would
-  // (wrongly) charge failCount and trip distillFailureIntoLesson below. It must
-  // also not be left 'pending': plan() dispatches the first pending step every
-  // tick, so leaving it pending re-runs a real world-changing action (typing,
-  // clicking) forever. Hence a third terminal status, counted as resolved by
-  // the allDone sweep but excluded from every failure signal.
-  // Wave 1.5A: `abortedInFlight` is the fourth resolution — see
-  // goals/plan-step-status.js for why it is neither 'failed' nor 'unverified'.
+  // `unverified` (evidence contract, dispatch-action.js) resolves the step
+  // WITHOUT scoring it — 'done' launders an unproven action, 'failed' charges
+  // failCount, 'pending' re-dispatches the action every tick. Third terminal
+  // status: counted resolved by allDone, excluded from failure signals.
+  // Wave 1.5A: `abortedInFlight` is the fourth resolution (plan-step-status.js).
   function markPlanStepDone(goalId, success, unverified, abortedInFlight) {
     var goal = goals.get(goalId);
     if (!goal || !goal.plan || goal.plan.length === 0) return;
@@ -704,22 +698,11 @@ function createGoalSystem({ fs, config, bus, memory, brain }) {
     if (bus) bus.emit('goal.budget-debited', { id: id, spent: goal.spent });
   }
 
-  // grantTier(id, tier, tools) — record that a human approved `tools` at `tier`
-  // for this goal, so those specific actions don't re-prompt for the rest of the
-  // goal's life.
-  //
-  // SECURITY: `tools` is REQUIRED and the grant is scoped to it. This used to
-  // store a bare `true`, which leash.check() honoured for every tool at that
-  // tier — so approving one Forge build plan silently handed the goal a
-  // standing pass for gmail_send, delete_file, run_command, phone_call and
-  // every other T3 tool that later carried the same goalId (reachable via
-  // engagements' LLM-authored action stages and via cortex's autonomous ticks).
-  // A grant now names what was approved, and nothing else matches.
-  //
-  // Stored as an ARRAY, not a Set: the goal record is persisted as JSON and a
-  // Set serialises to {}. Missing/empty/non-array `tools` grants nothing — the
-  // fail-closed direction, since a grant we cannot describe is a grant we
-  // cannot safely honour.
+  // grantTier(id, tier, tools) — a human approved `tools` at `tier` for this
+  // goal, for the rest of its life. SECURITY: `tools` is REQUIRED and scoped —
+  // a bare `true` used to grant EVERY tool at that tier (one approved Forge
+  // plan handed the goal gmail_send/delete_file/run_command too). An ARRAY, not
+  // a Set (JSON). Missing/empty/non-array grants nothing — fail closed.
   function grantTier(id, tier, tools) {
     var goal = goals.get(id);
     if (!goal) return;
@@ -785,6 +768,7 @@ function createGoalSystem({ fs, config, bus, memory, brain }) {
             // Validate drive against known weights
             if (!DRIVE_WEIGHTS[data.drive]) data.drive = 'user-service';
             goals.set(data.id, data);
+            if (goalOps.onLoad(data)) saveGoal(data.id); // attempted-by-crash -> uncertain, pause active
           }
         } catch (err) { if (bus) bus.emit('health.anomaly', { kind: 'goals-load-corrupt', error: err.message }); }
       }
@@ -818,7 +802,7 @@ function createGoalSystem({ fs, config, bus, memory, brain }) {
     getActive, hasActive, getActiveGoals,
     arbitrate, plan, debitBudget, grantTier,
     complete, markPlanStepDone,
-    init, stats,
+    init, stats, beginGoalOperation: goalOps.begin, settleGoalOperation: goalOps.settle,
     _internal: { DRIVE_WEIGHTS, goalRelevance, goals: function() { return goals; } }
   };
 }
