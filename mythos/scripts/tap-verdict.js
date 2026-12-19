@@ -27,8 +27,13 @@
  * sync-test-count --write would have recorded the smaller count as the baseline.
  *
  * THE RULE. A run is clean only when ALL of these hold:
- *   - the `# fail N` summary is present (a run that died before it is not clean)
+ *   - the TAP summary is complete: # tests, # pass, # fail, # cancelled and
+ *     # skipped are present, and tests === pass + fail + cancelled + skipped + todo
  *   - `# fail` is 0 and `# cancelled` is 0
+ *   - `# skipped` is at or below the explicit bound (default 2 — the
+ *     Chrome-absent browser-extension-dom guards; override with --max-skipped
+ *     or MYTHOS_MAX_SKIPPED). Three fixture-dependent allowlist skips were
+ *     removed in #213 by exercising the real matcher against a synthetic stat.
  *   - no top-level `not ok` line, other than a TODO test point
  *   - the runner's own exit code is 0, when the caller knows it
  *
@@ -54,13 +59,15 @@
  *     stream says otherwise, so no reader of it can tell.
  *
  * Usage:
- *   node --test --test-reporter=tap | node scripts/tap-verdict.js --runner-exit <code>
+ *   node --test --test-reporter=tap | node scripts/tap-verdict.js --runner-exit <code> [--max-skipped N]
  * Exit 0 when clean, 1 when not, 2 on a bad argument.
  *
  * Zero dependencies.
  */
 
 const SUMMARY_FIELDS = ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'];
+const REQUIRED_SUMMARY_FIELDS = ['tests', 'pass', 'fail', 'cancelled', 'skipped'];
+const DEFAULT_MAX_SKIPPED = 2;
 const TOP_LEVEL_NOT_OK = /^not ok\b/;
 const TODO_DIRECTIVE = /(?<!\\)#\s*TODO\b/i;
 
@@ -79,20 +86,38 @@ function topLevelFailures(tap) {
     .map((line) => line.replace(/^not ok\s*\d*\s*-?\s*/, ''));
 }
 
-function readTapVerdict(tap, { runnerExit = null } = {}) {
+function topLevelSkips(tap) {
+  return tap.split(/\r?\n/)
+    .filter((line) => /^ok\b/.test(line) && /#\s*SKIP\b/i.test(line))
+    .map((line) => line.replace(/^ok\s*\d*\s*-?\s*/, '').replace(/\s+#\s*SKIP\b.*$/i, ''));
+}
+
+function readTapVerdict(tap, { runnerExit = null, maxSkipped = DEFAULT_MAX_SKIPPED } = {}) {
   const summary = readSummary(String(tap || ''));
   const failures = topLevelFailures(String(tap || ''));
+  const skips = topLevelSkips(String(tap || ''));
   const reasons = [];
   if (summary.fail === null) reasons.push('no "# fail N" summary line: the suite died before reporting');
+  const missing = REQUIRED_SUMMARY_FIELDS.filter((name) => summary[name] === null);
+  if (missing.length) reasons.push(`incomplete TAP summary: missing ${missing.map((name) => '# ' + name).join(', ')}`);
   if (summary.fail > 0) reasons.push(`${summary.fail} failing test(s)`);
   if (summary.cancelled > 0) reasons.push(`${summary.cancelled} cancelled test(s): a timeout or a failed before() hook`);
+  if (summary.skipped !== null && maxSkipped !== null && summary.skipped > maxSkipped) {
+    reasons.push(`${summary.skipped} skipped test(s), above the allowed maximum of ${maxSkipped}`);
+  }
+  if (missing.length === 0) {
+    const expected = summary.pass + summary.fail + summary.cancelled + summary.skipped + summary.todo;
+    if (summary.tests !== expected) {
+      reasons.push(`inconsistent TAP summary: # tests ${summary.tests} != pass+fail+cancelled+skipped+todo ${expected}`);
+    }
+  }
   if (failures.length) reasons.push(`${failures.length} top-level "not ok" line(s)`);
   if (runnerExit !== null && runnerExit !== 0) reasons.push(`node --test exited ${runnerExit}`);
   const isClean = reasons.length === 0;
   // The run failed and the count says it did not. That is the state in which a
   // count derived from this run is wrong, not merely red.
   const isUncounted = !isClean && summary.fail === 0;
-  return { summary, failures, runnerExit, isClean, isUncounted, reasons };
+  return { summary, failures, skips, runnerExit, isClean, isUncounted, reasons };
 }
 
 function parseRunnerExit(argv) {
@@ -105,12 +130,31 @@ function parseRunnerExit(argv) {
   return Number(raw);
 }
 
+function parseMaxSkipped(argv) {
+  const at = argv.indexOf('--max-skipped');
+  if (at === -1) {
+    const raw = process.env.MYTHOS_MAX_SKIPPED;
+    if (raw === undefined || raw === '') return DEFAULT_MAX_SKIPPED;
+    if (!/^\d+$/.test(String(raw))) {
+      throw new Error(`tap-verdict: MYTHOS_MAX_SKIPPED needs a non-negative integer, got ${JSON.stringify(raw)}`);
+    }
+    return Number(raw);
+  }
+  const raw = argv[at + 1];
+  if (!/^\d+$/.test(String(raw))) {
+    throw new Error(`tap-verdict: --max-skipped needs a non-negative integer, got ${JSON.stringify(raw)}`);
+  }
+  return Number(raw);
+}
+
 const MAX_NAMED = 20;
 
 function main() {
   let runnerExit;
+  let maxSkipped;
   try {
     runnerExit = parseRunnerExit(process.argv.slice(2));
+    maxSkipped = parseMaxSkipped(process.argv.slice(2));
   } catch (err) {
     console.error(err.message);
     process.exit(2);
@@ -118,16 +162,20 @@ function main() {
   const chunks = [];
   process.stdin.on('data', (chunk) => chunks.push(chunk));
   process.stdin.on('end', () => {
-    const verdict = readTapVerdict(Buffer.concat(chunks).toString('utf8'), { runnerExit });
+    const verdict = readTapVerdict(Buffer.concat(chunks).toString('utf8'), { runnerExit, maxSkipped });
     if (verdict.isClean) {
       const s = verdict.summary;
-      console.log(`tap-verdict: clean (tests=${s.tests} pass=${s.pass} fail=0 cancelled=${s.cancelled ?? 0})`);
+      console.log(`tap-verdict: clean (tests=${s.tests} pass=${s.pass} fail=0 cancelled=${s.cancelled ?? 0} skipped=${s.skipped ?? 0})`);
       return;
     }
     console.log(`tap-verdict: NOT CLEAN: ${verdict.reasons.join('; ')}`);
     for (const name of verdict.failures.slice(0, MAX_NAMED)) console.log(`tap-verdict:   not ok - ${name}`);
     if (verdict.failures.length > MAX_NAMED) {
       console.log(`tap-verdict:   ...and ${verdict.failures.length - MAX_NAMED} more`);
+    }
+    for (const name of verdict.skips.slice(0, MAX_NAMED)) console.log(`tap-verdict:   skipped - ${name}`);
+    if (verdict.skips.length > MAX_NAMED) {
+      console.log(`tap-verdict:   ...and ${verdict.skips.length - MAX_NAMED} more skipped`);
     }
     process.exitCode = 1;
   });
@@ -136,4 +184,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { readTapVerdict, readSummary, topLevelFailures, parseRunnerExit };
+module.exports = { readTapVerdict, readSummary, topLevelFailures, topLevelSkips, parseRunnerExit, parseMaxSkipped, DEFAULT_MAX_SKIPPED };

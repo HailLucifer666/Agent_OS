@@ -82,8 +82,7 @@ test('the probe cannot hold the process open', () => {
   const probe = startLoopLagProbe({ logger: fakeLogger(), intervalMs: 20 });
   // An unref'd timer is what keeps a diagnostic from becoming the reason a clean
   // exit hangs — the server child is killed on quit and must actually die.
-  probe.stop();
-  assert.ok(true);
+  assert.doesNotThrow(() => probe.stop());
 });
 
 test('stop() ends the reporting', async () => {
