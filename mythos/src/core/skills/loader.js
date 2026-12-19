@@ -164,6 +164,60 @@ function readAllowlist() {
   return readAllowlistEntries().map(function(e) { return e.name; });
 }
 
+// ---- name validation, path containment and allowlist gate (issue #205) ----
+// Red-team audit H8, 2026-12-17: use_skill is T0 and passed the model-supplied
+// name straight into path.join(). A name of '../outside' escaped every skill
+// root and resolved any reachable directory holding SKILL.md / SKILL-CORE.md;
+// resolveSkillFile(name, relPath) had the same hole through relPath; and none
+// of the read paths consulted skills.allowlist, so any installed skill loaded.
+//
+// Rules now:
+//   1. A skill name is one path segment: [A-Za-z0-9][A-Za-z0-9-]* — the shape
+//      of every entry in skills.allowlist and of personas.js isSafeRole().
+//   2. An asset relPath may use '/' segments; no '..', '.', empty segment,
+//      absolute path, backslash, NUL, or ':' (drive / NTFS alternate stream).
+//   3. Every resolved absolute path must stay under its root (second line of
+//      defence behind the name rule).
+//   4. Reads are allowlist-gated: a name not in skills.allowlist is never
+//      served, installed or not.
+var SKILL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+
+function isSafeSkillName(name) {
+  return typeof name === 'string' && SKILL_NAME_RE.test(name);
+}
+
+function isSafeSkillRelPath(rel) {
+  if (typeof rel !== 'string' || !rel) return false;
+  if (rel.indexOf('\0') !== -1 || rel.indexOf('\\') !== -1 || rel.indexOf(':') !== -1) return false;
+  if (rel.charAt(0) === '/' || path.isAbsolute(rel)) return false;
+  var parts = rel.split('/');
+  for (var i = 0; i < parts.length; i++) {
+    if (!parts[i] || parts[i] === '.' || parts[i] === '..') return false;
+  }
+  return true;
+}
+
+// Resolve segments under root and refuse anything that leaves it. Returns ''
+// when the result would not be inside root.
+function containedPath(root, segments) {
+  var base = path.resolve(root);
+  var full = path.resolve.apply(path, [base].concat(segments));
+  var prefix = base.charAt(base.length - 1) === path.sep ? base : base + path.sep;
+  if (full === base || full.indexOf(prefix) !== 0) return '';
+  return full;
+}
+
+// Read fresh every call: the allowlist is human-edited and tests swap it
+// through the _ALLOWLIST_PATH seam. Membership is exact.
+function isAllowlisted(name) {
+  if (!isSafeSkillName(name)) return false;
+  var entries = readAllowlistEntries();
+  for (var i = 0; i < entries.length; i++) {
+    if (entries[i].name === name) return true;
+  }
+  return false;
+}
+
 // Minimal YAML frontmatter parser: extract `name` and `description` from the
 // ---delimited block at the top of a SKILL.md. No dep — the frontmatter is
 // flat key:value, not nested.
@@ -222,16 +276,20 @@ function exists(p) {
 
 // Repo-vendored first (fresh-clone determinism), then each external root in
 // order. Returns the LAST candidate when nothing exists, so callers that read
-// it get a sensible ENOENT path rather than ''.
+// it get a sensible ENOENT path rather than ''. '' when the name is not safe
+// or not in the allowlist (issue #205).
 function skillPath(name) {
-  var local = path.join(REPO_SKILLS_DIR, name, 'SKILL.md');
-  if (exists(local)) return local;
+  if (!isAllowlisted(name)) return '';
+  var local = containedPath(REPO_SKILLS_DIR, [name, 'SKILL.md']);
+  if (local && exists(local)) return local;
   var roots = externalSkillRoots();
   for (var i = 0; i < roots.length; i++) {
-    var candidate = path.join(roots[i], name, 'SKILL.md');
-    if (exists(candidate)) return candidate;
+    var candidate = containedPath(roots[i], [name, 'SKILL.md']);
+    if (candidate && exists(candidate)) return candidate;
   }
-  return roots.length ? path.join(roots[roots.length - 1], name, 'SKILL.md') : local;
+  if (!roots.length) return local;
+  var last = containedPath(roots[roots.length - 1], [name, 'SKILL.md']);
+  return last || local;
 }
 
 // Resolve a skill's directory. Repo-local (mythos/skills/<name>/) is checked
@@ -242,12 +300,13 @@ function skillPath(name) {
 // skill directory. For locating runnable assets prefer resolveSkillFile() below,
 // which checks every location for the specific file. Returns '' if no dir exists.
 function skillDir(name) {
-  var local = path.join(REPO_SKILLS_DIR, name);
-  if (exists(local)) return local;
+  if (!isAllowlisted(name)) return '';
+  var local = containedPath(REPO_SKILLS_DIR, [name]);
+  if (local && exists(local)) return local;
   var roots = externalSkillRoots();
   for (var i = 0; i < roots.length; i++) {
-    var external = path.join(roots[i], name);
-    if (exists(external)) return external;
+    var external = containedPath(roots[i], [name]);
+    if (external && exists(external)) return external;
   }
   return '';
 }
@@ -265,11 +324,15 @@ function skillDir(name) {
 // skillPath/skillDir): the vendored copies are deliberately essence-only, so a
 // real installed skill's tooling should win when it exists.
 function resolveSkillFile(name, relPath) {
+  if (!isAllowlisted(name) || !isSafeSkillRelPath(relPath)) return '';
+  var segs = [name].concat(relPath.split('/'));
   var roots = externalSkillRoots();
   for (var i = 0; i < roots.length; i++) {
-    if (exists(path.join(roots[i], name, relPath))) return path.join(roots[i], name);
+    var external = containedPath(roots[i], segs);
+    if (external && exists(external)) return containedPath(roots[i], [name]);
   }
-  if (exists(path.join(REPO_SKILLS_DIR, name, relPath))) return path.join(REPO_SKILLS_DIR, name);
+  var local = containedPath(REPO_SKILLS_DIR, segs);
+  if (local && exists(local)) return containedPath(REPO_SKILLS_DIR, [name]);
   return '';
 }
 
@@ -367,13 +430,18 @@ var ESSENCE_ONLY_NOTICE =
 
 function loadContent(name) {
   if (!name) return null;
+  // Issue #205: the allowlist is the boundary, not a hint. A non-listed or
+  // malformed name is never read from disk.
+  if (!isAllowlisted(name)) return null;
   try {
     var raw = fs.readFileSync(skillPath(name), 'utf8');
     // Strip frontmatter for prompt injection — the body is the guidance.
     return raw.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '').trim();
   } catch (_) { /* no SKILL.md anywhere — fall through to the vendored essence */ }
   try {
-    var core = fs.readFileSync(path.join(REPO_SKILLS_DIR, name, 'SKILL-CORE.md'), 'utf8');
+    var corePath = containedPath(REPO_SKILLS_DIR, [name, 'SKILL-CORE.md']);
+    if (!corePath) return null;
+    var core = fs.readFileSync(corePath, 'utf8');
     var body = core.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '').trim();
     return body ? ESSENCE_ONLY_NOTICE + '\n\n' + body : null;
   } catch (_) {
@@ -402,14 +470,22 @@ var ESSENCE_FALLBACK_CHARS = 4000;
 // hard failure).
 function loadEssence(name) {
   if (!name) return null;
+  // Issue #205: allowlist-gated like loadContent — an unlisted installed skill
+  // must not reach a build prompt either.
+  if (!isAllowlisted(name)) return null;
   try {
-    var raw = fs.readFileSync(path.join(REPO_SKILLS_DIR, name, 'SKILL-CORE.md'), 'utf8');
-    return raw.trim();
+    var corePath = containedPath(REPO_SKILLS_DIR, [name, 'SKILL-CORE.md']);
+    if (corePath) {
+      var raw = fs.readFileSync(corePath, 'utf8');
+      return raw.trim();
+    }
   } catch (_) { /* no vendored essence — try the installed skill itself */ }
   try {
     var dir = resolveSkillFile(name, 'SKILL.md');
     if (!dir) return null;
-    var full = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
+    var fullPath = containedPath(dir, ['SKILL.md']);
+    if (!fullPath) return null;
+    var full = fs.readFileSync(fullPath, 'utf8');
     // Drop frontmatter: it is metadata for the loader, not guidance for a build.
     var body = full.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '').trim();
     if (!body) return null;
@@ -447,6 +523,8 @@ module.exports = {
   skillDir: skillDir,
   skillFileExists: skillFileExists,
   resolveSkillFile: resolveSkillFile,
+  isSafeSkillName: isSafeSkillName,
+  isAllowlisted: isAllowlisted,
   // Where Mythos actually looks for external skills, in order. Exported as a
   // first-class diagnostic: the 2026-07-31 bug was invisible precisely because
   // nothing could report the searched roots.
