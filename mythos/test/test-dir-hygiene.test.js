@@ -32,6 +32,7 @@ const ALLOWLIST = new Set([
   'helpers/launch-resolve.js', // B2a: a pure resolve_app reply for pc-child stubs; starts nothing.
   'fixtures/stub-mcp-server.js',
   'fixtures/browser-native-protocol.js', // Pure framing oracle; importing never opens pipes or processes.
+  'engagements/wave1c-helpers.js', // Wave 1C: pure store/dispatch fixtures for the receipt tests; importing starts nothing.
   'eval/routing.eval.js',
   'eval/memory-impact.eval.js',
 ]);

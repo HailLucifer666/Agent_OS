@@ -257,10 +257,11 @@ describe('(2) the matrix: every way a goal can become active, and every way work
   //                                   volume ducking, boot briefing read, hotkey, media widget: operator/UI events
   //   voice/live-tool-adapter.js, authority-gate.js   operator voice, consent-bound
   //   sensors/reminder-sensor.js      a reminder the operator set, fires while the app runs, leash-checked
-  //   engagements/executor.js (1), engagements/verification-checks.js (1)
+  //   engagements/action-stage.js (2), engagements/verification-checks.js (1)
   //                                   an engagement the operator approved (state machine 'approve'); re-armed at
   //                                   boot only from EXECUTING/AWAITING_STAGE_APPROVAL. NOT checked against goal status.
-  //                                   (Stage 1A moved the command-verification dispatch into verification-checks.js.)
+  //                                   (Stage 1A moved command verification to verification-checks.js; Wave 1C moved
+  //                                   the action dispatch to action-stage.js.)
   //   desktop/runtime.js              an observed desktop task the operator's voice started
   //   effectors/from-spotify.js       a spoken Spotify action
   //   main.js                         the Gmail unread poll (a read, T1)
@@ -271,7 +272,7 @@ describe('(2) the matrix: every way a goal can become active, and every way work
     'src/core/cortex/index.js': 2,
     'src/core/desktop/runtime.js': 1,
     'src/core/effectors/from-spotify.js': 1,
-    'src/core/engagements/executor.js': 1,
+    'src/core/engagements/action-stage.js': 2,
     'src/core/engagements/verification-checks.js': 1,
     'src/core/sensors/reminder-sensor.js': 1,
     'src/core/voice/authority-gate.js': 1,

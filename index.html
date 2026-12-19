@@ -6342,18 +6342,32 @@
           "evidence": "[FILED 2026-10-06 from the attended run] Two calls with no attempt line in one session. Remaining evidence: a repeat, and the adapter trace.",
           "source": "mythos/src/core/voice/live-tool-adapter.js (think_deeply)"
         }
+      },
+      {
+        "n": 484,
+        "shape": "entry",
+        "state": "open",
+        "title": "a confirm-parked action stage is repaired and re-run instead of waiting for the operator, then blocks on an exhausted budget (filed 2026-12-05)",
+        "detail": {
+          "cause": "The runner has no branch for \"this stage is waiting on a human\", only for success and failure. Wave 1C added the analogous `reconciliationRequired` branch for uncertain actions; the confirm path predates it and was never given one."
+        },
+        "campaign": {
+          "disposition": "blocked",
+          "evidence": "[FILED 2026-12-05 by source inspection during Wave 1C] A confirm-parked action stage returns ok:false with parked:true; runStages reads only outcome.ok, so the stage is recorded failed, transitioned to REPAIRING and re-run, recreating the confirm request and burning the repair budget until BLOCKED. Remaining evidence: the operator-present tier-3 confirm path on a running build.",
+          "source": "mythos/src/core/engagements/action-stage.js; mythos/src/core/engagements/executor.js"
+        }
       }
     ],
     "counts": {
       "verified": 93,
       "fixed": 182,
-      "open": 39,
+      "open": 40,
       "coded": 9,
       "diagnosed": 1,
       "duplicate": 2,
       "unrecorded": 0
     },
-    "total": 326,
+    "total": 327,
     "openDeclared": [
       274,
       275,
@@ -6393,7 +6407,8 @@
       473,
       476,
       477,
-      478
+      478,
+      484
     ],
     "pointerOnly": 11,
     "generatedFrom": "BUGS.md"

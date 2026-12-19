@@ -175,7 +175,7 @@ describe('phase5/engagement verification repair', () => {
     }
   });
 
-  it('a failed repair re-run blocks the engagement instead of leaving it EXECUTING', async () => {
+  it('a verification repair that keeps failing blocks at the repair cap without replaying the landed action', async () => {
     let actionCalls = 0;
     const dispatch = async function (decision) {
       if (decision.tool === 'flaky_action') {
@@ -193,16 +193,91 @@ describe('phase5/engagement verification repair', () => {
       await h.executor.runEngagement(id);
 
       const final = h.store.read(id);
-      assert.equal(final.status, 'BLOCKED', 'on-disk status after the repair re-run itself failed');
+      assert.equal(final.status, 'BLOCKED', 'on-disk status after the repair budget is spent');
 
+      // Wave 1C: the action that already landed is skipped on the repair re-run
+      // (its receipt is confirmed), so the re-run fails on verification again
+      // until the repair budget is spent. The block comes from the repair cap.
+      assert.equal(actionCalls, 1, 'a confirmed action is not replayed by a verification repair');
       const blocked = h.bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
       assert.equal(blocked.length, 1,
         'one block, one event: the BLOCKED transition publishes it, blockEngagement must not publish a second');
       assert.equal(blocked[0].payload.committed, true, 'the committed record holds the block');
-      assert.equal(blocked[0].payload.reason, 'verification could not be repaired');
+      assert.equal(blocked[0].payload.reason, 'no repairs remaining');
     } finally {
       cleanupVaultDir(h.dir);
     }
+  });
+
+  it('a failed verification repair re-run blocks with "verification could not be repaired" (legacy store: no plan revisions)', async () => {
+    // Wave 1C needs a plan revision to key receipts; a store that mints none
+    // (the pre-1B in-memory shape) keeps the legacy loop, which re-dispatches
+    // the action. This is the path where the repair re-run itself fails
+    // (retry.ok false) and blockEngagement must move the EXECUTING record to
+    // BLOCKED through stageFailed -> repairExhausted.
+    const records = new Map();
+    const memStore = {
+      write: function (r) { records.set(r.id, JSON.parse(JSON.stringify(r))); },
+      read: function (id) { return records.has(id) ? JSON.parse(JSON.stringify(records.get(id))) : null; },
+      list: function () { return Array.from(records.keys()); },
+      remove: function (id) { records.delete(id); },
+      acquireMutex: async function () { return function release() {}; }
+    };
+    const bus = fakeBus();
+    const config = {
+      ENGAGEMENT_TTL_MS: 604800000,
+      ENGAGEMENT_MAX_REPAIRS: 2,
+      ENGAGEMENT_STAGE_TIMEOUT_MS: 10000,
+      RUN_COMMAND_ALLOWLIST: 'node:--version',
+      RUN_COMMAND_TIMEOUT_MS: 10000
+    };
+    const stateMachine = createStateMachine({ config });
+    const interview = createInterview({ config });
+    const engagement = createEngagement({ bus, config, store: memStore, stateMachine, interview });
+    let actionCalls = 0;
+    const dispatch = async function (decision) {
+      if (decision.tool === 'flaky_action') {
+        actionCalls += 1;
+        return actionCalls === 1
+          ? { ok: true, result: { ok: true } }
+          : { ok: false, error: 'retry-action-failed' };
+      }
+      if (decision.tool === 'run_command') return { ok: false, result: { error: 'verify-failed', exitCode: 1 } };
+      return { ok: true, result: { ok: true } };
+    };
+    const executor = createEngagementExecutor({
+      bus,
+      config,
+      dispatchAction: dispatch,
+      leash: {
+        check: function () { return { allow: true, requireConfirm: false, tier: 0 }; },
+        confirm: { create: function () { return 'cf-fake'; } }
+      },
+      effectors: null,
+      brain: null,
+      checkpoints: null,
+      store: engagement,
+      engagementStore: memStore,
+      vault: null,
+      logger: null
+    });
+    const created = engagement.create({ initialIntent: 'legacy verification repair' });
+    const rec = memStore.read(created.id);
+    rec.status = 'EXECUTING';
+    rec.plan = { stages: [actionStage('s1')], currentStageIndex: 0, approvedAt: Date.now() };
+    rec.execution = { stageResults: [], currentStageId: null, repairBudget: { used: 0, max: 2 } };
+    memStore.write(rec);
+
+    await executor.runEngagement(created.id);
+
+    const final = memStore.read(created.id);
+    assert.equal(final.status, 'BLOCKED', 'on-disk status after the repair re-run itself failed');
+    assert.equal(actionCalls, 2, 'the legacy loop re-dispatched the action, and the second dispatch failed');
+    const blocked = bus._emitted().filter(function (e) { return e.type === 'engagement.blocked'; });
+    assert.equal(blocked.length, 1,
+      'one block, one event: the BLOCKED transition publishes it, blockEngagement must not publish a second');
+    assert.equal(blocked[0].payload.committed, true, 'the committed record holds the block');
+    assert.equal(blocked[0].payload.reason, 'verification could not be repaired');
   });
 
   it('a second completion attempt leaves the committed report and events alone', async () => {

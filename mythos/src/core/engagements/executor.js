@@ -26,6 +26,7 @@ const { createVerifyRepair } = require('./verify-repair'); // #174: a repaired v
 const { planRevision, canComplete } = require('./verification-evidence');
 const { createVerificationChecks } = require('./verification-checks');
 const { createStageApprovalGate, stageApprovalGranted } = require('./stage-approval');
+const { createActionStageRunner } = require('./action-stage');
 
 function createEngagementExecutor(deps) {
   if (!deps) throw new Error('createEngagementExecutor requires deps');
@@ -83,12 +84,22 @@ function createEngagementExecutor(deps) {
     bus.emit('health.anomaly', Object.assign({ kind: kind }, detail || {}));
   }
 
-  // Terminal verification paths live in their own module: executor.js is already
-  // at the 864-line ratchet ceiling, which never rises.
+  // Terminal verification paths live in their own module (extracted when this
+  // file sat at the ratchet ceiling; Wave 1C moved the action receipts out).
   const verifyRepair = createVerifyRepair({
     store: store, engagementStore: engagementStore, events: events, bus: bus, anomaly: anomaly
   });
   const blockEngagement = verifyRepair.blockEngagement;
+
+  // Verification evaluation lives in its own module: executor.js is at the
+  // 800-line house limit, and the four-outcome evaluator owns its own policy.
+  // Declared before createActionStageRunner (Wave 1C) because that runner takes
+  // verifyStage as a factory-time dependency; the functions it needs are
+  // hoisted declarations, so this position is safe.
+  const { verifyStage } = createVerificationChecks({
+    config, vault, brain, think, leash, dispatchAction,
+    parkActionForConfirm, makeDispatchCtx, anomaly
+  });
 
   // Stage-approval parking lives in its own module (Wave 1B, 2026-12-04): the
   // park, the durable proof and the restart re-arm are one state transition and
@@ -105,6 +116,18 @@ function createEngagementExecutor(deps) {
     approvedStages: approvedStages,
     runEngagement: runEngagement,
     ttlMs: (config && config.CHECKPOINT_TTL_MS) || 1800000
+  });
+
+  // Wave 1C: the action stage's receipt flow lives in action-stage.js.
+  const actionStage = createActionStageRunner({
+    dispatchAction: dispatchAction,
+    effectors: effectors || null,
+    engagementStore: engagementStore,
+    anomaly: anomaly,
+    verifyStage: verifyStage,
+    makeDispatchCtx: makeDispatchCtx,
+    leashRefusal: leashRefusal,
+    maxRepairs: MAX_REPAIRS
   });
 
   // ---- public: fire-and-forget runner ----
@@ -145,6 +168,15 @@ function createEngagementExecutor(deps) {
     var ranOneStage = false; // BUG-446: the approve covers the first stage of a run; see goal-halt.js
     for (; idx < stages.length; idx++) {
       var stage = stages[idx];
+      // Wave 1C: a pending reconciliation stops the runner at the stage it
+      // parked on, before the stage is announced. The stage comparison is
+      // load-bearing (one operation, not the whole plan), and the read is fresh
+      // because an earlier entry of this runner may have written the park.
+      var latest = engagementStore.read(engagementId);
+      if (latest) record = latest;
+      var reconcilePending = record.execution && record.execution.reconciliation;
+      if (reconcilePending && reconcilePending.state === 'pending' &&
+          reconcilePending.stageId === stage.id) return;
       if (ranOneStage && haltFor(engagementStore.read(engagementId), stage.id)) return; ranOneStage = true;
       // Respect prior progress: a stage already marked success/verified is skipped.
       var prior = findStageResult(record, stage.id);
@@ -173,6 +205,11 @@ function createEngagementExecutor(deps) {
       // (c) execute the stage
       var outcome = await runStage(record, stage);
 
+      // Wave 1C: a park is NOT a stage failure — no stage_failed, no
+      // REPAIRING, no budget, no block — and the repair loop must not re-enter
+      // the action. The park write already recorded the visible reason.
+      if (outcome && outcome.reconciliationRequired) return;
+
       // (d) record outcome + advance
       record = engagementStore.read(engagementId); // refresh after stage side-effects
       if (outcome.ok) {
@@ -198,7 +235,9 @@ function createEngagementExecutor(deps) {
       // exhaustion. The loop is bounded by MAX_REPAIRS; each iteration either
       // succeeds (continue the outer stage loop) or burns a budget unit. When
       // the budget runs out we transition repairExhausted→BLOCKED and stop.
-      upsertStageResult(engagementId, stage.id, 'failed');
+      // The reason rides on the stage result so the re-entry can tell a
+      // proven-zero failure from a pre-1C interrupted attempt (F1).
+      upsertStageResult(engagementId, stage.id, 'failed', outcome.error);
       events.createEngagementStageFailed({
         engagementId: engagementId, stageId: stage.id, error: outcome.error || 'failed',
         repairCount: repairUsed(record) + 1, bus: bus
@@ -220,13 +259,16 @@ function createEngagementExecutor(deps) {
         // re-run the stage
         record = engagementStore.read(engagementId);
         var retry = await runStage(record, stage);
+        // Wave 1C: the repair re-entry hit a parked action. Stop without
+        // another stage_failed, REPAIRING transition or budget unit.
+        if (retry && retry.reconciliationRequired) return;
         if (retry.ok) {
           recordStageSuccess(engagementId, stage, retry);
           resolved = true;
           break;
         }
         // still failing — loop and check budget again before another repair
-        upsertStageResult(engagementId, stage.id, 'failed');
+        upsertStageResult(engagementId, stage.id, 'failed', retry.error);
         events.createEngagementStageFailed({
           engagementId: engagementId, stageId: stage.id, error: retry.error || 'failed',
           repairCount: repairUsed(record) + 1, bus: bus
@@ -286,46 +328,12 @@ function createEngagementExecutor(deps) {
   async function runStage(record, stage) {
     var kind = stage.kind || stage.type || 'build';
     try {
-      if (kind === 'action') return await runActionStage(record, stage);
+      if (kind === 'action') return await actionStage.runActionStage(record, stage);
       if (kind === 'research') return await runResearchStage(record, stage);
       return await runBuildStage(record, stage);
     } catch (err) {
       return { ok: false, error: (err && err.message) || 'stage-threw', verified: false };
     }
-  }
-
-  // Action stage: every {tool,args} goes through leash.check then dispatchAction.
-  // Mirror cortex/index.js:180-243 (leash→breaker→invoke→episodic→budget). We do
-  // NOT re-implement dispatchAction's innards — we delegate to it.
-  async function runActionStage(record, stage) {
-    var actions = Array.isArray(stage.actions) ? stage.actions : [];
-    if (!actions.length) {
-      return { ok: false, error: 'action stage has no actions', verified: false };
-    }
-    var ctx = makeDispatchCtx(record);
-    for (var i = 0; i < actions.length; i++) {
-      var decision = { tool: actions[i].tool, args: actions[i].args || {} };
-      // 1. Leash check (mandatory, fail-closed — cortex pattern).
-      if (leash && typeof leash.check === 'function') {
-        if (leash.prepare) await leash.prepare(decision); var lr = leash.check(decision, { goalId: record.goalId }); // B2a
-        if (!lr.allow && lr.requireConfirm && !lr.perCallApproval) { // B2a: a 'system' confirm above tier 2 can never be accepted — denied below
-          // Park on a checkpoint — same connectionId:'system' discipline as forge.
-          var parked = await parkActionForConfirm(record, stage, decision, lr, ctx);
-          if (parked) return { ok: false, error: 'awaiting-confirm', verified: false, parked: true };
-        }
-        if (!lr.allow) {
-          return { ok: false, error: 'leash-denied:' + (lr.reason || 'unknown') + (lr.perCallApproval ? ' (' + lr.detail + ')' : ''), verified: false };
-        }
-      }
-      // 2. Dispatch via the SHARED sequence (breaker→invoke→episodic→budget→emit).
-      var result = await dispatchAction(decision, ctx);
-      if (!result || !result.ok) {
-        return { ok: false, error: 'action-failed:' + actions[i].tool, verified: false };
-      }
-    }
-    // All actions succeeded — verify.
-    var v = await verifyStage(record, stage);
-    return { ok: true, verified: v === 'passed', skipped: v === 'skipped-optional', artifacts: [] };
   }
 
   // Build stage: generates file content, written under the vault. Content
@@ -399,13 +407,6 @@ function createEngagementExecutor(deps) {
     var v = await verifyStage(record, stage);
     return { ok: true, verified: v === 'passed', skipped: v === 'skipped-optional', artifacts: [] };
   }
-
-  // Verification evaluation lives in its own module: executor.js is at the
-  // 800-line house limit, and the four-outcome evaluator owns its own policy.
-  const { verifyStage } = createVerificationChecks({
-    config, vault, brain, think, leash, dispatchAction,
-    parkActionForConfirm, makeDispatchCtx, anomaly
-  });
 
   // ---- repair ----
   // Budget-bounded. Emits engagement.repairing. On success transitions
@@ -527,6 +528,10 @@ function createEngagementExecutor(deps) {
       'engagement-verification-repair-transition-failed', stage.id)) return;
     if (!await runRepair(id, stage, 'verification-failed')) return;
     const retry = await runStage(engagementStore.read(id), stage);
+    // Wave 1C: an uncertain action parked the stage for a human. This is not
+    // "the repair failed" — do not block the engagement on it (the park is
+    // visible on the record and resolvable), and burn no further repair.
+    if (retry.reconciliationRequired) return;
     if (!retry.ok) {
       await blockEngagement(id, stage.id, 'verification could not be repaired');
       return;
@@ -559,6 +564,32 @@ function createEngagementExecutor(deps) {
     return stageApprovalGate.park(record, stage);
   }
 
+  // 1. Leash check (mandatory, fail-closed — cortex pattern). Shared by the
+  // action stage's loops via the module seam; gates every stage kind. Kept
+  // here because a source-pinned test asserts its per-call-approval rule.
+  async function leashRefusal(record, stage, decision, ctx) {
+    if (!leash || typeof leash.check !== 'function') return null;
+    if (leash.prepare) await leash.prepare(decision); // B2a
+    var lr = leash.check(decision, { goalId: record.goalId });
+    if (!lr.allow && lr.requireConfirm && !lr.perCallApproval) { // B2a: a 'system' confirm above tier 2 can never be accepted — denied below
+      // Park on a checkpoint — same connectionId:'system' discipline as forge.
+      var parked = await parkActionForConfirm(record, stage, decision, lr, ctx || makeDispatchCtx(record));
+      if (parked) return { ok: false, error: 'awaiting-confirm', verified: false, parked: true };
+      // No confirm registry: parkActionForConfirm returned false, and the
+      // refusal falls through to the deny below — never to a dispatch.
+    }
+    if (!lr.allow) {
+      return { ok: false, error: 'leash-denied:' + (lr.reason || 'unknown') + (lr.perCallApproval ? ' (' + lr.detail + ')' : ''), verified: false };
+    }
+    return null;
+  }
+
+  // Wave 1C: the receipt transaction is the action stage's; the runner is
+  // this module's, so the resolve's resume is fired from here.
+  function resolveReconciliation(engagementId, operationId, decision, note) {
+    return actionStage.resolveReconciliation(engagementId, operationId, decision, note, runEngagement);
+  }
+
   // Action-level confirm parking (tier-3 leash). Mirrors cortex/index.js:202-209.
   async function parkActionForConfirm(record, stage, decision, leashResult, ctx) {
     if (!leash || !leash.confirm || typeof leash.confirm.create !== 'function') {
@@ -580,7 +611,7 @@ function createEngagementExecutor(deps) {
   }
 
   // ---- helpers ----
-  function makeDispatchCtx(record) {
+  function makeDispatchCtx(record, operationId) {
     return {
       // Phase 3 fix: this was `null`, which NPE'd at dispatch-action.js's
       // `effectors.breakers.allow` on any action-stage dispatch in production
@@ -596,7 +627,10 @@ function createEngagementExecutor(deps) {
       config: config,
       goalId: record.goalId,
       tier: 0,
-      channel: 'engagement'
+      channel: 'engagement',
+      // Wave 1C: forwarded to the effector so a producer that declares
+      // dedupesOperation can absorb a replay of the same action.
+      operationId: operationId || null
     };
   }
 
@@ -608,21 +642,32 @@ function createEngagementExecutor(deps) {
     return null;
   }
 
-  function upsertStageResult(engagementId, stageId, status) {
+  function upsertStageResult(engagementId, stageId, status, error) {
     var rec = engagementStore.read(engagementId);
     if (!rec) return;
     var exec = rec.execution || { stageResults: [], currentStageId: stageId, repairBudget: { used: 0, max: MAX_REPAIRS } };
     exec = Object.assign({}, exec);
     exec.stageResults = (exec.stageResults || []).slice();
+    // Wave 1C (F1): persist the reason so a proven-zero failure is not mistaken
+    // for a pre-1C attempt. Bounded; a success clears it (the error describes
+    // the current outcome, not the stage's history).
+    var detail = typeof error === 'string' && error ? error.slice(0, 300) : null;
     var found = false;
     for (var i = 0; i < exec.stageResults.length; i++) {
       if (exec.stageResults[i].stageId === stageId) {
-        exec.stageResults[i] = Object.assign({}, exec.stageResults[i], { status: status });
+        var next = Object.assign({}, exec.stageResults[i], { status: status });
+        if (detail) next.error = detail;
+        else delete next.error;
+        exec.stageResults[i] = next;
         found = true;
         break;
       }
     }
-    if (!found) exec.stageResults.push({ stageId: stageId, status: status });
+    if (!found) {
+      var entry = { stageId: stageId, status: status };
+      if (detail) entry.error = detail;
+      exec.stageResults.push(entry);
+    }
     exec.currentStageId = stageId;
     var now = Date.now();
     var updated = Object.assign({}, rec, { execution: exec, updatedAt: now });
@@ -645,10 +690,10 @@ function createEngagementExecutor(deps) {
 
   // ---- init(): crash recovery (forge pattern) ----
   // Re-arms stage-approval checkpoints for AWAITING_STAGE_APPROVAL records.
-  // For EXECUTING records mid-stage-at-crash: marks them for honest retry —
-  // does NOT fake-resume a half-done stage (the stage re-runs from its start;
-  // dispatchAction's episodic write + breaker make a duplicate side-effect
-  // idempotent-enough for v1; flagged in BUGS.md). Returns counts.
+  // For an EXECUTING record mid-crash: resumes the runner; a durable receipt
+  // skips or parks an action that already dispatched. The plan revision is
+  // minted lazily by the first action dispatch, so init() is not the only mint
+  // point. Returns counts.
   function init() {
     var rearmed = 0;
     var retried = 0;
@@ -690,6 +735,7 @@ function createEngagementExecutor(deps) {
     runRepair: runRepair,
     runVerificationSweep: runVerificationSweep,
     retryVerification: id => runVerificationSweep(id, true),
+    resolveReconciliation: resolveReconciliation,
     init: init
   };
 }

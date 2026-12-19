@@ -634,6 +634,7 @@ Each blocked row requires its named remaining evidence before promotion; complet
 | BUG-476 | open | currently reproduced | [FILED 2026-10-06 from the attended runs] Two submits after a logged tool timeout on 2026-10-06; four failed sends in two minutes on 2026-10-05. Remaining evidence: a count of messages in the chat. | mythos/src/core/effectors/from-whatsapp.js; mythos/src/core/effectors/hub.js (tool deadline) |
 | BUG-477 | open | currently reproduced | [FILED 2026-10-06 from the attended runs] Two unexpected disconnects after a successful navigate; one launch reported ok after four refused connects. Remaining evidence: whether the window was closed by the operator. | mythos/src/core/effectors/from-browser.js |
 | BUG-478 | open | currently reproduced | [FILED 2026-10-06 from the attended run] Two calls with no attempt line in one session. Remaining evidence: a repeat, and the adapter trace. | mythos/src/core/voice/live-tool-adapter.js (think_deeply) |
+| BUG-484 | open | blocked | [FILED 2026-12-05 by source inspection during Wave 1C] A confirm-parked action stage returns ok:false with parked:true; runStages reads only outcome.ok, so the stage is recorded failed, transitioned to REPAIRING and re-run, recreating the confirm request and burning the repair budget until BLOCKED. Remaining evidence: the operator-present tier-3 confirm path on a running build. | mythos/src/core/engagements/action-stage.js; mythos/src/core/engagements/executor.js |
 | BUG-473 | coded | blocked | [CODED 2026-09-25, S2 of the Stage 1 repair campaign] The Lessons store named each file by goal title but keyed records by tool + args + goal title, so a second failure mode of one goal overwrote the first. A failed update came back as success (count +1, a ref) and the healer called it applied, and key order split one call into two. Now there is one file per whole key, checked before reuse; failed writes report degraded; args are keyed in canonical order. 349 real records were replayed read-only with identical results. Remaining evidence: a real vault holding two failure modes of one goal after merge. | mythos/test/bug-473-lesson-records-keep-their-identity.test.js; mythos/src/core/memory/lessons.js; mythos/src/core/immune/healer.js |
 | BUG-406 | open | blocked | [RECORDER CODED 2026-09-23; study and repair OPEN by decision D9] VOICE_GATE_RECORDER=true now records, around every gate release, the mic level, both gates, whether and how far ahead the player is speaking, and both audio clocks — numbers only, never audio or words — under the repo's .cache/. The acoustic study, a replay harness, any change to the gate and the p95 250 ms target are the next round's work. [EVIDENCE FIRST, operator: one live-room mic + playback recording] Gate telemetry records release reasons and timing; labels cannot establish absence of echo. BUG-428 now carries the numeric transcript verdict to the ceiling behind a switch; acoustic improvement remains unproven. Consumers: Audio capture, playback gate, interruption handling. Remaining evidence: Synchronized labelled microphone/playback corpus, latency budget and no-regression controls in a live room. | mythos/src/core/voice/live-session.js |
 | BUG-407 | verified | blocked | Shared browser resolver preserves explicit choice/default precedence and HTTP schemes. Repaired asynchronous spawn failure falsely reporting opened then crashing. Consumers: Named external open via open-external-route and debug launcher. Regression oracle: Actual ENOENT original child status1 with false opened:true;53targeted and117familypass. Remaining evidence: Real named/default browser navigation; successful spawn alone does not prove rendered page. | mythos/src/core/effectors/browser-target.js |
@@ -3685,6 +3686,19 @@ The operator's saved preference not to use `think_deeply` sits outside the Live 
 
 **Attribution:** attended run 2026-10-06.
 
+## BUG-484 — a confirm-parked action stage is repaired and re-run instead of waiting for the operator, then blocks on an exhausted budget (filed 2026-12-05)
+
+**Status:** 🐞 OPEN — found by source inspection during Wave 1C (action receipts, branch `codex/engagement-action-receipts`); not reproduced live, because the confirm path needs an operator-present sitting.
+
+**Evidence (source, not a session).** The action loop returns `{ok:false, error:'awaiting-confirm', verified:false, parked:true}` after `parkActionForConfirm` creates a tier-3 checkpoint. `runStages` then inspects only `outcome.ok`, so that return is recorded as a stage failure: it writes `stageResults[].status='failed'`, emits `engagement.stage_failed`, transitions `EXECUTING→REPAIRING`, and calls `runStage` again. The re-run recreates the confirm request (a new id) rather than waiting for the existing one, so every repair attempt parks again and the repair budget is consumed. At exhaustion the engagement is `BLOCKED` and the original confirm is still unanswered. No code reads the `parked` flag (grep `parked` in `src/core/engagements`).
+
+**Mechanism.** The runner has no branch for "this stage is waiting on a human", only for success and failure. Wave 1C added the analogous `reconciliationRequired` branch for uncertain actions; the confirm path predates it and was never given one.
+
+**Direction.** Give the confirm park its own outcome branch, mirroring `reconciliationRequired`: no `stage_failed`, no `REPAIRING`, no repair budget, record stays `EXECUTING` with the checkpoint id visible; resume the stage from the confirm-accept path when the operator decides. Do not fold confirm parking into the 1C receipt states — a confirm refusal is not an uncertain effect.
+
+**Related.** Wave 1B stage approvals (`stage-approval.js`), Wave 1C action receipts (`action-stage.js`), BUG-446.
+
+**Attribution:** Wave 1C design brief, 2026-12-05.
 
 ## BUG-473 — the Lessons store overwrote its own records, reported failed writes as saved, and split one failure into two by key order (filed 2026-09-25; CODED 2026-09-25)
 
@@ -23915,6 +23929,8 @@ those records remain owed (this section is the index until then).
 - BUG-477 - the browser agent drops straight after a successful navigate (twice) and browser_launch_debug says ok after four refused connections. Filed 2026-10-06 from the attended runs. Full entry above.
 - BUG-478 - two think_deeply calls left no result and no attempt line. Filed 2026-10-06 from the attended run. Full entry above.
 - BUG-473 - the Lessons store overwrote one failure of a goal with the next, reported failed writes as saved, and split one call into two by key order. CODED 2026-09-25 (S2): one file per whole record key, checked before reuse; failed writes say so; args keyed in canonical order. Filed 2026-09-25 from the plan audit (F06-F08). Full entry above.
+
+- BUG-484 - a confirm-parked action stage is repaired and re-run instead of waiting for the operator, then blocks on an exhausted budget; the `parked` flag is never read. Found by inspection during Wave 1C, not live-reproduced. Filed 2026-12-05. Full entry above.
 
 - BUG-453 - every test gate read `# fail N`, which counts failed leaf tests only, so a
   describe() that throws while defining its tests, a failed before() hook and a timeout all
