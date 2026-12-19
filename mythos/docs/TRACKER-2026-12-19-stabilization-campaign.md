@@ -1,9 +1,9 @@
 # MYTHOS — Local work recovery and stabilization tracker
 
-**Status:** ACTIVE — Phases 0–2 complete; Phase 3 next
+**Status:** ACTIVE — Phases 0–3 complete; Phase 4 next
 **Started:** 2026-12-19
 **Source:** 2026-12-19 local recovery and issue-resolution plan (read-only planning session)
-**Integration branch:** `stabilization/phase-2-security-authority`
+**Integration branch:** `stabilization/phase-3-engagement`
 **Worktree:** `.worktrees/stabilization`
 
 > Concurrent-session note: another active session is handling the release gate on
@@ -17,13 +17,13 @@
 
 | Field | Value |
 |---|---|
-| Current phase | Phase 0 — COMPLETE; Phase 1 — COMPLETE; Phase 2 — COMPLETE; Phase 3 next |
-| Current branch | `stabilization/phase-2-security-authority` (this tracker update on top of `1d9c8a4d` + final docs sync) |
-| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1d9c8a4d` (final docs-sync/tracker commits on top) |
+| Current phase | Phase 0 — COMPLETE; Phase 1 — COMPLETE; Phase 2 — COMPLETE; Phase 3 — COMPLETE; Phase 4 next |
+| Current branch | `stabilization/phase-3-engagement` (integration branch; Phase 2 tip `1fd3fbeb`) |
+| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1fd3fbeb`; Phase 3 `stabilization/phase-3-engagement` @ `a709ec14` + docs-sync/tracker commits on top |
 | GitHub `main` | `2b89c0ea` (published baseline) |
 | Local `main` | `b92a6633` (8 commits ahead of GitHub `main`, clean after recovery) |
 | Preserved merge | `recovery/fix160-merge` = `718c2d7d` (parents `b92a6633`, `42acc92d`) |
-| Next action | Start Phase 3 — existing engagement repairs (#198, #199, action receipts, #204, #200, interrupted-operation handling, #210) from the Phase 2 branch |
+| Next action | Start Phase 4 — land the complete CUA stack (keep `fix/cua-gate-residuals` off-limits to this session; integrate the CUA stack around it) |
 
 ### Progress log
 
@@ -56,6 +56,16 @@
 | 2026-12-19 | 2 | 2C: verified PR #160 already in baseline; merged PR #161 and PR #162 | PR #161 merge `dcee31ff` (clean; 174/174); PR #162 merge `eb054ceb` (3 conflicts resolved; 3 tests adapted; 56/56 + authority suites); hook suite 0 fail | DONE |
 | 2026-12-19 | 2 | Phase 2 integrated verification (pre-review): full suite, docs:check, live server proof, docs sync | `stabilization/phase-2-security-authority` @ `09c390fc`; suite 9199 tests / 9197 pass / 0 fail / 2 skipped; `npm run docs:check` exit 0; live proof 11/11 | DONE |
 | 2026-12-20 | 2 | Independent read-only review + review-fix commit; final re-verification | review fixes `1d9c8a4d` (3 IMPORTANT + 6 ADVISORY fixed; 9/9 review probes RED; targeted 338/338); final TAP suite 9206 tests / 9204 pass / 0 fail / 2 skipped; docs:check exit 0; live proof 11/11 | DONE |
+| 2026-12-20 | 3 | 3.1 #198: integrated `codex/fix-engagement-verification` (1A: `1c0ffa04`, `3aed0996`, `ab658006`) | merge `9b4e12ab`; conflicts: README/ROADMAP/index took ours (re-synced later), executor.js requires kept both (verification-checks + verify-cmd shared); BUG-446 goal-halt fixture adapted to Wave 1A semantics (`required:false`, `acquireMutex`, START_SITES map); targeted 265/265; hook 0 fail | DONE |
+| 2026-12-20 | 3 | 3.2 #199: integrated `codex/engagement-stage-approval` (1B: `6e104565`, `413e9d19`, `983593f0`, `af3fbf01`) restacked onto 1A | merge `bf41879a`; executor import conflict kept both; targeted 333/333; hook 0 fail | DONE |
+| 2026-12-20 | 3 | 3.3 action receipts: integrated `codex/engagement-action-receipts` (1C: `e09d44ba`, `14f197b3`, `9f7f3d6c`) | merge `41174363`; resolved dispatch-action (`traceId` + `notExecuted`), executor (pending-reconcile + goal-halt boundary), moved `verifyStage` factory before `createActionStageRunner` (TDZ), adapted phase5 verification-repair test to 1C (no replay of confirmed action; legacy-store case keeps the "verification could not be repaired" branch), regenerated index.html; targeted 377/377; hook 0 fail | DONE |
+| 2026-12-20 | 3 | 3.4 #204: integrated `codex/checkpoint-expiry-containment` (1D: `cb90b377`) | merge `0c639957` (docs conflicts took ours); hook run exposed two load-sensitive tests → `846a6409`: lifecycle hard-exit timer disarmed before its setImmediate yield (BUG-437 (c2) new test red-first) and stage-approval leftover-prompt TTL 60 ms → 1 s waiting to the persisted expiry; hook 0 fail | DONE |
+| 2026-12-20 | 3 | 3.6 (recording half): integrated `codex/autonomous-operation-deadlines` (1.5A: `cd791e09`) | merge `e9406b40`; dispatch-action conflict kept `traceId` + `abortedInFlight`; targeted goal/dispatch/cortex 201/201; hook 0 fail | DONE |
+| 2026-12-20 | 3 | 3.7 #210 cortex timeout + orphaned execution | `fix/210-cortex-operation-signal` `4f565dc0` → merge `e78e0135`; `operationSignal` (self-timed tools get no dispatcher deadline, ordinary keep theirs, both get the session cancellation via `AbortSignal.any`) + cortex per-session AbortController aborted by `stop()`; new issue-210 test 6/6, 3/3 probes RED, 157 targeted; hook 0 fail | DONE |
+| 2026-12-20 | 3 | 3.5 #200 unanswerable autonomous confirmations | `fix/200-autonomous-confirm-denial` `4bdebccf` → merge `1b4d8c4b`; tier>2 `requireConfirm` refused with `action.denied` (`autonomous-confirm-unanswerable`, guidance), tier-2 system confirms still minted; fixtures moved to tier 2 (p9-diffs, BUG-282, BUG-446 (2o)); new issue-200 test 4/4, 3/3 probes RED; hook 0 fail (one earlier run hit the BUG-354 load flake, isolated 12/12) | DONE |
+| 2026-12-20 | 3 | 3.6 (owed): durable goal-level operation identity + Forge created-vs-finished | `fix/goal-operation-identity` `d80a980c` → merge `116a256a`; new `goals/goal-operations.js` (gop1 receipts, begin/settle at the dispatch boundary, uncertain pauses the goal, resume = one retry, crash recovery on load), thin wiring in `goals/index.js` (810/827), `goal.operation-uncertain` registered in event-name allowlist + telemetry baseline, `forge-created-vs-finished.test.js`; goal-operation-identity 9/9, forge 2/2, 5/5 probes RED, 287 targeted; hook 0 fail | DONE |
+| 2026-12-20 | 3 | State-machine checklist: rejection continuation + contract map | `fix/stage-approval-rejection-continuation` `e667579b` → merge `a709ec14`; rejected stage approval now runs `runRepair` + re-enters the loop (re-prompt; cap → BLOCKED) instead of stranding in REPAIRING; new `phase3-state-machine-contract.test.js` (2/2; probe removing continuation 2 RED); BUG-354 cua fake handshake answered synchronously (the 30 ms handshake timer lost twice under full-suite load); hook 0 fail | DONE |
+| 2026-12-20 | 3 | Phase 3 integrated verification | `stabilization/phase-3-engagement`; full TAP suite (free ports, long TEMP/TMP, `.cache/phase3-final.tap`): **9382 tests, 9380 pass, 0 fail, 2 skipped**, exit 0; docs gates exit 0 after count sync (README/ROADMAP/index vitals 9382); live server proof (`src/main.js` real HTTP, 13/13: health, HUD, 401 auth boundary, goals list/add/persist, resume 409, engagements list/create/get, reconcile 400/404, checkpoints 200) | DONE |
 
 ---
 
@@ -335,31 +345,55 @@ flowchart TD
 ## Phase 3 — Engagement and autonomous execution
 
 **Priority: P0 | Team: Devteam Implement**
-**Status: PENDING**
+**Status: DONE (2026-12-20)** — `stabilization/phase-3-engagement` @ `a709ec14` (plus docs-sync/tracker commits on top)
 
-Reuse the existing local work in its dependency order.
+Reused the existing local work in its dependency order, then built the parts the handoff left unbuilt.
 
-| Step | Existing work / issue | Status |
+| Step | Existing work / issue | Status / Evidence |
 |---|---|---|
-| 3.1 | [#198](https://github.com/HailLucifer666/Agent_OS/issues/198) — Require actual verification before reporting completion | PENDING |
-| 3.2 | [#199](https://github.com/HailLucifer666/Agent_OS/issues/199) — Resume engagement after stage approval | PENDING |
-| 3.3 | Integrate existing action receipts and restart-safe retry handling | PENDING |
-| 3.4 | [#204](https://github.com/HailLucifer666/Agent_OS/issues/204) — Contain expired checkpoint failures | PENDING |
-| 3.5 | [#200](https://github.com/HailLucifer666/Agent_OS/issues/200) — Resolve unanswerable autonomous confirmations | PENDING |
-| 3.6 | Integrate existing interrupted-operation handling | PENDING |
-| 3.7 | [#210](https://github.com/HailLucifer666/Agent_OS/issues/210) — Resolve the cortex timeout and orphaned execution problem | PENDING |
+| 3.1 | [#198](https://github.com/HailLucifer666/Agent_OS/issues/198) — Require actual verification before completion | DONE — `codex/fix-engagement-verification` (`1c0ffa04`, `3aed0996`, `ab658006`) merged `9b4e12ab`. Verification evidence is required before COMPLETED; a required research check with no claims fails/blocks instead of passing silently; one committed blocked signal. |
+| 3.2 | [#199](https://github.com/HailLucifer666/Agent_OS/issues/199) — Resume engagement after stage approval | DONE — `codex/engagement-stage-approval` (`6e104565`, `413e9d19`, `983593f0`, `af3fbf01`) merged `bf41879a` (restacked onto 1A at merge). Approve commits EXECUTING against the durable plan-revision/checkpoint proof and resumes the runner; restart after approval does not re-ask; expiry re-prompts (`onStale`) instead of rejecting. |
+| 3.3 | Integrate existing action receipts and restart-safe retry handling | DONE — `codex/engagement-action-receipts` (`e09d44ba`, `14f197b3`, `9f7f3d6c`) merged `41174363`. Durable receipts keyed `op1:<engId>:<planRevision>:<stageId>:<identity>`; confirmed skipped, proven-not-applied retried, uncertain parked or resumed only under a producer `dedupesOperation`; `POST /api/engagements/:id/reconcile` (retry/abandon). |
+| 3.4 | [#204](https://github.com/HailLucifer666/Agent_OS/issues/204) — Contain expired checkpoint failures | DONE — `codex/checkpoint-expiry-containment` (`cb90b377`) merged `0c639957`; one terminal `expire()` path for sweep and resolve, contained settle with sanitized anomalies, `isExpired` `>=`; child-process crash proof. |
+| 3.5 | [#200](https://github.com/HailLucifer666/Agent_OS/issues/200) — Resolve unanswerable autonomous confirmations | DONE — `fix/200-autonomous-confirm-denial` `4bdebccf` (merge `1b4d8c4b`). Cortex refuses tier-3/4 `requireConfirm` up front (`action.denied`, `autonomous-confirm-unanswerable`, guidance to request it directly; zero confirm, zero dispatch). Tier-2 system confirms remain answerable; a goal-scoped build grant and an operator-driven tier-3 confirm still work (issue-200 test). |
+| 3.6 | Integrate existing interrupted-operation handling | DONE — recording half `codex/autonomous-operation-deadlines` (`cd791e09`) merged `e9406b40` (fourth world-state `aborted-in-flight` on plan steps). Owed parts built in `fix/goal-operation-identity` `d80a980c` (merge `116a256a`): durable goal-level operation receipts `gop1:<goalId>:<tool>:<hash(args)>` written before invoke and settled with 1C's `classify()`; an open/uncertain receipt blocks the same action at the dispatch boundary and pauses the goal (`operation-uncertain`); operator resume = retry once; crash-left `attempted` → `uncertain` on load; Forge created-project vs finished-build pinned by `forge-created-vs-finished.test.js`. |
+| 3.7 | [#210](https://github.com/HailLucifer666/Agent_OS/issues/210) — Resolve the cortex timeout and orphaned execution problem | DONE — `fix/210-cortex-operation-signal` `4f565dc0` (merge `e78e0135`). `operationSignal(tool, budgetMs, cancelSignal)` gives self-timed tools NO dispatcher deadline (own budget governs), ordinary tools their deadline, both the session cancellation via `AbortSignal.any`; cortex owns a per-session `AbortController` and `stop()` aborts it so an in-flight dispatch is cancelled separately from its deadline. |
+| — | State-machine checklist gap found while testing rejection | DONE — `fix/stage-approval-rejection-continuation` `e667579b` (merge `a709ec14`): a rejected stage approval used to strand the record in REPAIRING forever; now the continuation spends one repair unit through `runRepair`, re-enters the stage loop (re-prompts), and blocks at the repair cap. |
 
 ### Required state-machine tests
 
-- [ ] Approval accepted, rejected and expired.
-- [ ] Restart before and after approval.
-- [ ] Action succeeds but recording its receipt fails.
-- [ ] An interrupted action whose result remains unknown.
-- [ ] Verification unavailable or skipped.
-- [ ] Retry after partial success.
-- [ ] Long-running build exceeding the default 30-second timeout.
+- [x] Approval accepted, rejected and expired. — accepted/expired: `engagements/stage-approval.test.js`; rejected: `phase3-state-machine-contract.test.js` (reject → re-prompt → cap → BLOCKED; reject then approve → COMPLETED).
+- [x] Restart before and after approval. — `engagements/stage-approval.test.js` ("a restarted process re-arms the same approval rule", "a restart after the approval committed does not ask the operator again").
+- [x] Action succeeds but recording its receipt fails. — `engagements/wave1c-action-receipts.test.js` (pre-dispatch write failure dispatches nothing, `receipt-write-failed:<tool>`), `engagements/wave1c-reconciliation.test.js` (settle-write failure, legacy seed write failure).
+- [x] An interrupted action whose result remains unknown. — `goal-operation-uncertainty.test.js` (aborted-in-flight plan step), `goal-operation-identity.test.js` (uncertain receipt, pause, overlap block, crash recovery), `engagements/wave1c-reconciliation.test.js` (parked uncertain action + reconcile).
+- [x] Verification unavailable or skipped. — `engagements/wave1a-verification.test.js` ("an unavailable required verifier leaves the engagement on disk in VERIFYING", "an explicitly optional unavailable verifier records an optional skip", breaker-open unavailable).
+- [x] Retry after partial success. — `engagements/wave1c-action-receipts.test.js` ("the confirmed prep action is skipped and only the uncertain send is resumed"; confirmed first action not replayed on repair) and `goal-operation-identity.test.js` (resume = one retry).
+- [x] Long-running build exceeding the default 30-second timeout. — `issue-210-cortex-operation-deadline.test.js` ("a self-timed build longer than ACTION_TIMEOUT_MS completes instead of being abandoned" — controlled budget; negative control: an ordinary tool over budget is still cut and reported aborted-in-flight).
 
-**Exit gate:** Every workflow reaches an accurate, recoverable state without falsely reporting success, repeating completed actions or crashing the application.
+**Integration evidence (2026-12-20, `stabilization/phase-3-engagement` @ `a709ec14` + docs-sync/tracker commits):**
+
+- Merge order: 1A `9b4e12ab`; 1B `bf41879a`; 1C `41174363`; 1D `0c639957` + `846a6409`; 1.5A `e9406b40`; #210 `e78e0135` (branch `4f565dc0`); #200 `1b4d8c4b` (branch `4bdebccf`); goal-operation-identity `116a256a` (branch `d80a980c`); rejection continuation `a709ec14` (branch `e667579b`).
+- Merge resolutions in the reused stack: `executor.js` requires + factory order (1A/1B/1C), `dispatch-action.js` kept both `traceId` (Phase 1 #211) and `notExecuted` (1C) / `abortedInFlight` (1.5A), `verifyStage` factory moved before `createActionStageRunner` (TDZ found by the 1C hook run), event-name allowlist + telemetry baseline gained `goal.operation-uncertain`.
+- Cross-branch semantic adaptations (each documented in the test file): BUG-446 goal-halt fixture (`required:false`, `acquireMutex`, START_SITES), phase5 verification-repair test to 1C (confirmed action not replayed; legacy store keeps the "verification could not be repaired" branch), p9-diffs/BUG-282/BUG-446 (2o) confirm fixtures moved to tier 2 because tier-3/4 autonomous confirms are refused (#200).
+- Two load-sensitive tests fixed at the root while integrating: lifecycle hard-exit timer disarmed before its `setImmediate` yield (`846a6409`, new BUG-437 (c2) test red-first) and the BUG-354 cua fake handshake answered synchronously instead of racing the 30 ms `commandTimeoutMs` (`e667579b`); the stage-approval leftover-prompt test's 60 ms TTL raced the approve call under load and now uses 1 s and waits to the persisted expiry (`846a6409`).
+- Full suite (TAP, free ports, long-form TEMP/TMP, `.cache/phase3-final.tap`): **9382 tests, 9380 pass, 0 fail, 2 skipped** (the two known Chrome/DOM skips), exit 0.
+- Docs gates: `sync-test-count --write` (README/ROADMAP 9382/9380/0/2; `build-capability-map --write` vitals.tests 9382) then the five gates exit 0 (`sync-test-count --check`, `lint-bug-registry`, `build-index --check`, `build-capability-map --check`, `lint-env-flags`).
+- Live server proof (`.cache/phase3-live-proof.js`, `src/main.js` real HTTP, throwaway vault, test token; **13/13**): boot + `/health`; HUD `/`; unauthenticated `/api/goals` → 401; authenticated `GET /api/goals` 200; `POST /api/goals` 200 and persisted to `Goals/`; `POST /api/goals/:id/resume` on a non-paused goal → 409; `GET /api/engagements` 200; `POST /api/engagements` 200 (DRAFT) and `GET /api/engagements/:id` round-trip; `POST /api/engagements/:id/reconcile` → 400 (no operationId) and 404 (unknown engagement, from the executor); `GET /api/checkpoints` 200.
+- Mutation probes (all RED, restored): #210 3/3 (unconditional cortex timeout, stop() not aborting, self-timed getting a deadline); #200 3/3 (denial never triggers, tier 3 not denied, guidance text dropped); goal operations 5/5 (begin never blocks, settle never pauses, resume issues no retry, crash recovery disabled, settle not called); rejection continuation 1/1.
+- `/kee preflight`-style: the generic `preflight.sh` targets a different repo layout (documented gotcha); the equivalent checks were run directly — suite, docs gates, per-branch red/green + mutation probes, independent read-only review, live proof.
+
+**Residual risks / what remains open:**
+
+- #200: an autonomous (cortex) action at tier 3/4 now never runs — it is denied with guidance. That is the handoff's chosen fix; there is no HUD surface that shows the denial yet beyond the `action.denied` event/audit trail.
+- #210: the hub's `raceSignal` still stops WAITING rather than cancelling effectors that ignore `ctx.signal`; the contract now passes cancellation to the worker (effectors that honour `ctx.signal` abort), and self-timed tools are no longer cut by the cortex deadline. Forge's runner (`forge-runner.js` → dsh adapter `runTask`) does not yet forward a signal into its child process, so cancelling a running build still waits for the engine's own budget.
+- Goal operation receipts: `operationIdFor` keys on goal + tool + canonical args, so two deliberate consecutive identical actions for one goal share a receipt (confirmed receipts do not block repeats, so this is only a coalescing of history/attempt counts). Uncertain receipts block only the exact same tool+args; the goal pauses so the operator sees it. `goal.operations` grows up to 40 receipts (unresolved are never pruned).
+- 1B review finding #4 remains: no shipped HUD surface displays a stage-approval checkpoint prompt (the transport was exercised against a real booted server; the engagement view still subscribes to no checkpoint event).
+- BUG-484 (confirm-parked action stage repaired/re-run then blocks) stays filed, not fixed; 1C's `reconciliationRequired` branch is a different path.
+- 1C: no shipped effector declares `dedupesOperation` yet, so an uncertain engagement action parks until an operator resolves it; receipts are capped per operation but operations are never pruned; the mutex is in-process.
+- 1D: the audit-before-finalize order means a throwing `auditWriter.write` leaves the record out of history (reported by anomaly, not transactionally).
+- #210/1.5A: the server's `sharedDispatch` wrapper (`server/index.js`) still does not forward a caller `ctx.signal`; no server caller passes one today.
+
+**Exit gate:** MET at the automated/live level: every workflow reaches an accurate, recoverable state — stage approvals commit and resume (accept/reject/expire all leave a live path), rejected approvals repair and re-prompt to a capped BLOCKED, expired checkpoints settle without crashing the sweep, uncertain engagement actions park for explicit reconciliation, uncertain goal operations persist, pause the goal and resume as a single retry, verification cannot be skipped into COMPLETED, and a long-running self-timed build is no longer abandoned at 30 s or left orphaned silently. Attended voice/Electron verification remains out of scope for this run and is listed above.
 
 ## Phase 4 — Land the complete CUA stack
 
@@ -486,6 +520,10 @@ The existing `RESUME.md` records a success streak of zero. Stages 2–7 of the o
 | Render proxy topology (#221/#228) | `render.yaml` sets `TRUST_PROXY_HOPS: "1"` for Render's single TLS-terminating proxy; set the real hop count if the topology differs. | APPLIED PER RECOMMENDATION — confirm |
 | browser_evaluate expression-only (#220) | Model scripts now evaluate as one expression (statements throw; IIFEs work). | APPLIED — confirm acceptable |
 | GitHub PRs #160/#162/#161 | Local Phase 2 branch contains #162/#161 and #160's follow-up; origin PR heads are stale/conflicting. Operator decides whether to update or close them (nothing pushed). | OPEN — operator decision |
+| Cortex deadline ownership (#210) | Self-timed tools (builds, pipelines, scraping) are no longer cut at the cortex's 30 s `ACTION_TIMEOUT_MS`; their own budget governs. Ordinary tools keep the 30 s deadline; `cortex.stop()` cancels in-flight work. | APPLIED PER ISSUE'S SUGGESTED FIX + HANDOFF — confirm |
+| Autonomous tier-3/4 confirmations (#200) | Cortex refuses a tier-3/4 action that requires confirmation up front (`action.denied`, guidance to ask the operator directly). The autonomous loop never prompts for T3/T4; the operator must request the action. Tier-2 confirms and plan-approval grants still work. | APPLIED PER HANDOFF (Wave 1.5B) — confirm |
+| Rejected stage approval | Rejecting a stage prompt spends one repair unit and re-prompts the stage; the rejection past the repair cap blocks the engagement (BLOCKED). | APPLIED — confirm (was stranded in REPAIRING) |
+| Uncertain goal operation | An autonomous action abandoned in flight (timeout/cancel/throw) pauses its goal with reason `operation-uncertain`; the existing goal Resume is the retry (exactly one more attempt). | APPLIED PER HANDOFF — confirm |
 
 The existing licensing gate for commercial distribution also remains applicable.
 
