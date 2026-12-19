@@ -140,7 +140,8 @@ acts are in the Live adapter's `REPEATABLE_CLICK_TOOLS` and `SLOW_TOOLS`
 confirm-gated like their pc-child twins; `cua_scroll`, `cua_right_click` and
 `cua_drag` are on DEFAULT_ALLOWLIST per this plan's Slice 1 instruction — a
 plan-level override of scroll_at's exemption and a new voice reachability for
-the pc-child twins, flagged in live-tools.js and pending operator confirmation.
+the pc-child twins, recorded in live-tools.js and CONFIRMED by the operator
+2026-12-19 ("allowed via voice").
 
 Mutation probes (recorded in `test/cua-pointer-acts.test.js`): 7 applied,
 verified, red on the named tests, restored — window_id passthrough (4 red),
@@ -359,7 +360,7 @@ Branch `fix/cua-gate-residuals`, stacked on `feat/cua-closeout` @ `1a7aac27`.
 - **BUG-490 (M2) fixed.** The value-write class (`cua_type_text`, `browser_type`, `browser_fill_form`, `cua_set_value`) added to `claim-check.js` `sending.backingTools` and `voice-agent.js` `OUTCOME_CLAIMED_TOOLS`; derived tests pin every TIER_TABLE write verb (type/fill_form/set_value) and pin non-control writes out. Reviewer finding: the first `*type*` substring filter missed `browser_fill_form` + `cua_set_value`. Tests `test/bug-490-typing-voice-honesty.test.js` (7), four mutation probes red.
 - **BUG-491 (M3) fixed.** Generation token replaces the bare `inFlight` count: `begin()` returns the generation, `run()` passes it to `end(token)`, `reset()`/`dispose()` bump the generation and zero the count; `end` requires the token (untokened ends ignored — reviewer finding), stale ends ignored. Tests `test/bug-491-burst-generation-token.test.js` (7), four mutation probes red; the Slice 5 tests updated to pass tokens.
 - **Independent preflight reviewer (2026-12-19)** returned four findings, all verified and fixed on this branch: value-write siblings in BUG-490 (browser_fill_form + cua_set_value), main-window pid-scope wording/limit in BUG-488, ws-drop reset in BUG-489, required generation token in BUG-491.
-- **Still owed (attended):** live click check for BUG-488, Electron+Gemini close/burst check for BUG-489/491, attended voice check for BUG-490. The Slice 1 voice allowlist override for `cua_scroll`/`cua_right_click`/`cua_drag` still needs the operator's decision; `gh workflow run ci.yml` is still manual before merge.
+- **Still owed (attended):** live click check for BUG-488, Electron+Gemini close/burst check for BUG-489/491, attended voice check for BUG-490. The Slice 1 voice allowlist override for `cua_scroll`/`cua_right_click`/`cua_drag` was CONFIRMED by the operator 2026-12-19 ("allowed via voice"); `gh workflow run ci.yml` is still manual before merge.
 
 ---
 
@@ -388,9 +389,7 @@ Branch `fix/cua-gate-residuals`, stacked on `feat/cua-closeout` @ `1a7aac27`.
 - Burst vision consumes billed image tokens only while enabled; default stays off.
 - Slice 3/4 live results depend on an attended session; anything not live-verified
   stays `coded`/`blocked` in BUGS.md, not claimed fixed.
-- Slice 5 release-gate follow-ups BUG-488..491 are fixed on `fix/cua-gate-residuals` (2026-12-19; see the gate-follow-up section); the attended proofs named there remain owed. The operator
-  must confirm or revert the voice allowlist override for `cua_scroll`,
-  `cua_right_click`, `cua_drag` (Slice 1 plan override) before merge; run the
+- Slice 5 release-gate follow-ups BUG-488..491 are fixed on `fix/cua-gate-residuals` (2026-12-19; see the gate-follow-up section); the attended proofs named there remain owed. The operator confirmed the voice allowlist override for `cua_scroll`, `cua_right_click`, `cua_drag` on 2026-12-19 ("allowed via voice"); run the
   manual CI workflow (`gh workflow run ci.yml`) before merge. Attended
   Electron/Gemini runs (burst 2 fps during a desktop tool and 0.5 after tail,
   Electron YouTube newtab, Gemini Live narration) remain owed for Slices 3–5.

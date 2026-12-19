@@ -199,13 +199,13 @@ const DEFAULT_ALLOWLIST = [
   'cua_list_apps','cua_health_report','cua_get_accessibility_tree',
   'cua_press_key','cua_set_value','cua_type_text',
   // Phase 3 (2026-12-17) — the cua pointer acts, allowlisted per the Slice 1
-  // plan (PLAN-2026-12-16 §Slice 1 lists all four in DEFAULT_ALLOWLIST). Note:
-  // this is a plan-level promotion, not a recorded operator decision. cua_scroll
-  // sits alongside the withheld scroll_at on purpose (plan override); the
-  // pc-child twins right_click_at/drag are not on this default list, so
-  // cua_right_click/cua_drag are newly voice-reachable here and remain T3 (only
-  // cua_double_click is operator-present-trusted, matching cua_click). Their
-  // counterpart reads (cua_list_windows, cua_get_window_state) are above.
+  // plan (PLAN-2026-12-16 §Slice 1 lists all four in DEFAULT_ALLOWLIST).
+  // CONFIRMED by the operator 2026-12-19 ("allowed via voice"): cua_scroll sits
+  // alongside the withheld scroll_at on purpose; the pc-child twins
+  // right_click_at/drag are not on this default list, so cua_right_click/
+  // cua_drag are voice-reachable here and remain T3 (only cua_double_click is
+  // operator-present-trusted, matching cua_click). Their counterpart reads
+  // (cua_list_windows, cua_get_window_state) are above.
   'cua_double_click','cua_right_click','cua_drag','cua_scroll',
   // whatsapp_send was missing while its sibling gmail_send was present, so MYTHOS
   // truthfully answered "I don't currently have a tool to send WhatsApp messages"
@@ -397,10 +397,10 @@ const VOICE_ALLOWLIST_EXEMPT = [
   // curated pointer surface; scrolling a results list by voice is precisely the
   // wandering behaviour the 2026-08-09 Spotify incident was about, so this stays
   // off the voice surface deliberately rather than by oversight.
-  // NOTE (2026-12-17): cua_scroll IS on DEFAULT_ALLOWLIST by the Slice 1 plan
-  // instruction — a plan-level override (pending operator confirmation) for the
-  // window-addressed cua surface, recorded above rather than silently reversing
-  // this entry.
+  // NOTE (2026-12-17; operator-confirmed 2026-12-19): cua_scroll IS on
+  // DEFAULT_ALLOWLIST (Slice 1 plan override, confirmed "allowed via voice")
+  // for the window-addressed cua surface, recorded above rather than silently
+  // reversing this entry.
   'scroll_at',
   // spotify_play already searches AND plays, and (since 2026-08-09) takes the
   // literal first result. A bare search returns text the model would then have
