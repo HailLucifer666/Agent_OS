@@ -721,6 +721,20 @@ function createEngagementExecutor(deps) {
         retried += 1;
         // Fire-and-forget resume. Deduped by `inFlight`.
         runEngagement(rec.id).catch(function () {});
+      } else if (rec.status === 'REPAIRING') {
+        if (haltFor(rec, null)) continue;
+        // Review finding 3 (2026-12-20): a record left mid-repair (a crash after
+        // a rejected stage approval's rejectWithFeedback, before the repair
+        // continuation ran) was stranded — nothing else leaves REPAIRING.
+        // Spend the repair unit through runRepair and re-enter the loop; an
+        // exhausted budget blocks (runRepair does). Fire-and-forget.
+        retried += 1;
+        (function (rid) {
+          var st = currentStage(engagementStore.read(rid)) || { id: 'recovered' };
+          runRepair(rid, st, 'recovered from restart while REPAIRING').then(function (ok) {
+            if (ok) runEngagement(rid).catch(function () {});
+          }).catch(function () {});
+        })(rec.id);
       }
     }
     if (logger && typeof logger.info === 'function') {

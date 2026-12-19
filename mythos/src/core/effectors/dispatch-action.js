@@ -129,14 +129,26 @@ async function dispatchAction(decision, ctx) {
   // BEFORE invoke, and a still-uncertain same action is refused here, at the
   // execution boundary — a later tick or replan must not re-dispatch an effect
   // that may already have landed. The settle after invoke classifies the
-  // outcome with Wave 1C's evidence policy; 'uncertain' pauses the goal.
+  // outcome with the goal-path evidence table; 'uncertain' pauses the goal.
+  // Fail closed: if the receipt check itself throws (e.g. non-serializable
+  // args) the guard cannot be consulted, so nothing is invoked (review finding
+  // 5, 2026-12-20); the refusal is audited like the execution-gate one.
   let goalOperation = null;
   if (goalId && executionGate.isAutonomous(ctx) && goals && typeof goals.beginGoalOperation === 'function') {
-    try { goalOperation = goals.beginGoalOperation(goalId, decision); } catch (_) { goalOperation = null; }
-    if (goalOperation && goalOperation.blocked) {
+    let opBlock = null;
+    try { goalOperation = goals.beginGoalOperation(goalId, decision); }
+    catch (err) { goalOperation = null; opBlock = 'goal-operation-check-failed'; }
+    if (!opBlock && goalOperation && goalOperation.blocked) opBlock = 'goal-operation-uncertain';
+    if (opBlock) {
       gate.release(); // the reservation was taken above; nothing will be invoked
-      bus.emit('action.blocked', Object.assign({}, decision, { reason: 'goal-operation-uncertain', goalId, traceId: ctx.traceId || null }));
-      return { ok: false, result: 'goal-operation-uncertain', notExecuted: true, reason: 'goal-operation-uncertain' };
+      bus.emit('action.blocked', Object.assign({}, decision, { reason: opBlock, goalId, traceId: ctx.traceId || null }));
+      if (memory && memory.audit && typeof memory.audit.write === 'function') {
+        try {
+          memory.audit.write({ tool: decision.tool, tier: tier, decision: 'blocked', outcome: 'fail',
+            reason: opBlock, goalId: goalId, actor: ctx.channel || 'cortex', traceId: ctx.traceId || null });
+        } catch (_) { /* the refusal stands whether or not its record could be written */ }
+      }
+      return { ok: false, result: opBlock, notExecuted: true, reason: opBlock };
     }
   }
 
@@ -177,8 +189,10 @@ async function dispatchAction(decision, ctx) {
   }
 
   // Wave 1.5A: settle the goal-level operation receipt from the dispatch
-  // evidence. confirmed / proven-not-applied resolve it; uncertain pauses the
-  // goal with reason 'operation-uncertain' so the operator can resume (= retry).
+  // evidence (goal-operations.classifyForGoal): confirmed, proven-not-applied,
+  // unverified and proven failures resolve it; only an aborted-in-flight
+  // dispatch is `uncertain`, pausing the goal with reason 'operation-uncertain'
+  // so the operator can resume (= retry).
   if (goalOperation && goalOperation.operationId && goals && typeof goals.settleGoalOperation === 'function') {
     try { goals.settleGoalOperation(goalId, goalOperation.operationId, result); } catch (_) {}
   }

@@ -242,16 +242,73 @@ describe('goal operation identity — the execution boundary', () => {
     } finally { cleanupVaultDir(dir); }
   });
 
-  it('an effector throw settles as uncertain and pauses the goal', async () => {
+  it('a proven failure (no abort marker) and an unverified success do not pause the goal', async () => {
     const dir = tempVaultDir();
     try {
       const h = harness(dir);
+      // An effector that throws is reported by the hub as ok:false with no
+      // effectMayHaveLanded: a proven failure, not an unknown outcome.
       h.hub.register({ id: 'boom', invoke: async () => { throw new Error('kaboom'); } });
-      const res = await dispatchAction({ tool: 'boom', args: {} }, ctxFor(h));
-      assert.equal(res.ok, false);
+      const failed = await dispatchAction({ tool: 'boom', args: {} }, ctxFor(h));
+      assert.equal(failed.ok, false);
+      assert.equal(h.goals.get(h.goal.id).status, 'active', 'a proven failure must not pause the goal as uncertain');
+      assert.equal(h.goals.get(h.goal.id).operations.find((r) => r.tool === 'boom').state, 'failed');
+
+      // BUG-137: an unverified success is its own lane — safe to retry, never
+      // an aborted-in-flight dispatch (review finding 1).
+      h.hub.register({ id: 'unproven', invoke: async () => ({ ok: true, unverified: true, reason: 'not confirmed' }) });
+      const unverified = await dispatchAction({ tool: 'unproven', args: {} }, ctxFor(h));
+      assert.equal(unverified.ok, true);
+      assert.equal(h.goals.get(h.goal.id).status, 'active', 'an unverified success must not pause the goal');
+      assert.equal(h.goals.get(h.goal.id).operations.find((r) => r.tool === 'unproven').state, 'unverified');
+      const again = await dispatchAction({ tool: 'unproven', args: {} }, ctxFor(h));
+      assert.equal(again.ok, true, 'an unverified action is not blocked by its own receipt');
+    } finally { cleanupVaultDir(dir); }
+  });
+
+  it('a resume cannot retry an open (attempted) receipt; crash-recovery auto-resume grants no retry', async () => {
+    const dir = tempVaultDir();
+    try {
+      const h = harness(dir);
+      const decision = { tool: 'slow_effect', args: { a: 1 } };
+      const first = h.goals.beginGoalOperation(h.goal.id, decision);
+      assert.equal(first.blocked, false);
+      // A pause + operator resume while the attempt is still in flight.
+      h.goals.update(h.goal.id, { status: 'paused', reason: 'operation-uncertain' });
+      h.goals.update(h.goal.id, { status: 'active', reason: null });
+      const during = h.goals.beginGoalOperation(h.goal.id, decision);
+      assert.equal(during.blocked, true, 'an in-flight attempt is never retried by a resume');
+
+      // Settle it as uncertain (paused), then auto-resume via crash recovery.
+      h.goals.settleGoalOperation(h.goal.id, first.operationId, { ok: false, result: 'tool-timeout', effectMayHaveLanded: true });
       assert.equal(h.goals.get(h.goal.id).status, 'paused');
-      assert.equal(h.goals.get(h.goal.id).reason, 'operation-uncertain');
-      assert.equal(h.goals.get(h.goal.id).operations.find((r) => r.tool === 'boom').state, 'uncertain');
+      h.goals.update(h.goal.id, { status: 'active', reason: 'crash-recovery-resumed' });
+      const auto = h.goals.beginGoalOperation(h.goal.id, decision);
+      assert.equal(auto.blocked, true, 'crash recovery is not the operator asking for a retry');
+
+      // The operator resume (reason cleared) is the retry decision.
+      h.goals.update(h.goal.id, { status: 'paused', reason: 'operation-uncertain' });
+      h.goals.update(h.goal.id, { status: 'active', reason: null });
+      const retry = h.goals.beginGoalOperation(h.goal.id, decision);
+      assert.equal(retry.blocked, false, 'the operator resume authorises the retry');
+    } finally { cleanupVaultDir(dir); }
+  });
+
+  it('a receipt check that throws fails closed: the effector is not invoked', async () => {
+    const dir = tempVaultDir();
+    try {
+      const h = harness(dir);
+      let invoked = 0;
+      h.hub.register({ id: 'circular_tool', invoke: async () => { invoked += 1; return { ok: true, result: 'x' }; } });
+      const args = {};
+      args.self = args; // non-serializable: the operation identity cannot be computed
+      const res = await dispatchAction({ tool: 'circular_tool', args }, ctxFor(h));
+      assert.equal(res.ok, false);
+      assert.equal(res.notExecuted, true);
+      assert.equal(res.result, 'goal-operation-check-failed');
+      assert.equal(invoked, 0, 'the guard could not be consulted, so nothing was invoked');
+      const blocked = h.bus.history().filter((e) => e.type === 'action.blocked' && e.payload.reason === 'goal-operation-check-failed');
+      assert.equal(blocked.length, 1);
     } finally { cleanupVaultDir(dir); }
   });
 });

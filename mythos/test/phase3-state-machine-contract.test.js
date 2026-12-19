@@ -102,8 +102,11 @@ async function park(h) {
   record.status = 'EXECUTING';
   record.plan = stagePlan();
   h.engagementStore.write(record);
+  const versionBeforePark = record.version;
   await h.manager.executor.runEngagement(id);
   assert.equal(h.engagementStore.read(id).status, 'AWAITING_STAGE_APPROVAL');
+  assert.equal(h.engagementStore.read(id).version, versionBeforePark + 1,
+    'parking is a durable state change and bumps the record version (review finding 7)');
   assert.equal(h.actionCalls, 0, 'the gated stage must not run before approval');
   return h.checkpoints.list({ projectId: id }).find((cp) => cp.kind === 'stage-approval' && cp.status === 'pending');
 }
@@ -153,6 +156,38 @@ test('a rejected stage approval repairs, re-prompts and blocks at the repair cap
   const final = h.engagementStore.read(h.id);
   assert.equal(final.execution.repairBudget.used, 3, 'the repair cap stopped the loop');
   assert.equal(h.actionCalls, 0, 'the rejected stage never ran');
+});
+
+test('a rejection the domain refuses is reported ok:false and leaves the prompt pending', async (t) => {
+  const h = fixture(t);
+  const checkpoint = await park(h);
+  // Another surface moved the record on: rejectWithFeedback is no longer valid.
+  const moved = h.engagementStore.read(h.id);
+  moved.status = 'EXECUTING';
+  h.engagementStore.write(moved);
+
+  const res = await h.checkpoints.reject(checkpoint.id, 'system', 'too late');
+  assert.equal(res.ok, false, 'a refused transition is not reported as a successful rejection');
+  assert.equal(res.reason, 'transition-refused');
+  assert.equal(h.checkpoints.get(checkpoint.id).status, 'pending', 'the prompt stays pending');
+  assert.equal(h.engagementStore.read(h.id).status, 'EXECUTING', 'the domain state is untouched');
+});
+
+test('a record left REPAIRING by a crash resumes on init (repair -> re-prompt) instead of stranding', async (t) => {
+  const h = fixture(t);
+  const first = await park(h);
+  // Crash window: rejectWithFeedback committed REPAIRING, the continuation never ran.
+  const rec = h.engagementStore.read(h.id);
+  rec.status = 'REPAIRING';
+  if (rec.execution && rec.execution.pendingStageApproval) delete rec.execution.pendingStageApproval;
+  h.engagementStore.write(rec);
+
+  h.manager.executor.init();
+  await waitFor(() => h.engagementStore.read(h.id).status === 'AWAITING_STAGE_APPROVAL');
+  const after = h.engagementStore.read(h.id);
+  assert.equal(after.execution.repairBudget.used, 1, 'recovery spent one repair unit through runRepair');
+  assert.ok(pendingStage(h, first.id), 'a fresh prompt is pending after recovery');
+  assert.equal(h.actionCalls, 0, 'nothing was dispatched during recovery');
 });
 
 test('approval rejected then approved: the re-prompted stage completes normally', async (t) => {

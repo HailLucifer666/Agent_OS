@@ -425,6 +425,15 @@ function createEngagement({ bus, config, store, stateMachine, interview, specBui
       case 'requestApproval':
         // For stage-level approval
         break;
+      case 'rejectWithFeedback':
+        // Review finding 3 (2026-12-20): a rejected stage approval leaves the
+        // approval gate behind — clear the stale pending proof so a REPAIRING /
+        // EXECUTING record does not carry a descriptor for a rejected prompt.
+        if (record.status === 'AWAITING_STAGE_APPROVAL' && updated.execution && updated.execution.pendingStageApproval) {
+          updated.execution = Object.assign({}, updated.execution);
+          delete updated.execution.pendingStageApproval;
+        }
+        break;
     }
 
     return updated;

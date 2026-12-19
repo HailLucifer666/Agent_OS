@@ -85,15 +85,23 @@ function createStageApprovalGate(deps) {
       onStale: function () {
         return repark(record.id);
       },
+      // Review finding 4 (2026-12-20): the reject transition is the registry's
+      // `commitReject` seam (the mirror of `commit` above), so a refused
+      // transition returns ok:false to the operator and the prompt stays
+      // pending instead of reporting a rejection that never happened.
+      commitReject: function (rec, feedback) {
+        return store.transition(record.id, 'rejectWithFeedback', { feedback: feedback }).then(
+          function () { return { ok: true }; },
+          function (err) { return { ok: false, reason: 'transition-refused', error: (err && err.message) || String(err) }; }
+        );
+      },
       onReject: function (rec, feedback) {
-        // A rejection is NOT a terminal state: rejectWithFeedback lands in
-        // REPAIRING, and onRejected (the executor's repair continuation) spends
-        // a repair unit, moves REPAIRING->EXECUTING and re-enters the stage
-        // loop, which re-prompts at this gate; an exhausted budget blocks.
-        // Before this continuation nothing ever left REPAIRING (2026-12-20).
-        return store.transition(record.id, 'rejectWithFeedback', { feedback: feedback }).then(function () {
-          if (typeof onRejected === 'function') return onRejected(record, stage, feedback);
-        });
+        // Rejected = not approved. rejectWithFeedback landed in REPAIRING;
+        // onRejected (the executor's repair continuation) spends a repair unit,
+        // moves REPAIRING->EXECUTING and re-enters the stage loop, which
+        // re-prompts at this gate; an exhausted budget blocks. Before this
+        // continuation nothing ever left REPAIRING (2026-12-20).
+        if (typeof onRejected === 'function') return onRejected(record, stage, feedback);
       }
     });
     if (emitRequest) {
@@ -125,6 +133,9 @@ function createStageApprovalGate(deps) {
     const next = Object.assign({}, record, {
       plan: plan,
       status: 'AWAITING_STAGE_APPROVAL',
+      // Review finding 7: a durable state change bumps version like every other
+      // transition (transitionEngagement does); optimistic checks key on it.
+      version: (record.version || 0) + 1,
       execution: Object.assign({}, record.execution || {}, { pendingStageApproval: descriptor }),
       updatedAt: Math.max(now, (record.updatedAt || 0) + 1)
     });

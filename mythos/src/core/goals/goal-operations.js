@@ -14,14 +14,15 @@
 //   * every autonomous goal dispatch gets a durable receipt keyed by the
 //     LOGICAL operation — `gop1:<goalId>:<tool>:<sha256(canonical args)[:16]>` —
 //     written as `attempted` BEFORE the effector is invoked and settled after
-//     it with 1C's own classify() (confirmed / proven-not-applied / uncertain);
+//     it with 1C's evidence vocabulary and the goal-path outcome table below
+//     (classifyForGoal: only an aborted-in-flight dispatch is uncertain);
 //   * a still-open (`attempted`) or `uncertain` receipt BLOCKS dispatching the
 //     same action again (dispatch-action refuses with notExecuted; the goal is
 //     paused with reason 'operation-uncertain' so it is visible, not silently
 //     stalled);
 //   * the operator's existing RESUME is the retry decision: activating a paused
-//     goal marks each open receipt `resolution: {decision:'retry'}` and
-//     authorises exactly ONE more attempt — spent once attemptCount advances,
+//     goal marks each settled `uncertain` receipt `resolution: {decision:'retry'}`
+//     and authorises exactly ONE more attempt — spent once attemptCount advances,
 //     after which a still-uncertain outcome blocks again (same algebra as 1C);
 //   * a receipt left `attempted` by a process crash becomes `uncertain` on
 //     load, and an active goal holding one is paused for the operator.
@@ -73,12 +74,37 @@ function mayAttempt(receipt) {
   return !!(r && r.decision === 'retry' && r.attemptsAtDecision === attemptNumber(receipt));
 }
 
+// The goal-path outcome table (1C's vocabulary, 1.5A's distinctions — review
+// finding 1, 2026-12-20). `receipts.classify` is the ENGAGEMENT policy, where
+// every unproven outcome parks; a goal is not an engagement, and Wave 1.5A
+// deliberately keeps three different non-success lanes:
+//   uncertain          only an ABORTED-IN-FLIGHT dispatch (`effectMayHaveLanded`)
+//                      — the one outcome that may already have landed, so the
+//                      goal pauses and the same action is blocked. (A
+//                      contradictory ok:true+notExecuted also proves nothing.)
+//   proven-not-applied `notExecuted:true` on a failure — nothing ran; retryable.
+//   unverified         ok:true, unverified:true — BUG-137's lane: safe to
+//                      retry, NOT an abort; never pauses the goal.
+//   failed             ok:false with no notExecuted marker — a proven failure;
+//                      the ordinary failCount/repair policy owns it.
+//   confirmed          ok:true proven — resolved history.
+function classifyForGoal(result) {
+  if (!result || typeof result !== 'object') return 'uncertain';
+  if (result.effectMayHaveLanded === true) return 'uncertain';
+  if (result.ok === true) {
+    if (result.notExecuted === true) return 'uncertain';
+    return result.unverified === true ? 'unverified' : 'confirmed';
+  }
+  if (result.notExecuted === true) return 'proven-not-applied';
+  return 'failed';
+}
+
 // Drop resolved history beyond the cap; unresolved receipts are never dropped.
 function prune(ops) {
   while (ops.length > RECEIPT_LIMIT) {
     let idx = -1;
     for (let i = 0; i < ops.length; i += 1) {
-      if (ops[i] && (ops[i].state === 'confirmed' || ops[i].state === 'proven-not-applied')) { idx = i; break; }
+      if (ops[i] && ops[i].state !== 'uncertain' && ops[i].state !== 'attempted') { idx = i; break; }
     }
     if (idx === -1) break;
     ops.splice(idx, 1);
@@ -117,7 +143,7 @@ function createGoalOperations({ goals, saveGoal, bus }) {
     if (!goal || !Array.isArray(goal.operations)) return null;
     const receipt = findReceipt(goal.operations, operationId);
     if (!receipt) return null;
-    const state = receipts.classify(result);
+    const state = classifyForGoal(result);
     receipt.state = state;
     receipt.evidence = receipts.evidenceOf(result);
     receipt.updatedAt = Date.now();
@@ -140,12 +166,18 @@ function createGoalOperations({ goals, saveGoal, bus }) {
   }
 
   // goals.update(): activating a paused goal is the operator's retry decision.
+  // Review finding 2 (2026-12-20): ONLY a settled `uncertain` receipt may be
+  // retried — an `attempted` receipt is an attempt still IN FLIGHT in this
+  // process, and authorising a second one while it runs is the exact duplicate
+  // effect this module exists to prevent. And the crash-recovery auto-resume
+  // is not the operator asking; it must not retry an unknown outcome.
   function onStatusChange(prev, updated) {
     if (!updated || updated.status !== 'active' || !prev || prev.status === 'active') return;
+    if (updated.reason === 'crash-recovery-resumed') return;
     const ops = Array.isArray(updated.operations) ? updated.operations : [];
     for (let i = 0; i < ops.length; i += 1) {
       const r = ops[i];
-      if (r && (r.state === 'uncertain' || r.state === 'attempted')) {
+      if (r && r.state === 'uncertain') {
         r.resolution = { decision: 'retry', attemptsAtDecision: attemptNumber(r), at: Date.now() };
       }
     }
@@ -179,4 +211,4 @@ function createGoalOperations({ goals, saveGoal, bus }) {
   return { begin: begin, settle: settle, onStatusChange: onStatusChange, onLoad: onLoad, operationIdFor: operationIdFor };
 }
 
-module.exports = { createGoalOperations, operationIdFor, stableStringify, mayAttempt, UNCERTAIN_REASON };
+module.exports = { createGoalOperations, operationIdFor, stableStringify, mayAttempt, classifyForGoal, UNCERTAIN_REASON };

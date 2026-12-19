@@ -124,6 +124,26 @@ describe('issue #200 — an unanswerable tier-3/4 autonomous confirmation is ref
     assert.equal(denied[0].tier, 4);
   });
 
+  it('a repeated unanswerable proposal is reported once per window, not every tick', async () => {
+    const h = harness({ plan: { tool: 'browser_click', args: { ref: 'e12' } }, toolId: 'browser_click', toolTier: 3 });
+    const denials = () => events(h.bus, 'action.denied').filter((d) => d.reason === 'autonomous-confirm-unanswerable');
+    h.cortex.start();
+    for (let i = 0; i < 3; i += 1) await h.cortex.tickOnce();
+    h.cortex.stop();
+    assert.equal(denials().length, 1, 'the same dead-end action is reported once, not every tick');
+    assert.equal(events(h.bus, 'confirm-request').length, 0);
+    assert.equal(h.calls.length, 0);
+
+    const realNow = Date.now;
+    try {
+      Date.now = () => realNow() + 61000;
+      h.cortex.start();
+      await h.cortex.tickOnce();
+      h.cortex.stop();
+    } finally { Date.now = realNow; }
+    assert.equal(denials().length, 2, 'the window is a throttle, not a permanent silence');
+  });
+
   it('a goal-scoped build grant (plan approval) still lets the autonomous build proceed', async () => {
     const h = harness({ plan: { tool: 'build_project', args: { spec: 'a site' } }, toolId: 'build_project', toolTier: 3 });
     // The grant a Forge plan-approval checkpoint writes (PLAN_APPROVAL_GRANT_TOOLS)
