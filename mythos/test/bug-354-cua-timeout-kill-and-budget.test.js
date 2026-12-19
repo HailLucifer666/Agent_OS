@@ -94,10 +94,15 @@ function makeFakeChild(opts) {
       let msg;
       try { msg = JSON.parse(line); } catch (_) { return true; }
       // Answer only the handshake, so the adapter reaches ONLINE and every
-      // subsequent tools/call is left to time out.
+      // subsequent tools/call is left to time out. Emitted SYNCHRONOUSLY from
+      // inside stdin.write: the adapter has already registered handleStdoutChunk
+      // and set commandInFlight before writing. A setImmediate reply raced the
+      // 30 ms commandTimeoutMs the tests pass (the handshake shares it), and
+      // under full-suite load the timer won — "did not reach ONLINE" (hook
+      // failures 2026-12-20). The fake handshake must not be a timing test.
       if (msg.method === 'initialize') {
-        setImmediate(() => proc.stdout.emit('data', Buffer.from(
-          JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05' } }) + '\n')));
+        proc.stdout.emit('data', Buffer.from(
+          JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05' } }) + '\n'));
       }
       if (o.onWrite) o.onWrite(msg, proc);
       return true;
