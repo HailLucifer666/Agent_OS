@@ -61,6 +61,9 @@ mythos/ui/public/models/silero/
 .env
 *.env.local
 Nvidia NIM.env
+# Issue #216: ANY *.env file anywhere in the tree. A renamed copy such as
+# "Nvidia NIM (1).env", or a stray "backup.env", was otherwise trackable.
+*.env
 # A copy of .env is still .env: `.env` alone does not match `.env.bak`,
 # `.env.save`, `.env.2026-08-08` and friends, so an ordinary "back it up before
 # editing" leaves a file holding MYTHOS_AUTH_TOKEN fully trackable — and two
