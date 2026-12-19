@@ -71,7 +71,7 @@ const {
 
 // B3 (2026-08-12 diagnosis, G4): reuse voice-agent.js's own NEGATIVE_RE rather
 // than keep a second, driftable copy of the same regex in this module.
-const { NEGATIVE_RE } = require('./voice-agent');
+const { NEGATIVE_RE } = require('./voice-agent'); const untrustedContent = require('./untrusted-content'); // issue #226: origin-label every Live tool response
 
 
 function createLiveToolAdapter(deps) {
@@ -734,7 +734,7 @@ function createLiveToolAdapter(deps) {
           logger.info('live.tool-ack-deadline', { tool: call.name, callId: call.id, deadlineMs: TOOL_ACK_DEADLINE_MS });
           toolWait(call.id, true); // BUG-456: the chime covers the silent hold
           const started = { id: call.id, name: call.name, response: { status: 'started', message: STARTED_MESSAGE } };
-          const kept = HOLD_BUDGET_MS > 0 ? await heldReplies.hold(call.id, pending, HOLD_BUDGET_MS, { onRelease: () => { responses.push(started); sendToolResponse(responses.splice(0)); } }) : { kind: 'hold-max', heldMs: 0 };
+          const kept = HOLD_BUDGET_MS > 0 ? await heldReplies.hold(call.id, pending, HOLD_BUDGET_MS, { onRelease: () => { responses.push(started); sendToolResponse(untrustedContent.labelLiveResponses(responses.splice(0))); } }) : { kind: 'hold-max', heldMs: 0 };
           if (HOLD_BUDGET_MS > 0) logger.info('live.tool-held', { tool: call.name, callId: call.id, heldMs: kept.heldMs, end: kept.kind }); // BUG-457
           if (kept.kind === 'outcome' || kept.kind === 'error') { settled = kept; heldAnswered.push({ name: call.name, id: call.id, args: call.args, kept, startedAt }); toolWait(call.id, false); } // a real toolResponse follows below, not an injection
           else {
@@ -833,7 +833,7 @@ function createLiveToolAdapter(deps) {
       }
     }
     for (const row of responses) if (row.name === 'web_search' && recentActionLedger.searchStormDetected()) row.response.message = (row.response.message ? row.response.message + ' ' : '') + 'four searches in two minutes and nothing read — web_fetch one result or tell the operator you cannot find it';
-    if (responses.length && sendToolResponse(responses) === false) for (const a of heldAnswered) reportLateOutcome(a.name, a.kept.kind === 'error' ? { ok: false, result: sanitize(a.kept.error) } : a.kept.outcome, a.id, a.startedAt, a.args); // BUG-457: a rotation refused the held reply (pinned door); deliver it today's way, never lose it
+    if (responses.length && sendToolResponse(untrustedContent.labelLiveResponses(responses)) === false) for (const a of heldAnswered) reportLateOutcome(a.name, a.kept.kind === 'error' ? { ok: false, result: sanitize(a.kept.error) } : a.kept.outcome, a.id, a.startedAt, a.args); // BUG-457: a rotation refused the held reply (pinned door); deliver it today's way, never lose it
   }
 
   // WAVE 3 — deliver a slow tool's real outcome after its turn has ended.
