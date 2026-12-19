@@ -12,6 +12,7 @@ const { vaultRelativePath, vaultUrl } = require('./vault-url');
 const { secretInOutbound, outboundRefusal } = require('./outbound-secret');
 const readAccess = require('./read-access-policy');
 const { spawn } = require('child_process');
+const ssrfGuard = require('./browser-ssrf-guard');
 const { childRuntimeDir, childCommand, waitForSpawn } = require('../util/child-runtime');
 const fs = require('fs');
 const path = require('path');
@@ -82,6 +83,17 @@ async function requireOnline() {
     // are with the builder in browser-intent-remedy.js.
     return require('./browser-intent-remedy').browserOfflineRefusal(status); }
   return null;
+}
+
+// Issue #202 (2026-12-19): every browser tool goes through one of these two
+// wrappers so the SSRF request guard is installed on the context before any
+// page action (navigation, redirect hops, subresources). Classification and
+// the documented DNS-rebinding residual live in browser-ssrf-guard.js.
+async function withGuardedPage(cb) {
+  return browserAgent.withPage(async (page, ctx) => { ssrfGuard.installGuard(page, ctx); return cb(page, ctx); });
+}
+async function withGuardedNewPage(cb) {
+  return browserAgent.withNewPage(async (page, ctx) => { ssrfGuard.installGuard(page, ctx); return cb(page, ctx); });
 }
 
 // ---- Tool implementations ----
@@ -178,7 +190,7 @@ async function browser_snapshot({ screenshot, page: viewPage, generation } = {})
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     if (typeof page.ariaSnapshot !== 'function') {
       // Honest degrade rather than a silent fall back to selector-guessing:
       // this repo pins playwright-core, so an absent API means the pin moved.
@@ -353,6 +365,15 @@ async function browser_navigate({ url, newTab, browser }) {
   }
   const carried = secretInOutbound(url);
   if (carried) return fail(outboundRefusal('that URL', carried));
+  // Issue #202: a real target (not the /vault mapping this code produced) must
+  // not point at a private, loopback or link-local address.
+  if (relPath === null) {
+    const verdict = await ssrfGuard.checkUrl(target);
+    // An UNRESOLVED hostname is deferred to the request-time route guard
+    // (which re-resolves and aborts on the same failure → fail closed), so a
+    // temporarily unresolvable name is not called "private" here.
+    if (verdict.blocked && !verdict.unresolved) return fail('Blocked: browser navigation target is a private, loopback or internal address (' + verdict.reason + ').');
+  }
   const guard = await requireOnline();
   if (guard) return guard;
 
@@ -361,16 +382,27 @@ async function browser_navigate({ url, newTab, browser }) {
   // creating a blank tab without navigating it (the bug: browser_tabs(new) and
   // browser_navigate were two separate, droppable calls) — one tool call now
   // does both, so a stray blank tab can't be left behind.
-  const runner = newTab ? browserAgent.withNewPage : browserAgent.withPage;
-  return runner(async (page) => {
+  const runner = newTab ? withGuardedNewPage : withGuardedPage;
+  return runner(async (page, ctx) => {
+    ssrfGuard.drainBlocked(page, ctx);   // clear stale refusals before navigating
     // 'commit' resolves as soon as the network response is received and reading
     // starts — strictly less strict than the old 'domcontentloaded', so a slow
     // initial HTML no longer blocks. Then a BOUNDED best-effort networkidle
     // settle (3s, swallow) gives a lazy SPA (YouTube) a chance to hydrate its
     // custom elements before the brain's next click lands on a not-yet-existing
     // node. Fast/static pages ignore it (networkidle already true → instant).
-    await _gotoWithRedirectRetry(page, target); // BUG-339: retry module owns the why
+    try {
+      await _gotoWithRedirectRetry(page, target); // BUG-339: retry module owns the why
+    } catch (err) {
+      const blockedDuring = ssrfGuard.drainBlocked(page, ctx);
+      if (blockedDuring.length) return fail('Blocked: the navigation tried to reach a private or internal address (' + blockedDuring[0].reason + ').');
+      throw err;
+    }
     try { await page.waitForLoadState('networkidle', { timeout: 3000 }); } catch (_) {}
+    // Issue #202: a redirect hop or subresource the route guard aborted is a
+    // refusal, not a page that merely failed to load.
+    const blocked = ssrfGuard.drainBlocked(page, ctx);
+    if (blocked.length) return fail('Blocked: the navigation tried to reach a private or internal address (' + blocked[0].reason + ').');
     // Every ref from the previous page is meaningless now. Drop them so a
     // leftover ref fails with "snapshot again" instead of resolving against a
     // page the model has never actually seen.
@@ -412,7 +444,7 @@ async function browser_click({ selector, ref }) {
     if (refProblem) return refProblem;
     const guard = await requireOnline();
     if (guard) return guard;
-    return browserAgent.withPage(async (page) => {
+    return withGuardedPage(async (page) => {
       const moved = checkRef(ref, page);
       if (moved) return moved;
       // Playwright's actionability check (visible, stable, not covered) proves the
@@ -428,7 +460,7 @@ async function browser_click({ selector, ref }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     const stagesTried = [];
 
     // Rung 1 — the real thing. waitReady is the same bounded visible-wait that
@@ -478,7 +510,7 @@ async function browser_type({ selector, text, clearFirst, ref }) {
     if (refProblem) return refProblem;
     const onlineGuard = await requireOnline();
     if (onlineGuard) return onlineGuard;
-    return browserAgent.withPage(async (page) => {
+    return withGuardedPage(async (page) => {
       const moved = checkRef(ref, page);
       if (moved) return moved;
       const locator = refLocator(page, ref);
@@ -494,7 +526,7 @@ async function browser_type({ selector, text, clearFirst, ref }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     // Same waitReady pre-wait as browser_click — fail cleanly if absent.
     if (!(await waitReady(page, selector))) {
       return fail(`Element not ready (not visible within ${pageWaitMs()}ms): ${selector}`);
@@ -513,7 +545,7 @@ async function browser_wait_for({ selector, timeoutMs }) {
   if (guard) return guard;
   const timeout = (typeof timeoutMs === 'number' && timeoutMs > 0) ? Math.min(timeoutMs, 30000) : 10000;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     try {
       await page.waitForSelector(selector, { timeout: timeout });
       // Confirm the element is actually present (waitForSelector resolves on visibility too).
@@ -533,7 +565,7 @@ async function browser_fill_form({ fields }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     // Fill each field in sequence. A bad selector reports that field's failure
     // WITHOUT aborting the rest — a form with one missing field still fills the
     // others, and the result reports per-field outcome.
@@ -595,7 +627,7 @@ async function browser_screenshot() {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     const buf = await page.screenshot({ fullPage: false });
     const b64 = buf.toString('base64');
     const title = await page.title();
@@ -607,7 +639,7 @@ async function browser_get_title() {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     const title = await page.title();
     return ok({ title, url: page.url() });
   }).catch(err => fail(err.message));
@@ -617,7 +649,7 @@ async function browser_get_text({ selector } = {}) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     let text;
     if (selector) {
       // waitReady pre-wait: previously get_text had NONE, so page.textContent
@@ -646,7 +678,7 @@ async function browser_scroll({ direction }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     const amount = dir === 'down' ? 600 : -600;
     return await effect.actWithEvidence(page, { intent: { kind: 'scroll', direction: dir },
       payload: { scrolled: dir, amount }, act: () => page.evaluate((y) => window.scrollBy(0, y), amount) });
@@ -685,7 +717,7 @@ async function browser_tabs({ action, index, match }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page, ctx) => {
+  return withGuardedPage(async (page, ctx) => {
     const pages = ctx.pages();
 
     switch (act) {
@@ -726,7 +758,7 @@ async function browser_go_back() {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     // BUG-462: going back from the first page in a tab resolves without moving,
     // and used to be reported as a success on the page it never left.
     return await effect.actWithEvidence(page, { intent: { kind: 'back' }, payload: {},
@@ -743,7 +775,7 @@ async function browser_evaluate({ script, expression, javascript, query }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     // Safety: wrap in try-catch on the browser side
     const result = await page.evaluate((code) => {
       try {
@@ -1183,7 +1215,7 @@ async function browser_upload_file({ ref, selector, path: filePath }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     const t = await resolveTarget(page, { ref, selector }, 'upload a file');
     if (t.failure) return t.failure;
     return await effect.actWithEvidence(page, { intent: { kind: 'upload', expected: path.basename(sandboxed.resolved) },
@@ -1206,7 +1238,7 @@ async function browser_select_option({ ref, selector, value, label }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     const t = await resolveTarget(page, { ref, selector }, 'select an option');
     if (t.failure) return t.failure;
     // Native <select> only. A custom dropdown is not a select element and must
@@ -1294,7 +1326,7 @@ async function browser_press_key({ key, ref, selector }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     // BUG-174: reload before anything else — ref/selector and the focus guard
     // are both meaningless for an action the page never sees.
     if (isReload) {
@@ -1336,7 +1368,7 @@ async function browser_hover({ ref, selector }) {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     const t = await resolveTarget(page, { ref, selector }, 'hover');
     if (t.failure) return t.failure;
     // Hovering usually exists to REVEAL something, so the useful next step is
@@ -1392,7 +1424,7 @@ async function browser_dismiss_overlays() {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     if (typeof page.evaluate !== 'function') {
       return fail('This page cannot be inspected for overlays. Take a browser_snapshot and click the dismissal yourself.');
     }
@@ -1475,7 +1507,7 @@ async function browser_check_captcha() {
   const guard = await requireOnline();
   if (guard) return guard;
 
-  return browserAgent.withPage(async (page) => {
+  return withGuardedPage(async (page) => {
     if (typeof page.ariaSnapshot !== 'function') {
       return fail('This browser build cannot inspect the page for a challenge (page.ariaSnapshot unavailable).');
     }
