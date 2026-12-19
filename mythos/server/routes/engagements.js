@@ -61,8 +61,10 @@ function mountEngagementsRoutes(app, deps) {
       // engagement is a 404, same as the GET above it.
       const existing = await engagementManager.engagement.findById(req.params.id);
       if (!existing) return res.status(404).json({ error: 'not found' });
-      const result = await engagementManager.engagement.transition(req.params.id, event, payload);
-      res.json(result.record);
+      const record = event === 'retryVerification'
+        ? await engagementManager.executor.retryVerification(req.params.id)
+        : (await engagementManager.engagement.transition(req.params.id, event, payload)).record;
+      res.json(record);
       auditRest('rest.engagements.transition', { id: req.params.id, event }, 'ok');
     } catch (err) {
       res.status(400).json({ error: sanitize(err) });

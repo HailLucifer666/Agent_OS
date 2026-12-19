@@ -18,14 +18,13 @@
 //    they hold live function refs).
 //  - Command-type verification (Phase 3 / V7): runs via the run_command
 //    effector when RUN_COMMAND_ALLOWLIST is set (leash-gated T3 + the
-//    effector's 5-layer safety model). Empty allowlist → still SKIPPED
-//    HONESTLY (unchanged deployments keep the pre-Phase-3 'mark verified,
-//    move on' behavior rather than suddenly shelling out).
+//    effector's 5-layer safety model).
 //  - All emits use the events.js builders (this file makes events.js live).
 
 const events = require('./events');
 const { createVerifyRepair } = require('./verify-repair'); // #174: a repaired verification left the record EXECUTING
-const { parseVerifyCmd } = require('./verify-cmd'); // BUG-446 branch: verification command parsing
+const { planRevision, canComplete } = require('./verification-evidence');
+const { createVerificationChecks } = require('./verification-checks');
 
 function createEngagementExecutor(deps) {
   if (!deps) throw new Error('createEngagementExecutor requires deps');
@@ -55,6 +54,7 @@ function createEngagementExecutor(deps) {
   // Track engagements currently running so init() can avoid double-dispatch and
   // so a re-entrant approve (e.g. crash mid-execution) doesn't fork two runners.
   const inFlight = new Set();
+  const verifying = new Set();
 
   // Track stage-level approvals granted this process. A stage marked
   // requiresApproval parks once; after approval the resumed run must NOT
@@ -93,7 +93,7 @@ function createEngagementExecutor(deps) {
   // Never throws to the caller. All errors become health.anomaly.
   function runEngagement(engagementId) {
     if (!engagementId) return Promise.resolve();
-    if (inFlight.has(engagementId)) return Promise.resolve(); // dedupe re-entrancy
+    if (inFlight.has(engagementId) || verifying.has(engagementId)) return Promise.resolve();
     inFlight.add(engagementId);
     // Unref-style: drop the inFlight flag regardless of outcome so a later
     // approve-after-crash can resume. Errors are non-fatal to the caller.
@@ -299,7 +299,7 @@ function createEngagementExecutor(deps) {
     }
     // All actions succeeded — verify.
     var v = await verifyStage(record, stage);
-    return { ok: true, verified: v.ok, skipped: v.skipped, artifacts: [] };
+    return { ok: true, verified: v === 'passed', skipped: v === 'skipped-optional', artifacts: [] };
   }
 
   // Build stage: generates file content, written under the vault. Content
@@ -350,7 +350,7 @@ function createEngagementExecutor(deps) {
       }
     }
     var v = await verifyStage(record, stage);
-    return { ok: true, verified: v.ok, skipped: v.skipped, artifacts: artifacts };
+    return { ok: true, verified: v === 'passed', skipped: v === 'skipped-optional', artifacts: artifacts };
   }
 
   // Research stage: no file output, verification = research claims. Content
@@ -371,118 +371,15 @@ function createEngagementExecutor(deps) {
       }
     }
     var v = await verifyStage(record, stage);
-    return { ok: true, verified: v.ok, skipped: v.skipped, artifacts: [] };
+    return { ok: true, verified: v === 'passed', skipped: v === 'skipped-optional', artifacts: [] };
   }
 
-  // ---- verification ----
-  // file    → vault.exists(path) when vault present; else treated as skipped.
-  // command → Phase 3 (V7): runs via the run_command effector IF the operator
-  //           has set RUN_COMMAND_ALLOWLIST. Empty allowlist → still SKIPPED
-  //           HONESTLY (unchanged deployments don't suddenly shell out). The
-  //           run_command effector enforces its 5-layer safety model (allowlist,
-  //           shell-metachar reject, cwd pin, env scrub, timeout) and the leash
-  //           gates the dispatch (T3 confirm + credential scan).
-  // research → brain sanity-check of claims; offline → skipped.
-  async function verifyStage(record, stage) {
-    var v = stage.verification || {};
-    if (v.type === 'file') {
-      if (vault && typeof vault.exists === 'function') {
-        try { return { ok: !!vault.exists(v.path), skipped: false }; }
-        catch (_) { return { ok: false, skipped: false }; }
-      }
-      anomaly('engagement-verification-skipped', { engagementId: record.id, stageId: stage.id, type: 'file', reason: 'no-vault' });
-      return { ok: true, skipped: true };
-    }
-    if (v.type === 'command') {
-      return await runCommandVerification(record, stage, v);
-    }
-    if (v.type === 'research') {
-      // Claims check via brain; offline → skipped (honest).
-      if (brain && Array.isArray(v.claims) && v.claims.length) {
-        var prompt = 'Are these research claims plausible? Respond yes or no with a one-line reason.\nClaims: ' +
-          JSON.stringify(v.claims);
-        var result = await think(prompt, null, 'verify:' + stage.id, record.id);
-        if (result && !result.offline && result.content) {
-          var ok = /yes|plausible|true|correct/i.test(String(result.content).slice(0, 80));
-          return { ok: ok, skipped: false };
-        }
-      }
-      return { ok: true, skipped: true };
-    }
-    // Unknown verification type — honest pass-through (no failure on shape we
-    // don't recognize; future types flagged as skipped).
-    return { ok: true, skipped: true };
-  }
-
-  // Phase 3 (V7): run a command-type verification through the run_command
-  // effector via the shared dispatchAction (after a leash.check — mirror
-  // runActionStage at L258-287). Honest-degrade to SKIPPED when the operator
-  // hasn't enabled the allowlist, so an unchanged deployment keeps the
-  // pre-Phase-3 'mark verified, move on' behavior rather than suddenly
-  // shelling out.
-  async function runCommandVerification(record, stage, v) {
-    var allowlist = (config && config.RUN_COMMAND_ALLOWLIST) || process.env.RUN_COMMAND_ALLOWLIST || '';
-    if (!allowlist) {
-      // Unchanged deployment — preserve the pre-Phase-3 behavior exactly.
-      anomaly('engagement-command-verification-skipped', {
-        engagementId: record.id, stageId: stage.id, cmd: v.cmd,
-        reason: 'RUN_COMMAND_ALLOWLIST unset'
-      });
-      return { ok: true, skipped: true };
-    }
-    // Parse v.cmd ("npm test" → command='npm', args=['test']). Whitespace-split,
-    // preserve quoted substrings as single args via a minimal shell-like parse.
-    var parsed = parseVerifyCmd(v.cmd);
-    if (!parsed) {
-      anomaly('engagement-command-verification-skipped', {
-        engagementId: record.id, stageId: stage.id, cmd: v.cmd, reason: 'unparseable'
-      });
-      return { ok: false, skipped: false };
-    }
-    var decision = {
-      tool: 'run_command',
-      args: {
-        command: parsed.command,
-        args: parsed.args,
-        engagementId: record.id        // pins cwd to vault/builds/engagements/<id>
-      }
-    };
-    // 1. Leash check (mandatory, fail-closed — cortex/action-stage pattern).
-    if (leash && typeof leash.check === 'function') {
-      var lr = leash.check(decision, { goalId: record.goalId });
-      if (!lr.allow && lr.requireConfirm) {
-        // T3 confirm-once-per-goal: park until the operator accepts. The
-        // stage result carries parked:true so the executor loop pauses.
-        var parked = await parkActionForConfirm(record, stage, decision, lr, makeDispatchCtx(record));
-        if (parked) return { ok: false, skipped: false, parked: true };
-      }
-      if (!lr.allow) {
-        anomaly('engagement-command-verification-denied', {
-          engagementId: record.id, stageId: stage.id, reason: lr.reason || 'leash'
-        });
-        return { ok: false, skipped: false };
-      }
-    }
-    // 2. Dispatch via the shared sequence (breaker→invoke→episodic→audit).
-    var result;
-    try {
-      result = await dispatchAction(decision, makeDispatchCtx(record));
-    } catch (err) {
-      anomaly('engagement-command-verification-threw', {
-        engagementId: record.id, stageId: stage.id, error: (err && err.message) || String(err)
-      });
-      return { ok: false, skipped: false };
-    }
-    if (result && result.ok) {
-      return { ok: true, skipped: false, stdout: result.result && result.result.stdout };
-    }
-    anomaly('engagement-command-verification-failed', {
-      engagementId: record.id, stageId: stage.id,
-      error: result && result.result && result.result.error,
-      exitCode: result && result.result && result.result.exitCode
-    });
-    return { ok: false, skipped: false };
-  }
+  // Verification evaluation lives in its own module: executor.js is at the
+  // 800-line house limit, and the four-outcome evaluator owns its own policy.
+  const { verifyStage } = createVerificationChecks({
+    config, vault, brain, think, leash, dispatchAction,
+    parkActionForConfirm, makeDispatchCtx, anomaly
+  });
 
   // ---- repair ----
   // Budget-bounded. Emits engagement.repairing. On success transitions
@@ -517,114 +414,115 @@ function createEngagementExecutor(deps) {
     return true;
   }
 
-  // ---- verification sweep (after all stages) ----
-  // The engagement is in VERIFYING. Re-run each stage's verification; if all
-  // pass → allVerified→COMPLETED (+ completion report). If any fail and budget
-  // remains → verificationFailed→REPAIRING (runRepair). Else → noRepairsRemaining
-  // →BLOCKED.
-  async function runVerificationSweep(engagementId) {
-    var record = engagementStore.read(engagementId);
-    if (!record) return;
-    var stages = (record.plan && record.plan.stages) || [];
-    var failed = [];
-    for (var i = 0; i < stages.length; i++) {
-      var s = stages[i];
-      var v = await verifyStage(record, s);
-      if (!v.ok) failed.push({ stage: s, skipped: v.skipped });
-      else {
-        events.createEngagementVerificationPassed({
-          engagementId: engagementId, stageId: s.id, checks: [s.verification], bus: bus
-        });
-      }
+  async function runVerificationSweep(engagementId, checksOnly = false) {
+    if (verifying.has(engagementId) || (checksOnly && inFlight.has(engagementId))) {
+      throw new Error('Engagement verification is already running');
     }
-    if (failed.length === 0) {
-      // allVerified → COMPLETED
-      await completeEngagement(engagementId);
-      return;
+    verifying.add(engagementId);
+    try {
+      return await sweep(engagementId, checksOnly);
+    } finally {
+      verifying.delete(engagementId);
     }
-    // at least one failed verification
-    var first = failed[0].stage;
-    events.createEngagementVerificationFailed({
-      engagementId: engagementId, stageId: first.id, failedCheck: first.verification,
-      repairable: repairUsed(record) < MAX_REPAIRS, bus: bus
-    });
-    var used = repairUsed(record);
-    if (used < MAX_REPAIRS) {
-      try { await store.transition(engagementId, 'verificationFailed', { stageId: first.id }); } catch (_) {}
-      // attempt a repair cycle on the first failed stage
-      var repaired = await runRepair(engagementId, first, 'verification-failed');
-      if (repaired) {
-        var rec2 = engagementStore.read(engagementId);
-        var retry = await runStage(rec2, first);
-        if (retry.ok) {
-          upsertStageResult(engagementId, first.id, retry.verified ? 'verified' : 'success');
-          // runRepair left us in EXECUTING. allVerified is only legal from
-          // VERIFYING, so the re-complete must move back before the recursion;
-          // without it the completion transition is rejected and the on-disk
-          // status stays EXECUTING (the completed event still fires, which is
-          // why the bug looked like success in the UI).
-          await verifyRepair.transitionOrAnomaly(engagementId, 'stageComplete', { stageId: first.id },
-            'engagement-verification-recomplete-failed', first.id);
-          // re-sweep now that this stage is fixed
-          await runVerificationSweep(engagementId);
-          return;
-        }
-      }
-      await blockEngagement(engagementId, first.id, 'verification could not be repaired');
-      return;
-    }
-    // budget exhausted
-    try { await store.transition(engagementId, 'noRepairsRemaining', { stageId: first.id }); } catch (_) {}
-    events.createEngagementBlocked({
-      engagementId: engagementId, reason: 'no repairs remaining', stageId: first.id, bus: bus
-    });
   }
 
-  async function completeEngagement(engagementId) {
-    var record = engagementStore.read(engagementId);
-    if (!record) return;
-    // Compose a completion report (brain summary, honest offline fallback).
-    var reportMarkdown = 'Engagement completed. ' +
-      ((record.plan && record.plan.stages) || []).length + ' stages run.';
-    if (brain) {
-      var prompt = 'Summarize the completion of an engagement with these stages:\n' +
-        JSON.stringify(((record.plan && record.plan.stages) || []).map(function (s) { return s.name; }));
-      var result = await think(prompt, null, 'completion-report', engagementId);
-      if (result && !result.offline && result.content) {
-        reportMarkdown = String(result.content).slice(0, 4000);
-      }
+  async function sweep(engagementId, checksOnly) {
+    const record = engagementStore.read(engagementId);
+    if (record?.status !== 'VERIFYING') throw new Error('Engagement is not awaiting verification');
+    const stages = record.plan.stages;
+    if (!stages.length) {
+      // canComplete() requires at least one stage, so a zero-stage VERIFYING
+      // record can never complete and has no check to retry. Name the cause and
+      // block instead of leaving Retry as a permanent no-op (reviewer finding,
+      // 2026-12-04).
+      anomaly('engagement-verification-empty-plan', { engagementId: engagementId });
+      await verifyRepair.transitionOrAnomaly(engagementId, 'noRepairsRemaining', {
+        reason: 'engagement plan has no stages'
+      }, 'engagement-block-transition-failed', null);
+      return engagementStore.read(engagementId);
     }
-    // Patch completion fields directly (transition doesn't touch them), then
-    // move allVerified→COMPLETED.
-    var now = Date.now();
-    var artifacts = collectArtifactRefs(record);
-    var summary = tallyVerification(record);
-    var updated = Object.assign({}, record, {
-      completion: {
-        reportMarkdown: reportMarkdown,
-        artifactRefs: artifacts,
-        verificationSummary: summary,
-        completedAt: now
-      },
-      updatedAt: now
-    });
-    engagementStore.write(updated);
-    // If the transition is rejected (e.g. already completed in a test), still
-    // emit the completion event so the UI sees a terminal signal. Name the
-    // rejection: a silent catch here is what let the sweep's missing transition
-    // persist EXECUTING while the UI showed a completed engagement.
-    await verifyRepair.transitionOrAnomaly(engagementId, 'allVerified', {},
-      'engagement-completion-transition-failed');
-    // Emit the canonical completed event with real completion data.
-    events.createEngagementCompleted({
-      engagementId: engagementId,
-      completion: {
-        artifactRefs: artifacts,
-        reportMarkdown: reportMarkdown,
-        summary: summary.passed + ' passed, ' + summary.failed + ' failed, ' + summary.repaired + ' repaired'
-      },
-      bus: bus
-    });
+    const snapshot = { version: record.version, planRevision: planRevision(record) };
+    const checks = [];
+    for (const stage of stages) {
+      checks.push({ stageId: stage.id, outcome: await verifyStage(record, stage, checksOnly) });
+    }
+    const report = canComplete(stages, checks) ? await completionReport(record) : '';
+    const updated = await store.recordVerification(engagementId, snapshot, checks, report, checksOnly);
+    if (!updated) throw new Error('Engagement changed during verification');
+    if (checksOnly) return updated;
+    const failedIndex = checks.findIndex(check => check.outcome === 'failed');
+    if (failedIndex !== -1) {
+      const failedStage = stages[failedIndex];
+      if (isUnverifiable(failedStage)) {
+        // A required research check with no claims cannot pass, cannot be
+        // retried into passing, and re-running the stage cannot produce claims
+        // either — so repair would only spend side effects. Block with a reason
+        // the operator can act on instead of leaving VERIFYING forever.
+        anomaly('engagement-verification-unverifiable', {
+          engagementId: engagementId, stageId: failedStage.id, reason: 'stage states no verification claims'
+        });
+        await verifyRepair.transitionOrAnomaly(engagementId, 'noRepairsRemaining', {
+          reason: 'stage has no satisfiable verification', stageId: failedStage.id
+        }, 'engagement-block-transition-failed', failedStage.id);
+        return updated;
+      }
+      // Per-check, not per-sweep: a failed check is repairable even when a
+      // DIFFERENT stage's check is merely unavailable. The old whole-sweep
+      // `some(unavailable)` return shelved the failure and nothing ever blocked
+      // (reviewer probe, 2026-12-04).
+      await repairVerification(updated, failedStage);
+    }
+    return updated;
+  }
+
+  function isUnverifiable(stage) {
+    const v = stage && stage.verification;
+    return !!v && v.type === 'research' && (!Array.isArray(v.claims) || v.claims.length === 0);
+  }
+
+  async function repairVerification(record, stage) {
+    const id = record.id;
+    const current = engagementStore.read(id);
+    if (current?.status !== 'VERIFYING' || current.version !== record.version ||
+        planRevision(current) !== planRevision(record)) return;
+    const step = { stageId: stage.id };
+    if (repairUsed(current) >= MAX_REPAIRS) {
+      // A refused terminal transition used to publish nothing, contradicting the
+      // module's "the caller still emits its terminal event". blockEngagement is
+      // the fallback signal: it emits committed:false with the real status when
+      // it cannot move the record (reviewer finding, 2026-12-04).
+      const blocked = await verifyRepair.transitionOrAnomaly(id, 'noRepairsRemaining', {
+        ...step, reason: 'no repairs remaining'
+      }, 'engagement-block-transition-failed', stage.id);
+      if (!blocked) await blockEngagement(id, stage.id, 'repair budget exhausted');
+      return;
+    }
+    if (!await verifyRepair.transitionOrAnomaly(id, 'verificationFailed', step,
+      'engagement-verification-repair-transition-failed', stage.id)) return;
+    if (!await runRepair(id, stage, 'verification-failed')) return;
+    const retry = await runStage(engagementStore.read(id), stage);
+    if (!retry.ok) {
+      await blockEngagement(id, stage.id, 'verification could not be repaired');
+      return;
+    }
+    upsertStageResult(id, stage.id, retry.verified ? 'verified' : 'success');
+    // HA-C-1: the repair leaves the record EXECUTING until the stage is re-completed.
+    if (await verifyRepair.transitionOrAnomaly(id, 'stageComplete', step,
+      'engagement-verification-recomplete-failed', stage.id)) {
+      await sweep(id, false);
+    } else {
+      // Stranded EXECUTING has no HUD action; block with the reason instead of
+      // leaving only a health anomaly.
+      await blockEngagement(id, stage.id, 'verification re-completion was refused');
+    }
+  }
+
+  async function completionReport(record) {
+    const names = record.plan.stages.map(stage => stage.name);
+    const fallback = 'Engagement completed. ' + names.length + ' stages run.';
+    const prompt = 'Summarize the completion of an engagement with these stages:\n' + JSON.stringify(names);
+    const result = await think(prompt, null, 'completion-report', record.id);
+    return result && !result.offline && result.content ? String(result.content).slice(0, 4000) : fallback;
   }
 
   // ---- stage-approval parking (forge pattern) ----
@@ -747,27 +645,6 @@ function createEngagementExecutor(deps) {
     engagementStore.write(updated);
   }
 
-  function collectArtifactRefs(record) {
-    var refs = [];
-    if (record.execution && record.execution.stageResults) {
-      // artifactRefs are accumulated as stages produce artifacts; we keep this
-      // simple — the completion report references the build paths if present.
-    }
-    return refs;
-  }
-
-  function tallyVerification(record) {
-    var results = (record.execution && record.execution.stageResults) || [];
-    var passed = 0, failed = 0, repaired = 0;
-    for (var i = 0; i < results.length; i++) {
-      var st = results[i].status;
-      if (st === 'success' || st === 'verified') passed += 1;
-      else if (st === 'failed') failed += 1;
-      else if (st === 'repairing') repaired += 1;
-    }
-    return { passed: passed, failed: failed, repaired: repaired };
-  }
-
   // ---- init(): crash recovery (forge pattern) ----
   // Re-arms stage-approval checkpoints for AWAITING_STAGE_APPROVAL records.
   // For EXECUTING records mid-stage-at-crash: marks them for honest retry —
@@ -831,6 +708,7 @@ function createEngagementExecutor(deps) {
     runStage: runStage,
     runRepair: runRepair,
     runVerificationSweep: runVerificationSweep,
+    retryVerification: id => runVerificationSweep(id, true),
     init: init
   };
 }

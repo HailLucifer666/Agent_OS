@@ -159,6 +159,22 @@ describe('engagements/events', () => {
     });
     assert.equal(event.reason, 'Max repairs exceeded');
     assert.equal(bus._emitted()[0].type, 'engagement.blocked');
+    assert.equal(event.committed, true, 'an unqualified block is a committed one');
+  });
+
+  it('an uncommitted block says so and names the status the record still has', () => {
+    const bus = fakeBus();
+    const event = createEngagementBlocked({
+      engagementId: 'eng-123',
+      reason: 'transition refused',
+      stageId: 's-1',
+      committed: false,
+      recordStatus: 'EXECUTING',
+      bus
+    });
+    assert.equal(event.committed, false);
+    assert.equal(event.recordStatus, 'EXECUTING');
+    assert.equal(bus._emitted()[0].payload.committed, false);
   });
 
   it('creates engagement.failed event', () => {

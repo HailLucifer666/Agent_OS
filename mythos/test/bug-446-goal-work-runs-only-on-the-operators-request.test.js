@@ -257,8 +257,10 @@ describe('(2) the matrix: every way a goal can become active, and every way work
   //                                   volume ducking, boot briefing read, hotkey, media widget: operator/UI events
   //   voice/live-tool-adapter.js, authority-gate.js   operator voice, consent-bound
   //   sensors/reminder-sensor.js      a reminder the operator set, fires while the app runs, leash-checked
-  //   engagements/executor.js (2)     an engagement the operator approved (state machine 'approve'); re-armed at
+  //   engagements/executor.js (1), engagements/verification-checks.js (1)
+  //                                   an engagement the operator approved (state machine 'approve'); re-armed at
   //                                   boot only from EXECUTING/AWAITING_STAGE_APPROVAL. NOT checked against goal status.
+  //                                   (Stage 1A moved the command-verification dispatch into verification-checks.js.)
   //   desktop/runtime.js              an observed desktop task the operator's voice started
   //   effectors/from-spotify.js       a spoken Spotify action
   //   main.js                         the Gmail unread poll (a read, T1)
@@ -269,7 +271,8 @@ describe('(2) the matrix: every way a goal can become active, and every way work
     'src/core/cortex/index.js': 2,
     'src/core/desktop/runtime.js': 1,
     'src/core/effectors/from-spotify.js': 1,
-    'src/core/engagements/executor.js': 2,
+    'src/core/engagements/executor.js': 1,
+    'src/core/engagements/verification-checks.js': 1,
     'src/core/sensors/reminder-sensor.js': 1,
     'src/core/voice/authority-gate.js': 1,
     'src/core/voice/live-tool-adapter.js': 3,
@@ -503,6 +506,8 @@ describe('(6) an engagement stops when its goal is no longer active', () => {
     const store = {
       write: (r) => records.set(r.id, JSON.parse(JSON.stringify(r))), read: (id) => (records.has(id) ? JSON.parse(JSON.stringify(records.get(id))) : null),
       list: () => [...records.keys()], remove: (id) => records.delete(id),
+      // The store mutex the verification sweep takes (stage 1A's recordVerification).
+      acquireMutex: async () => () => {},
     };
     const goal = { id: 'goal-abc123', status: goalStatus };
     const goals = { get: (id) => (id === goal.id ? goal : undefined) };
@@ -515,8 +520,12 @@ describe('(6) an engagement stops when its goal is no longer active', () => {
       checkpoints: { create: () => ({ id: 'cp' }) }, store: engagement, engagementStore: store, goals, vault: null, logger: null });
     function seed(tools, goalId) {
       const rec = engagement.create({ initialIntent: 'intent', goalId });
+      // Stage 1A (2026-12-04): a REQUIRED research check with no claims is now a
+      // failed check (it can never pass), so this goal-halt fixture declares its
+      // empty check optional to stay completable. The goal-halt contract under
+      // test is unchanged.
       const stages = tools.map((t, i) => ({ id: 's' + i, name: 's' + i, kind: 'action', type: 'action', actions: [{ tool: t, args: {} }],
-        verification: { type: 'research', claims: [] }, requiresApproval: false }));
+        verification: { type: 'research', claims: [], required: false }, requiresApproval: false }));
       store.write(Object.assign({}, rec, { status: 'EXECUTING', plan: { stages, currentStageIndex: 0, approvedAt: Date.now() },
         execution: { stageResults: [], currentStageId: null, repairBudget: { used: 0, max: 2 } } }));
       return rec.id;

@@ -171,13 +171,13 @@ function createPlanBuilder({ config, buildEngine }) {
   }
 
   function normalizeVerification(v) {
-    if (!v || typeof v !== 'object') return { type: 'research', claims: [] };
+    if (!v || typeof v !== 'object') return { type: 'research', claims: [], required: true };
     var t = v.type;
     if (['file', 'command', 'research'].indexOf(t) === -1) {
       // Unknown type (http/browser) — degrade to research (honest, no shell-out).
-      return { type: 'research', claims: [] };
+      return { type: 'research', claims: [], required: v.required !== false };
     }
-    return v;
+    return { ...v, required: v.required !== false };
   }
 
   function slugify(s) {
@@ -225,7 +225,7 @@ function createPlanBuilder({ config, buildEngine }) {
         'Research Phase',
         'research',
         'Gather information and validate claims',
-        { type: 'research', claims: [] }
+        { type: 'research', claims: [], required: false }
       ));
     }
 
@@ -240,7 +240,7 @@ function createPlanBuilder({ config, buildEngine }) {
       kind: type,
       type: type,
       prompt: prompt,
-      verification: verification,
+      verification: normalizeVerification(verification),
       requiresApproval: false
     };
   }

@@ -324,12 +324,13 @@ describe('every path prepares before it checks, and the click accept mints the t
     }
     return out;
   }
-  // The two deliberate exemptions, each with its reason. Anything else that calls
+  // The deliberate exemptions, each with its reason. Anything else that calls
   // leash.check() without preparing first fails here — and at runtime the leash
   // refuses an unprepared launch_app ('not-prepared'), so a miss is loud either way.
+  // The old executor.js:run_command exemption was removed on 2026-12-04 when that
+  // call moved to verification-checks.js and started preparing like every other site.
   const EXEMPT = {
     'src/core/voice/authority-gate.js': 'runApproved re-checks the SAME stored decision, which was prepared when the call was held',
-    'src/core/engagements/executor.js:run_command': 'the run_command stage builds a fixed run_command decision; that tool has no prepare()',
     'server/routes/media.js': 'the media widget route builds a fixed media_key decision; that tool has no prepare()',
   };
   // Found by this sweep on its first run, 2026-09-29: server/desktop-connection.js

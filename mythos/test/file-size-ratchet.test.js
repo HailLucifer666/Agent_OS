@@ -111,7 +111,6 @@ const BASELINE = {
   'mythos/src/core/immune/healer.js': 813,
   'mythos/ui/public/js/neural-map/core-orb.js': 874,
   'mythos/src/core/config/schema.js': 870,
-  'mythos/src/core/engagements/executor.js': 864,
   'mythos/test/memory.test.js': 842,
   'mythos/src/core/goals/index.js': 827,
   'mythos/test/bug-272-verify-voice-session.test.js': 801,
