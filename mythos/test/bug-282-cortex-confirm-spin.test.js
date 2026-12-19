@@ -34,7 +34,11 @@ const { createCortex, confirmSuppressionKey } = require('../src/core/cortex');
 // registry's own lifecycle (peek returns null once a confirm is consumed), so a
 // fake registry would let the test agree with a keying bug — and would be more
 // generous than the thing production talks to.
-function buildHarness({ plans, tier = 3 }) {
+// #200 (Wave 1.5B, 2026-12-20): autonomous tier-3/4 confirms are refused up
+// front, so the suppression path this file pins is exercised at tier 2 — the
+// answerable case (server accepts a 'system' confirm up to tier 2). The
+// mechanism is tier-independent; only the fixture's tier moved.
+function buildHarness({ plans, tier = 2 }) {
   const bus = createBus({ historySize: 200 });
   const hub = createEffectorHub({ bus, config: {} });
   const queue = plans.slice();
@@ -55,8 +59,9 @@ function buildHarness({ plans, tier = 3 }) {
   const leash = {
     confirm,
     // Refuse every action the same way the live leash refused browser_click:
-    // not allowed, requires confirmation, tier 3.
-    check: () => ({ allow: false, requireConfirm: true, tier: 3, reason: 'tier-3-requires-confirm' }),
+    // not allowed, requires confirmation, tier 2 (answerable — #200 retires
+    // tier-3/4 autonomous confirms).
+    check: () => ({ allow: false, requireConfirm: true, tier: 2, reason: 'tier-2-requires-confirm' }),
   };
 
   const memory = {

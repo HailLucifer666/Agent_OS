@@ -410,6 +410,22 @@ function createCortex({ bus, memory, goals, brain, leash, effectors, config }) {
         reason: leashResult.reason + ': ' + leashResult.detail + ' — the autonomous loop cannot ask for this; the operator can request it directly' });
     }
     if (!leashResult.allow && leashResult.requireConfirm) {
+      // Issue #200 (H3): server/index.js's confirm-reply accepts a 'system'-
+      // scoped confirm only up to tier 2 (A3), so a tier-3/4 confirm minted
+      // here can NEVER be answered — the operator's approval was a silent
+      // no-op and the action waited forever behind a dead prompt. Use the
+      // same deliberate denial as the per-call approval above: zero
+      // checkpoint, zero dispatch, and guidance to request it directly.
+      // A tier-2 confirm stays answerable and is still minted below.
+      if ((leashResult.tier || 0) > 2) {
+        bus.emit('action.denied', Object.assign({}, decision, {
+          reason: 'autonomous-confirm-unanswerable',
+          tier: leashResult.tier,
+          message: 'The autonomous loop cannot ask for this (tier ' + leashResult.tier +
+            ' requires the operator\'s confirmation); the operator can request the action directly.'
+        }));
+        return;
+      }
       // [Phase 9 — spec Ambiguity #2 contract] Register the paused action with
       // leash.confirm BEFORE emitting, and embed the returned confirmId in the
       // event payload — the server resolves confirm-reply via
