@@ -1,9 +1,9 @@
 # MYTHOS — Local work recovery and stabilization tracker
 
-**Status:** ACTIVE — Phase 0 complete; Phase 1 next
+**Status:** ACTIVE — Phases 0–1 complete; Phase 2 next
 **Started:** 2026-12-19
 **Source:** 2026-12-19 local recovery and issue-resolution plan (read-only planning session)
-**Integration branch:** `stabilization/phase-0-recovery`
+**Integration branch:** `stabilization/phase-1-verification-gates`
 **Worktree:** `.worktrees/stabilization`
 
 > Concurrent-session note: another active session is handling the release gate on
@@ -17,13 +17,13 @@
 
 | Field | Value |
 |---|---|
-| Current phase | Phase 0 — COMPLETE; Phase 1 next |
-| Current branch | `stabilization/phase-0-recovery` at `393e27a9` (plus this tracker update) |
-| Integration baseline | `393e27a9` — recovered baseline (`718c2d7d` + tracker `e20f4e1c` + recovery fixes) |
+| Current phase | Phase 0 — COMPLETE; Phase 1 — COMPLETE; Phase 2 next |
+| Current branch | `stabilization/phase-1-verification-gates` at `42fbf529` (plus this tracker update) |
+| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 integration @ `42fbf529` |
 | GitHub `main` | `2b89c0ea` (published baseline) |
 | Local `main` | `b92a6633` (8 commits ahead of GitHub `main`, clean after recovery) |
 | Preserved merge | `recovery/fix160-merge` = `718c2d7d` (parents `b92a6633`, `42acc92d`) |
-| Next action | Start Phase 1 — make the verification gates trustworthy (#206, #213, #211, #214, #229) |
+| Next action | Start Phase 2 — critical security and operator authority (#201, #202, #205, #220, #226, #203, #221, #228, #225, #216, #219; PRs #160/#162/#161) |
 
 ### Progress log
 
@@ -36,6 +36,12 @@
 | 2026-12-19 | 0 | Established clean full-suite and docs baseline | `node scripts/sync-test-count.js --write`: 9029 tests, 9024 pass, 0 fail, 5 skipped; `npm run docs:check` exit 0 | DONE |
 | 2026-12-19 | 0 | Verified actual Electron boot and clean shutdown | `/health` `{ok:true}`; window `MYTHOS` handle 2557692 responding; server ready 1502 ms; no leftover app processes | DONE |
 | 2026-12-19 | 0 | Inventoried CUA stack, engagement stack, four stashes and historical branches | Dispositions recorded in Phase 0 section | DONE |
+| 2026-12-19 | 1 | #229 least-privilege CI token permissions | `fix/229-ci-token-permissions` @ `9e1d5ac6`; red/green guard test | DONE |
+| 2026-12-19 | 1 | #214 pinned Actions, dependabot cooldown, PR trigger, TEMP guard, Render autoDeploy off | `fix/214-ci-supply-chain` @ `0966f32e`; 71/71 related tests | DONE |
+| 2026-12-19 | 1 | #206 release workflow test job + `release.js` suite preflight | `fix/206-release-test-gate` @ `f380b8e9`; 59/59 release-script tests | DONE |
+| 2026-12-19 | 1 | #211 golden-path FAIL precedence + turn-specific action attribution | `fix/211-golden-path-verdict` @ `cccc86bd` + `5a7b7191`; 58/58 related tests | DONE |
+| 2026-12-19 | 1 | #213 skip bound, complete TAP summary, fixture skips removed, placeholder assertions removed | `fix/213-test-gate-blind-spots` @ `d9cdd890`; 100/100 affected tests (2 local Chrome skips) | DONE (residual noted) |
+| 2026-12-19 | 1 | Integrated all Phase 1 branches; fixed server/index.js file-size ratchet; synced counts and regenerated capability map | `stabilization/phase-1-verification-gates` @ `42fbf529`; 9050 tests, 9048 pass, 0 fail, 2 skipped; `npm run docs:check` exit 0 | DONE |
 
 ---
 
@@ -233,17 +239,24 @@ flowchart TD
 ## Phase 1 — Make the verification gates trustworthy
 
 **Priority: P0 | Team: Devteam Harden and Release**
-**Status: PENDING**
+**Status: DONE (2026-12-19)**
 
-| Issue | Required work | Status |
-|---|---|---|
-| [#206](https://github.com/HailLucifer666/Agent_OS/issues/206) | Require passing tests before release publishing. | PENDING |
-| [#213](https://github.com/HailLucifer666/Agent_OS/issues/213) | Detect unexpected skips, incomplete test execution and false-green fixtures. | PENDING |
-| [#211](https://github.com/HailLucifer666/Agent_OS/issues/211) | Correct golden-path failure precedence and turn-specific action attribution. | PENDING |
-| [#214](https://github.com/HailLucifer666/Agent_OS/issues/214) | Gate deployment on passing CI, pin GitHub Actions and harden dependency update policy. | PENDING |
-| [#229](https://github.com/HailLucifer666/Agent_OS/issues/229) | Restrict CI token permissions. | PENDING |
+| Issue | Required work | Status | Evidence |
+|---|---|---|---|
+| [#206](https://github.com/HailLucifer666/Agent_OS/issues/206) | Require passing tests before release publishing. | DONE | `fix/206-release-test-gate` @ `f380b8e9`; `release.yml` test job + `publish: needs: test`; `release.js` runs the suite before preflight/tag. |
+| [#213](https://github.com/HailLucifer666/Agent_OS/issues/213) | Detect unexpected skips, incomplete test execution and false-green fixtures. | DONE (core; residual noted) | `fix/213-test-gate-blind-spots` @ `d9cdd890`; `tap-verdict` requires complete summaries + count invariant, bounds skips at 2 by default, reports skip names; removed 3 fixture-dependent allowlist skips via synthetic regular-file stat; Chrome-dependent DOM guards fail on CI when Chrome is absent; removed all `assert.ok(true)` placeholders and added a guard. Residual: broad source-model strictness (174 source-reading test files) and the 70-empty-catch test sweep remain a follow-up under Phase 7 #230/#218. |
+| [#211](https://github.com/HailLucifer666/Agent_OS/issues/211) | Correct golden-path failure precedence and turn-specific action attribution. | DONE | `fix/211-golden-path-verdict` @ `cccc86bd` + `5a7b7191`; FAIL outranks PREREQ; `traceId` flows through `dispatchAction` and the server action relay; `captureTurn` credits only frames matching its own reqId. |
+| [#214](https://github.com/HailLucifer666/Agent_OS/issues/214) | Gate deployment on passing CI, pin GitHub Actions and harden dependency update policy. | DONE (per plan recommendation) | `fix/214-ci-supply-chain` @ `0966f32e`; all Actions pinned to 40-hex SHAs with version comments + `persist-credentials: false`; dependabot 7-day cooldown + github-actions updater; PR-to-main trigger restored (push:main stays off to avoid double billing); 8.3 short TEMP/TMP rejected in both CI jobs; Render `autoDeploy: false`. |
+| [#229](https://github.com/HailLucifer666/Agent_OS/issues/229) | Restrict CI token permissions. | DONE | `fix/229-ci-token-permissions` @ `9e1d5ac6`; workflow-level `contents: read` only. |
+
+**Integration:** `stabilization/phase-1-verification-gates` merges all five issue branches. Full suite: **9050 tests, 9048 pass, 0 fail, 2 skipped**; `npm run docs:check` exit 0; file-size ratchet `mythos/server/index.js` at its 4680-line ceiling.
 
 **Proof required:** A deliberately failing test must prevent publishing. A failed golden-path step must break the success streak. Actions from unrelated requests cannot count toward success.
+
+- Publishing gate: `release.js` `evaluatePreflight` blocks `testsPassed: false` and missing verdicts (`test/release-script.test.js`); `release.yml` test job runs `node --test --test-reporter=tap`, `tap-verdict`, all docs gates and `publish` has `needs: test` (covered by `release-script.test.js`). No live GitHub Actions run yet (nothing pushed); the first tag push will exercise it.
+- Golden-path failure precedence: `overallVerdict` puts `FAIL` above `PREREQ-MISSING` and the test asserts `[FAIL, PREREQ] -> FAIL`; `streakOf` keeps skipping PREREQ but breaks on FAIL/UNVERIFIED.
+- Turn attribution: `golden-path-action-attribution.test.js` runs a real WS server with an interleaved action carrying `traceId: 'another-connection'` and verifies `captureTurn` records only its own reqId's action; `dispatchAction` and the server relay carry `traceId`.
+- Residual for #213 is recorded above; no claim that source-model guards are now fail-closed or that all empty catches were removed.
 
 ## Phase 2 — Critical security and operator authority
 
@@ -428,7 +441,7 @@ The existing `RESUME.md` records a success streak of zero. Stages 2–7 of the o
 
 | Decision | Recommendation | Status |
 |---|---|---|
-| CI costs versus automatic verification | Require CI before merge and deployment, using focused PR checks where practical. | OPEN |
+| CI costs versus automatic verification | Require CI before merge and deployment, using focused PR checks where practical. | APPLIED PER RECOMMENDATION (Phase 1, #214) — PR trigger restored, push:main stays off, Render autoDeploy disabled. Confirm before pushing/merging; cost allowance remains the operator's call. |
 | Commercial Windows code signing | Adopt signing before commercial distribution and assess interim update behavior. | OPEN |
 | Historical experimental features | Preserve and defer them until Stage 1 achieves live qualification. | OPEN |
 
