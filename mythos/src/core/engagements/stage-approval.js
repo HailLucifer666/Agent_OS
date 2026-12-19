@@ -52,7 +52,7 @@ function stageApprovalGranted(record, stage) {
 function createStageApprovalGate(deps) {
   const {
     checkpoints, engagementStore, store, events, bus, anomaly,
-    approvedStages, runEngagement, ttlMs
+    approvedStages, runEngagement, ttlMs, onRejected
   } = deps;
 
   function available() {
@@ -86,7 +86,14 @@ function createStageApprovalGate(deps) {
         return repark(record.id);
       },
       onReject: function (rec, feedback) {
-        return store.transition(record.id, 'rejectWithFeedback', { feedback: feedback });
+        // A rejection is NOT a terminal state: rejectWithFeedback lands in
+        // REPAIRING, and onRejected (the executor's repair continuation) spends
+        // a repair unit, moves REPAIRING->EXECUTING and re-enters the stage
+        // loop, which re-prompts at this gate; an exhausted budget blocks.
+        // Before this continuation nothing ever left REPAIRING (2026-12-20).
+        return store.transition(record.id, 'rejectWithFeedback', { feedback: feedback }).then(function () {
+          if (typeof onRejected === 'function') return onRejected(record, stage, feedback);
+        });
       }
     });
     if (emitRequest) {

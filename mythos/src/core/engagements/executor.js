@@ -115,6 +115,12 @@ function createEngagementExecutor(deps) {
     anomaly: anomaly,
     approvedStages: approvedStages,
     runEngagement: runEngagement,
+    // Operator rejected the gate: spend a repair unit and re-enter the stage
+    // loop (re-prompt); an exhausted repair budget blocks (runRepair does).
+    onRejected: async function (record, stage, feedback) {
+      const ok = await runRepair(record.id, stage, 'stage approval rejected: ' + (feedback || ''));
+      if (ok) runEngagement(record.id);
+    },
     ttlMs: (config && config.CHECKPOINT_TTL_MS) || 1800000
   });
 
