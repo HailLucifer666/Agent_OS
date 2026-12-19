@@ -4,6 +4,7 @@
 
 var crypto = require('crypto');
 var procedureWarnings = require('../memory/skills').procedureWarnings;
+var planStep = require('./plan-step-status');
 
 var DRIVE_WEIGHTS = {
   'user-service': 1.0,
@@ -645,7 +646,9 @@ function createGoalSystem({ fs, config, bus, memory, brain }) {
   // tick, so leaving it pending re-runs a real world-changing action (typing,
   // clicking) forever. Hence a third terminal status, counted as resolved by
   // the allDone sweep but excluded from every failure signal.
-  function markPlanStepDone(goalId, success, unverified) {
+  // Wave 1.5A: `abortedInFlight` is the fourth resolution — see
+  // goals/plan-step-status.js for why it is neither 'failed' nor 'unverified'.
+  function markPlanStepDone(goalId, success, unverified, abortedInFlight) {
     var goal = goals.get(goalId);
     if (!goal || !goal.plan || goal.plan.length === 0) return;
     var idx = -1;
@@ -655,17 +658,15 @@ function createGoalSystem({ fs, config, bus, memory, brain }) {
       }
     }
     if (idx === -1) return;
-    var scoredFailure = !success && !unverified;
-    goal.plan[idx].status = unverified ? 'unverified' : (success ? 'done' : 'failed');
+    var scoredFailure = planStep.scoresFailure(success, unverified, abortedInFlight);
+    goal.plan[idx].status = planStep.statusFor(success, unverified, abortedInFlight);
     // Track per-goal failure count so plan()'s repeated-failure pause (Layer 3)
     // and distillFailureIntoLesson (Layer 4) have a signal to key on.
     if (scoredFailure) {
       goal.failCount = (goal.failCount || 0) + 1;
     }
     // Clear the queue when all steps have resolved so plan() re-plans fresh.
-    var allDone = goal.plan.every(function (s) {
-      return s.status === 'done' || s.status === 'failed' || s.status === 'unverified';
-    });
+    var allDone = goal.plan.every(planStep.isResolved);
     if (allDone) goal.plan = [];
     saveGoal(goal.id);
     // Learning loop (Layer 4): when a step fails AND the goal has accumulated
