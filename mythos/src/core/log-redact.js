@@ -33,15 +33,24 @@ function redactLogValue(str) {
     re.lastIndex = 0; // patterns carry the global flag; reset before each use
     str = str.replace(re, '[REDACTED]');
   }
+  // Issue #225 review: also mask NAME=value credential assignments and URL
+  // credentials — credential-scanner's redactCounted covers SECRET_ASSIGNMENT
+  // and the private-key block; its named labels ([REDACTED:openai]) are
+  // collapsed to the plain token the log contract expects.
+  try {
+    str = credentialScanner.redactCounted(str).text.replace(/\[REDACTED:[a-z0-9-]+\]/gi, '[REDACTED]');
+  } catch (_) { /* a scanner fault must never leave the raw value logging */ }
   return str;
 }
 
 // Recursive copy-and-redact. Bounded by credential-scanner's depth cap (5) so
-// a pathological/circular object cannot stall the hot log path.
+// a pathological/circular object cannot stall the hot log path. Beyond the cap
+// an object/array is replaced by '[REDACTED]' (review fix: returning `obj`
+// unredacted leaked any secret nested past depth 5).
 function redactLogEntry(obj, depth) {
   depth = depth || 0;
-  if (depth > 5) return obj;
   if (typeof obj === 'string') return redactLogValue(obj);
+  if (depth > 5) return (obj && typeof obj === 'object') ? '[REDACTED]' : obj;
   if (Array.isArray(obj)) return obj.map(function (item) { return redactLogEntry(item, depth + 1); });
   if (!obj || typeof obj !== 'object') return obj;
   var copy = {};

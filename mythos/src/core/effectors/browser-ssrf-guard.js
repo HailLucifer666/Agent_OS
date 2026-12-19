@@ -93,35 +93,30 @@ async function checkUrl(rawUrl) {
   return checkHost(parsed.hostname);
 }
 
-// Deterministic classification (NO DNS): http(s) scheme, not a blocked
-// hostname, not a literal private address. Used by browser_evaluate's target
-// constraint (issue #220): the page is already loaded and how it could be
-// fetched is governed by the request guard above, so the allow/refuse
-// decision needs no resolver and stays hermetic in tests.
-function checkTargetDeterministic(rawUrl) {
-  var parsed;
-  try { parsed = new URL(String(rawUrl || '')); } catch (_) { return { blocked: true, reason: 'unparseable URL' }; }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return { blocked: true, reason: 'unsupported scheme ' + parsed.protocol };
-  }
-  var host = String(parsed.hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (host.charAt(host.length - 1) === '.') host = host.slice(0, -1);
-  if (!host) return { blocked: true, reason: 'empty host' };
-  if (netAddress.isBlockedHostname(host)) return { blocked: true, reason: 'blocked hostname ' + host };
-  if ((net.isIPv4(host) || net.isIPv6(host)) && netAddress.isPrivateAddress(host)) {
-    return { blocked: true, reason: 'private address ' + host };
-  }
-  return { blocked: false };
-}
-
 // ---- request interception -------------------------------------------------
 
-var guards = new WeakMap();   // route target (context or page) -> { blocks: [] }
+var guards = new WeakMap();   // route target (context or page) -> { blocks: [], allowPrefixes: [] }
 
 function routeTarget(page, ctx) {
   if (ctx && typeof ctx.route === 'function') return ctx;
   if (page && typeof page.route === 'function') return page;
   return null;
+}
+
+// Register a URL PREFIX that this code itself produced — browser_navigate's
+// /vault/... artifact mapping (a signed localhost URL + its /vault/p/<cap>/
+// preview redirect and subresources). Without this the request guard aborted
+// the mapped navigation it was meant to allow (review finding, 2026-12-19: the
+// pre-flight skipped the vault target, the route handler did not). A
+// model-supplied localhost URL is never registered here: its pre-flight
+// refuses it before any page is touched.
+function allowPrefix(page, ctx, prefix) {
+  var target = routeTarget(page, ctx);
+  if (!target) return false;
+  var state = guards.get(target);
+  if (!state || typeof prefix !== 'string' || !prefix) return false;
+  if (state.allowPrefixes.indexOf(prefix) === -1) state.allowPrefixes.push(prefix);
+  return true;
 }
 
 // Install the context-level route once per target. Every request the browser
@@ -133,7 +128,7 @@ function installGuard(page, ctx) {
   var target = routeTarget(page, ctx);
   if (!target) return false;
   if (guards.has(target)) return true;
-  var state = { blocks: [] };
+  var state = { blocks: [], allowPrefixes: [] };
   guards.set(target, state);
   target.route('**/*', async function (route) {
     var req = route && typeof route.request === 'function' ? route.request() : null;
@@ -141,6 +136,10 @@ function installGuard(page, ctx) {
     // Only http(s) is classified; data:/blob: subresources are not network
     // destinations and must pass through untouched.
     if (!/^https?:\/\//i.test(url)) return route.continue();
+    // The code-produced /vault/ artifact prefix (see allowPrefix) is allowed.
+    for (var i = 0; i < state.allowPrefixes.length; i++) {
+      if (url.indexOf(state.allowPrefixes[i]) === 0) return route.continue();
+    }
     var verdict = await checkUrl(url);
     if (verdict.blocked) {
       // Request time: an unresolvable hostname is BLOCKED here too (fail
@@ -170,8 +169,8 @@ function drainBlocked(page, ctx) {
 module.exports = {
   checkHost: checkHost,
   checkUrl: checkUrl,
-  checkTargetDeterministic: checkTargetDeterministic,
   installGuard: installGuard,
+  allowPrefix: allowPrefix,
   drainBlocked: drainBlocked,
   __setLookupForTest: __setLookupForTest,
 };

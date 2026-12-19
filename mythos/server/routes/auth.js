@@ -35,8 +35,22 @@ const parseJson = express.json({ limit: '1mb' });
 const EXCHANGE_WINDOW_MS = 60000;
 const EXCHANGE_MAX = 5;
 
-function sessionCookieOptions(req, maxAgeMs) {
-  return { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: maxAgeMs, path: '/' };
+function sessionCookieOptions(req, maxAgeMs, trustProxyHops) {
+  return { httpOnly: true, sameSite: 'strict', secure: isSecureRequest(req, trustProxyHops), maxAge: maxAgeMs, path: '/' };
+}
+
+// The Secure flag. With a trusted proxy terminating TLS, decide from the value
+// the proxy APPENDED to X-Forwarded-Proto (the right-most entry) — Express's
+// req.secure reads the LEFT-most, which a client can forge when the proxy
+// forwards its header (review finding, 2026-12-19). Without a trusted proxy
+// the header is ignored entirely (req.secure is false on plain HTTP).
+function isSecureRequest(req, trustProxyHops) {
+  if (trustProxyHops > 0) {
+    const xfp = String((req.headers && req.headers['x-forwarded-proto']) || '')
+      .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (xfp.length) return xfp[xfp.length - 1] === 'https';
+  }
+  return !!req.secure;
 }
 
 /**
@@ -55,6 +69,7 @@ function mountAuthRoutes(app, deps) {
   const sessions = d.sessions;
   const onSessionRevoked = typeof d.onSessionRevoked === 'function' ? d.onSessionRevoked : () => {};
   const logger = d.logger || { info() {}, warn() {} };
+  const trustProxyHops = Number(d.trustProxyHops) || 0;
 
   const exchangeLimit = createLimiter({ windowMs: EXCHANGE_WINDOW_MS, max: EXCHANGE_MAX, scope: 'auth-exchange' });
 
@@ -83,7 +98,7 @@ function mountAuthRoutes(app, deps) {
     const issued = sessions.issue();
     res.setHeader('Cache-Control', 'no-store');
     for (const name of LEGACY_COOKIES) res.clearCookie(name, { path: '/' });
-    res.cookie(SESSION_COOKIE, issued.id, sessionCookieOptions(req, issued.maxAgeMs));
+    res.cookie(SESSION_COOKIE, issued.id, sessionCookieOptions(req, issued.maxAgeMs, trustProxyHops));
     logger.info('auth.session-issued', { persisted: issued.persisted });
     res.json({ ok: true });
   });

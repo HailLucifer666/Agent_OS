@@ -53,6 +53,17 @@ function toolResultsBlock(toolResults) {
     + '<' + TAG + ' origin="tool-results">\n' + body + '\n</' + TAG + '>';
 }
 
+// For a late/confirm SYSTEM NOTICE whose text embeds a tool result as
+// "Result: <json>": wrap the JSON in the untrusted envelope (delimiters
+// escaped). Text without that marker is returned unchanged. Review fix
+// (2026-12-19): reportLateOutcome / resolveLiveConfirm injections carried raw
+// tool results outside the #226 labelling.
+function markResultInNotice(text, toolName) {
+  return String(text).replace(/^(.*Result: )([\s\S]*)$/, function (m, head, body) {
+    return head + '<' + TAG + ' origin="tool:' + toolName + '">' + escapeDelimiters(body) + '</' + TAG + '>';
+  });
+}
+
 // Pure: returns new rows; never mutates the input. Idempotent — a row that is
 // already labeled is returned as-is.
 function labelLiveResponses(rows) {
@@ -73,5 +84,6 @@ module.exports = {
   UNTRUSTED_CONTENT_RULE: UNTRUSTED_CONTENT_RULE,
   escapeDelimiters: escapeDelimiters,
   toolResultsBlock: toolResultsBlock,
+  markResultInNotice: markResultInNotice,
   labelLiveResponses: labelLiveResponses
 };

@@ -22,6 +22,7 @@ const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const path = require('node:path');
+const WebSocket = require('ws');
 const { createBus } = require('../src/core/bus');
 const { createServer } = require('../server');
 
@@ -70,6 +71,15 @@ async function withGlobalMax(max, fn) {
   finally { if (prev === undefined) delete process.env.RATE_LIMIT_GLOBAL; else process.env.RATE_LIMIT_GLOBAL = prev; }
 }
 
+function wsStatus(port, xff) {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { 'X-Forwarded-For': xff } });
+    ws.on('unexpected-response', (req, res) => resolve(res.statusCode));
+    ws.on('open', () => { try { ws.close(); } catch (_) {} resolve('opened'); });
+    ws.on('error', () => resolve('error'));
+  });
+}
+
 describe('issue #221 — rate-limit key follows trusted proxy hops (red before the fix)', () => {
   test('default (no TRUST_PROXY_HOPS): X-Forwarded-For cannot mint separate buckets (unspoofable)', async () => {
     await withGlobalMax(2, async () => {
@@ -110,5 +120,22 @@ describe('issue #221 — rate-limit key follows trusted proxy hops (red before t
           'changing only the forged prefix must not escape the real client bucket');
       } finally { await server.stop(); }
     });
+  });
+
+  test('TRUST_PROXY_HOPS=1: the WS-upgrade limiter keys on the proxy-appended client address too (review fix)', async () => {
+    const prev = process.env.RATE_LIMIT_WS_UPGRADE;
+    process.env.RATE_LIMIT_WS_UPGRADE = '1';
+    const { server, port } = await boot({ TRUST_PROXY_HOPS: 1 });
+    try {
+      const a1 = await wsStatus(port, '1.1.1.1');
+      assert.notEqual(a1, 429, 'first upgrade from client A must not be rate-limited; got ' + a1);
+      const a2 = await wsStatus(port, '1.1.1.1');
+      assert.equal(a2, 429, 'client A\'s second upgrade exceeds its own bucket');
+      const b1 = await wsStatus(port, '2.2.2.2');
+      assert.notEqual(b1, 429, 'client B must have its own WS-upgrade bucket behind the proxy; got ' + b1);
+    } finally {
+      await server.stop();
+      if (prev === undefined) delete process.env.RATE_LIMIT_WS_UPGRADE; else process.env.RATE_LIMIT_WS_UPGRADE = prev;
+    }
   });
 });

@@ -137,6 +137,15 @@ describe('issue #205 — traversal names cannot escape the skill roots', () => {
       assert.equal(loader.resolveSkillFile('ui-ux-pro-max', 'scripts/../../escape.txt'), '',
         'a nested relPath climbing out must be refused (red before the fix)');
       assert.equal(loader.skillFileExists('ui-ux-pro-max', '../escape.txt'), false);
+      // Review fix: Windows strips trailing dots/spaces from a segment at the FS
+      // layer, so a trailing-space '.. ' segment could resolve outside the
+      // lexical containment check. Assert the validator directly (the FS never
+      // resolved '.. ' in this environment, so a behavior probe could not bite).
+      assert.equal(loader.isSafeSkillRelPath('scripts/.. '), false, 'a trailing-space segment must be refused');
+      assert.equal(loader.isSafeSkillRelPath('scripts/foo. '), false, 'a trailing-dot-space segment must be refused');
+      assert.equal(loader.isSafeSkillRelPath('scripts/search.py'), true, 'a normal relPath stays valid');
+      assert.equal(loader.resolveSkillFile('ui-ux-pro-max', 'scripts/.. '), '');
+      assert.equal(loader.resolveSkillFile('ui-ux-pro-max', 'scripts/foo. '), '');
       // Negative control: the legitimate relative path is unaffected.
       assert.equal(loader.resolveSkillFile('ui-ux-pro-max', 'scripts/search.py'), path.join(fx.root, 'ui-ux-pro-max'));
       assert.equal(loader.skillFileExists('ui-ux-pro-max', 'scripts/search.py'), true);

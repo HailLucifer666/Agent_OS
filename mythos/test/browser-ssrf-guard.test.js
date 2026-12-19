@@ -270,4 +270,29 @@ describe('issue #202 — request-level guard on the browser context (red before 
     assert.equal(r.ok, true, 'a /vault artifact path must still open: ' + JSON.stringify(r));
     assert.match(page._calls.goto[0], /^http:\/\/localhost:4567\/vault\/builds\/demo\/index\.html$/);
   });
+
+  it('the /vault mapping is exempt from the request guard (mapped URL + preview redirect + subresources) — review fix', async () => {
+    const ctx = fakeCtx();
+    const rec = { aborted: [], continued: [] };
+    const page = fakePage();
+    page.goto = async (url) => {
+      page._calls.goto.push(url);
+      // The guard sees the mapped URL, its /vault/p/<capability>/ preview
+      // redirect hop, and a same-prefix subresource — all must pass.
+      for (const h of ctx.handlers) {
+        await h.handler(fakeRoute(url, rec));
+        await h.handler(fakeRoute('http://localhost:4567/vault/p/cap-abc/index.html', rec));
+        await h.handler(fakeRoute('http://localhost:4567/vault/p/cap-abc/app.css', rec));
+      }
+    };
+    const fb = stubAgent(page, ctx);
+    fb.registerFromBrowser({ register: () => {} }, { config: { MYTHOS_PORT: 4567 }, fs: { exists: () => true } });
+    const r = await fb.browser_navigate({ url: '/vault/builds/demo/index.html' });
+    assert.equal(ctx.handlers.length, 1, 'the request guard is installed on the context');
+    assert.equal(rec.aborted.length, 0, 'the vault mapping and its same-prefix requests must not be blocked');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    // Negative control: a non-/vault/ localhost request through the same guard still aborts.
+    await ctx.handlers[0].handler(fakeRoute('http://localhost:4567/api/status', rec));
+    assert.deepEqual(rec.aborted, ['blockedbyclient'], 'a non-/vault/ localhost request must still be blocked');
+  });
 });

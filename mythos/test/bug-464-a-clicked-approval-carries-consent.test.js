@@ -120,4 +120,13 @@ describe('BUG-464 — a clicked Approve carries the operator\'s consent', () => 
     assert.equal(call.tool, 'noop_tool');
     assert.equal(call.ctx && call.ctx.consent, null);
   });
+
+  test('(4) a click on a goal tool carries consent too (GOAL_TOOLS — review fix, 2026-12-19)', async () => {
+    for (const tool of ['create_goal', 'toggle_goal', 'desktop_task_start']) {
+      const decision = { tool, args: { title: 'phase 2 goal' } };
+      const call = await approve(decision, 'click');
+      assert.ok(call.ctx && call.ctx.consent, tool + ': a clicked goal tool got no consent');
+      assert.equal(verifyConsent(call.ctx.consent, tool, decision.args).ok, true, tool);
+    }
+  });
 });

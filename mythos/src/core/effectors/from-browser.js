@@ -380,6 +380,8 @@ async function browser_navigate({ url, newTab, browser }) {
   const runner = newTab ? withGuardedNewPage : withGuardedPage;
   return runner(async (page, ctx) => {
     ssrfGuard.drainBlocked(page, ctx);   // clear stale refusals before navigating
+    // #202 review fix: the /vault mapping is this code's own URL — allow its prefix (preview redirect + subresources share it).
+    if (relPath !== null) ssrfGuard.allowPrefix(page, ctx, target.slice(0, target.indexOf('/vault/') + 7));
     // 'commit' resolves as soon as the network response is received and reading
     // starts — strictly less strict than the old 'domcontentloaded', so a slow
     // initial HTML no longer blocks. Then a BOUNDED best-effort networkidle
@@ -770,14 +772,14 @@ async function browser_evaluate({ script, expression, javascript, query }) {
   if (guard) return guard;
 
   return withGuardedPage(async (page) => {
-    // Issue #220: target constraint — never send model JS to a browser-internal
-    // page or a private/loopback/.local target (deterministic; see the guard).
-    const pageVerdict = ssrfGuard.checkTargetDeterministic(page.url());
+    // #220: target constraint — DNS-aware (#202 classifier); review fix: deterministic-only passed a private-LAN hostname page.
+    const pageVerdict = await ssrfGuard.checkUrl(page.url());
     if (pageVerdict.blocked) return fail('Refused: browser_evaluate does not run on this page (' + pageVerdict.reason + ').');
     // Safety: wrap in try-catch on the browser side
     const result = await page.evaluate((code) => {
       try {
-        const value = eval('(\n' + code + '\n)');   // issue #220: one expression, statements throw
+        // #220: rejects plain statement lists; a paren breakout can still reach statements — NOT a sandbox (T4 confirm bounds it).
+        const value = eval('(\n' + code + '\n)');
         return { value: String(value), ok: true };
       } catch (err) {
         return { error: err.message, ok: false };

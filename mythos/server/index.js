@@ -722,8 +722,17 @@ function createServer(deps) {
       if (now >= bucket.resetAt) wsUpgradeBuckets.delete(k);
     });
   }
+  // Issue #221 review: the WS-upgrade limiter follows the same trusted-proxy
+  // hop rule as req.ip — the right-most X-Forwarded-For entry the proxy added.
+  function wsUpgradeClientIp(req) {
+    if (config.TRUST_PROXY_HOPS > 0) {
+      const xff = String((req.headers && req.headers['x-forwarded-for']) || '').split(',').map((s) => s.trim()).filter(Boolean);
+      if (xff.length) return xff[xff.length - 1];
+    }
+    return (req.socket && req.socket.remoteAddress) || 'unknown';
+  }
   function wsUpgradeRateLimited(req) {
-    const ip = (req.socket && req.socket.remoteAddress) || 'unknown';
+    const ip = wsUpgradeClientIp(req);
     const now = Date.now();
     wsUpgradeEvictExpired(now);
     let bucket = wsUpgradeBuckets.get(ip);
@@ -1133,6 +1142,7 @@ function createServer(deps) {
     sessions: authSessions,
     onSessionRevoked: (hash) => closeSocketsForSession(hash),
     logger,
+    trustProxyHops: config.TRUST_PROXY_HOPS || 0,
   });
 
   // ---- /api/setup/status — what this machine is still missing ----

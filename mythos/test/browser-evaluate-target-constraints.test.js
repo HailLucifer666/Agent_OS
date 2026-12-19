@@ -15,12 +15,12 @@
 //      page is already loaded and the #202 request guard governs how pages
 //      are fetched; no DNS is needed for the allow/refuse decision.
 //   2. EXPRESSION-ONLY. The tool's own contract is "a JavaScript expression".
-//      The code is now evaluated as ONE expression (`eval('(' + code + ')')`),
-//      so statement lists (`var x = ...; ...`, `if (...) {}`, loops) fail with
-//      a Script error instead of executing. An IIFE still works. This is
-//      contract alignment + a narrower grammar — NOT a sandbox; the T4
-//      operator confirmation remains the authority boundary (it is never
-//      cached: leash-operator-trusted.test.js pins that).
+//      The code is evaluated inside parentheses, so plain statement lists
+//      (`var x = ...; ...`, `if (...) {}`, loops) fail with a Script error
+//      instead of executing, and an IIFE still works. HONEST LIMIT (review,
+//      2026-12-19): a deliberate paren breakout (`1); <statements>; (1`) can
+//      still reach statements — this is grammar hygiene, NOT a sandbox; the T4
+//      operator confirmation remains the authority boundary and is never cached.
 //
 // Probes run 2026-12-19, all RED against this commit's fix (each restored after):
 //   M1 evaluate target constraint disabled → every refused-page test red;
@@ -105,6 +105,26 @@ describe('issue #220 — browser_evaluate refuses non-public targets (red before
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(r.result.value, '2');
     assert.equal(page._calls.evaluate, 1);
+  });
+
+  it('refuses a private-LAN hostname page resolved by DNS (review fix: the deterministic check let it through)', async () => {
+    const guard = require(require('path').join(__dirname, '..', 'src', 'core', 'effectors', 'browser-ssrf-guard.js'));
+    guard.__setLookupForTest(async (host) => host === 'intranet.corp'
+      ? [{ address: '10.0.0.5', family: 4 }] : [{ address: '93.184.216.34', family: 4 }]);
+    try {
+      const page = fakePage('http://intranet.corp/portal');
+      const fb = stubAgent(page);
+      const r = await fb.browser_evaluate({ script: '1+1' });
+      assert.equal(r.ok, false, 'a page resolving to a private address must be refused: ' + JSON.stringify(r));
+      assert.equal(page._calls.evaluate, 0, 'no code may be sent');
+      // Unresolved hostname also fails closed.
+      guard.__setLookupForTest(async () => { throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }); });
+      const page2 = fakePage('http://nope.test/');
+      const fb2 = stubAgent(page2);
+      const r2 = await fb2.browser_evaluate({ script: '1+1' });
+      assert.equal(r2.ok, false);
+      assert.equal(page2._calls.evaluate, 0);
+    } finally { guard.__setLookupForTest(null); }
   });
 });
 

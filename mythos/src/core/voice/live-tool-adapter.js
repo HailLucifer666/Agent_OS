@@ -901,7 +901,7 @@ function createLiveToolAdapter(deps) {
       evidence: evidenceFor(toolName, ev.result) };
     liveTurnActions.push(lateEntry);
     recentActionLedger.record(lateEntry);
-    sendSystemNotice(verdict, instruction, { site: 'late-outcome', tool: toolName, remedy: ev.remedy, receiptKey: traceId || null,
+    sendSystemNotice(untrustedContent.markResultInNotice(verdict, toolName), instruction, { site: 'late-outcome', tool: toolName, remedy: ev.remedy, receiptKey: traceId || null,
       speech: require('./action-outcome-summary').lateOutcomeSpeech(toolName, { ...ev, rawError: sanitizeResultError(ev.rawError) }, (deps.now || Date.now)() - startedAt),
       claim: ev.abortedInFlight ? 'aborted-in-flight'
         : (!ev.dispatchOk ? 'failed' : (ev.unverified ? (ev.confirmedStep ? 'unverified-partial' : 'unverified') : 'ok')) });
@@ -1052,7 +1052,7 @@ function createLiveToolAdapter(deps) {
     // sendSystemNotice's guard and its wire format. Two doors meant the injection
     // log could only ever cover one of them — and an incomplete log of what starts
     // a turn is worse than none, because the gaps read as "nothing happened".
-    sendSystemNotice(verdict, instruction, { site: 'confirm-resolved', tool: pending.name, receiptKey: 'confirm:' + confirmId,
+    sendSystemNotice(untrustedContent.markResultInNotice(verdict, pending.name), instruction, { site: 'confirm-resolved', tool: pending.name, receiptKey: 'confirm:' + confirmId,
       claim: accepted ? (unverified ? 'unverified' : (ok ? 'ok' : 'failed')) : 'rejected' });
   }
 

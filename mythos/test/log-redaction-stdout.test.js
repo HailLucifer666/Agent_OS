@@ -128,4 +128,19 @@ describe('issue #225 — log-redact helper', () => {
     assert.equal(a, b, 'same args in a different key order hash the same');
     assert.notEqual(a, c, 'different args hash differently');
   });
+
+  test('NAME=value credential assignments and objects past the depth cap do not leak (review fix)', () => {
+    const { text } = captureStdout(() => {
+      const logger = createLogger('info');
+      logger.info('probe.detail', {
+        detail: 'MYTHOS_AUTH_TOKEN=supersecrettokenvalue123',
+        envLine: 'DB_PASSWORD=hunter2andmore',
+        deep: { a: { b: { c: { d: { e: { f: { g: 'nested-secret-value' } } } } } } },
+      });
+    });
+    assert.equal(text.includes('supersecrettokenvalue123'), false, 'a NAME=value credential assignment must be masked');
+    assert.equal(text.includes('hunter2andmore'), false, 'a PASSWORD=value assignment must be masked');
+    assert.equal(text.includes('nested-secret-value'), false, 'an object beyond depth 5 must be replaced, not passed through');
+    assert.match(text, /\[REDACTED\]/);
+  });
 });

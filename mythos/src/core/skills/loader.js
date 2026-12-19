@@ -193,6 +193,10 @@ function isSafeSkillRelPath(rel) {
   var parts = rel.split('/');
   for (var i = 0; i < parts.length; i++) {
     if (!parts[i] || parts[i] === '.' || parts[i] === '..') return false;
+    // Windows strips trailing dots/spaces from a path segment at the FS layer,
+    // so '.. ' or 'foo. ' could resolve somewhere the lexical check does not
+    // see (review finding, 2026-12-19).
+    if (/[. ]$/.test(parts[i])) return false;
   }
   return true;
 }
@@ -525,6 +529,7 @@ module.exports = {
   resolveSkillFile: resolveSkillFile,
   isSafeSkillName: isSafeSkillName,
   isAllowlisted: isAllowlisted,
+  isSafeSkillRelPath: isSafeSkillRelPath,
   // Where Mythos actually looks for external skills, in order. Exported as a
   // first-class diagnostic: the 2026-07-31 bug was invisible precisely because
   // nothing could report the searched roots.

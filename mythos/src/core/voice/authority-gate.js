@@ -439,7 +439,10 @@ function createTypedMemoryGate({ now = Date.now } = {}) {
 // auto-clicked an approval once (G4, confirm-surface-attribution.test.js), and an
 // 'unknown' surface is no evidence of a person at all.
 function consentForClickedConfirm(decision, surface) {
-  return surface === 'click' && decision && CONSENT_TOOLS.has(decision.tool)
+  // GOAL_TOOLS covered too (BUG-446 family held by a click confirm — review fix,
+  // 2026-12-19: approvalConsentFor returns null for them, so without this a click
+  // on a goal tool's confirm card dispatched with no consent).
+  return surface === 'click' && decision && (CONSENT_TOOLS.has(decision.tool) || GOAL_TOOLS.has(decision.tool))
     ? mintConsent({ tool: decision.tool, args: decision.args, basis: 'approved-proposal' }) : null;
 }
 

@@ -103,4 +103,21 @@ describe('issue #228 — session cookie Secure behind a TLS-terminating proxy', 
         'X-Forwarded-Proto must be ignored when no proxy is trusted');
     } finally { await server.stop(); }
   });
+
+  test('a client-forged left-most X-Forwarded-Proto cannot drop or fake Secure (review fix)', async () => {
+    const { server, port } = await boot({ TRUST_PROXY_HOPS: 1 });
+    try {
+      // Proxy appended https after a forged http prefix -> the trusted hop says https.
+      const a = await login(port, { 'X-Forwarded-Proto': 'http, https' });
+      assert.equal(a.status, 200, a.body);
+      assert.match(setCookieOf(a), /;\s*Secure(;|$)/i,
+        'the right-most (proxy-appended) https must still set Secure: ' + setCookieOf(a));
+      // Proxy appended http after a forged https prefix -> no Secure
+      // (Express\'s req.secure reads the left-most value and would say https).
+      const b = await login(port, { 'X-Forwarded-Proto': 'https, http' });
+      assert.equal(b.status, 200, b.body);
+      assert.doesNotMatch(setCookieOf(b), /;\s*Secure(;|$)/i,
+        'the proxy-appended http must not be overridden by a forged https prefix');
+    } finally { await server.stop(); }
+  });
 });
