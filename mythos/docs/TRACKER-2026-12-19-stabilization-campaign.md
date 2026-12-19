@@ -1,6 +1,6 @@
 # MYTHOS — Local work recovery and stabilization tracker
 
-**Status:** ACTIVE — Phase 0 in progress
+**Status:** ACTIVE — Phase 0 complete; Phase 1 next
 **Started:** 2026-12-19
 **Source:** 2026-12-19 local recovery and issue-resolution plan (read-only planning session)
 **Integration branch:** `stabilization/phase-0-recovery`
@@ -17,13 +17,13 @@
 
 | Field | Value |
 |---|---|
-| Current phase | Phase 0 — Recover and establish the baseline |
-| Current branch | `stabilization/phase-0-recovery` at `718c2d7d` |
-| Integration baseline | Candidate: `718c2d7d` (local `main` `b92a6633` + preserved `fix160` merge) |
+| Current phase | Phase 0 — COMPLETE; Phase 1 next |
+| Current branch | `stabilization/phase-0-recovery` at `393e27a9` (plus this tracker update) |
+| Integration baseline | `393e27a9` — recovered baseline (`718c2d7d` + tracker `e20f4e1c` + recovery fixes) |
 | GitHub `main` | `2b89c0ea` (published baseline) |
 | Local `main` | `b92a6633` (8 commits ahead of GitHub `main`, clean after recovery) |
 | Preserved merge | `recovery/fix160-merge` = `718c2d7d` (parents `b92a6633`, `42acc92d`) |
-| Next action | Validate the eight local `main` commits, finish stack/historical inventory, then run the full suite and Electron boot when no concurrent suite is active |
+| Next action | Start Phase 1 — make the verification gates trustworthy (#206, #213, #211, #214, #229) |
 
 ### Progress log
 
@@ -31,7 +31,11 @@
 |---|---|---|---|---|
 | 2026-12-19 | 0 | Preserved the staged `fix160` merge as an immutable commit and cleaned `.worktrees/landing` back to a clean local `main` | `recovery/fix160-merge` @ `718c2d7d`; tree `f072b413` matches the staged index; `.worktrees/landing` now `main` @ `b92a6633` | DONE |
 | 2026-12-19 | 0 | Created the isolated Phase 0 integration worktree and branch | `stabilization/phase-0-recovery` in `.worktrees/stabilization` | DONE |
-| 2026-12-19 | 0 | Added this persistent tracker | `mythos/docs/TRACKER-2026-12-19-stabilization-campaign.md` | IN PROGRESS |
+| 2026-12-19 | 0 | Added this persistent tracker | `mythos/docs/TRACKER-2026-12-19-stabilization-campaign.md` | DONE |
+| 2026-12-19 | 0 | Validated the eight local `main` commits and the preserved `fix160` merge; fixed the broken W6 rescore dependency and stale doc references | `393e27a9`; targeted tests 80/80; merge review findings addressed; W6 guard 11/11 | DONE |
+| 2026-12-19 | 0 | Established clean full-suite and docs baseline | `node scripts/sync-test-count.js --write`: 9029 tests, 9024 pass, 0 fail, 5 skipped; `npm run docs:check` exit 0 | DONE |
+| 2026-12-19 | 0 | Verified actual Electron boot and clean shutdown | `/health` `{ok:true}`; window `MYTHOS` handle 2557692 responding; server ready 1502 ms; no leftover app processes | DONE |
+| 2026-12-19 | 0 | Inventoried CUA stack, engagement stack, four stashes and historical branches | Dispositions recorded in Phase 0 section | DONE |
 
 ---
 
@@ -185,19 +189,46 @@ flowchart TD
 ## Phase 0 — Recover and establish the baseline
 
 **Priority: P0 | Team: Devteam Harden**
-**Status: IN PROGRESS**
+**Status: DONE (2026-12-19)**
 
 - [x] 0.1 Preserve the unfinished `fix160` merge, including its staged conflict resolutions. Evidence: `recovery/fix160-merge` @ `718c2d7d`; `.worktrees/landing` cleaned back to `main` @ `b92a6633`.
-- [ ] 0.2 Inspect and validate the eight local `main` commits against GitHub `main`.
-  - Preliminary inventory: `origin/main..main` contains four feature-branch commits (`90e8110b`, `1ed3ab4b`, `469f9bc6`, `82e53099`) and four merge commits (`63096d63`, `fe4cae95`, `66358f5f`, `b92a6633`). All four feature branch tips are ancestors of local `main`. Validation against the full suite and docs checks remains.
-- [ ] 0.3 Recover the candidate changes onto appropriate integration branches.
-  - `stabilization/phase-0-recovery` created at `718c2d7d` (local `main` + preserved `fix160` merge). Remaining candidate branches require disposition.
-- [ ] 0.4 Inventory the engagement and CUA stacks and retain their dependencies.
-- [ ] 0.5 Inspect the four stashes and historical branches for unique, still-relevant fixes.
-- [ ] 0.6 Establish a passing baseline with the full test suite and an actual Electron boot.
-  - Blocked from running concurrently with the active release-gate session; confirm no other test run is active first.
+- [x] 0.2 Inspect and validate the eight local `main` commits against GitHub `main`.
+  - Validated: four feature commits (`90e8110b`, `1ed3ab4b`, `469f9bc6`, `82e53099`) and four clean merge commits (`63096d63`, `fe4cae95`, `66358f5f`, `b92a6633`). Branch ancestry verified; review found and fixed the broken `rescore-w6-fixtures.js` dependency on the deleted spike (`393e27a9`), stale doc line/version refs, and BUG-446 branch wording.
+- [x] 0.3 Recover the candidate changes onto appropriate integration branches.
+  - `stabilization/phase-0-recovery` carries the recovered baseline at `393e27a9` (`718c2d7d` + tracker `e20f4e1c` + recovery fixes). CUA and engagement stacks remain preserved on their own branches for Phases 3 and 4.
+- [x] 0.4 Inventory the engagement and CUA stacks and retain their dependencies.
+  - CUA stack: linear chain of 8 branches / 31 commits from `2b89c0ea` to `fdbf5ebb`; the first seven are published, `fix/cua-gate-residuals` is local and belongs to the active release-gate session.
+  - Engagement stack: 10-commit mainline plus a fork; `codex/fix-engagement-verification` (`3aed0996`, `ab658006`) is not an ancestor of `codex/engagement-stage-approval` and must be integrated before the mainline can land.
+- [x] 0.5 Inspect the four stashes and historical branches for unique, still-relevant fixes.
+  - Dispositions recorded below; unique items preserved rather than deleted.
+- [x] 0.6 Establish a passing baseline with the full test suite and an actual Electron boot.
+  - Full suite (clean env, project-local long-form temp, free ports): **9029 tests, 9024 pass, 0 fail, 5 skipped**.
+  - `npm run docs:check` PASS — `sync-test-count --check`, `lint-bug-registry`, `build-index --check`, `build-capability-map --check`, `lint-env-flags` all clean.
+  - Electron boot probe: `/health` `{ok:true}`, `MYTHOS` window handle 2557692 responding, server ready in 1502 ms, clean window close, no leftover app processes.
+  - BUG-422 hang-fixture flake fixed in `393e27a9`: the 600 ms deadline was too tight for the replacement child under full-suite load; the fixture now uses 3000 ms and prints `out.second.error` on failure.
 
-**Exit gate:** Every existing change has a known disposition, and integration can proceed against a verified baseline.
+### Phase 0 recovery dispositions
+
+| Item | Disposition | Evidence / next step |
+|---|---|---|
+| `fix160` merge | RECOVERED | Preserved as `recovery/fix160-merge` @ `718c2d7d`; 19 files, tree `f072b413`; merge review found composition sound. Merge-only `launch-policy.js` scheduler-scan waiver and its test adaptation are intentional and recorded for the PR note. |
+| Local `main` eight commits | VALIDATED + FIXED | Feature branches coherent; `rescore-w6-fixtures.js` repaired via `mythos/scripts/w6-spike-prompts.js` plus guard test; docs synced. |
+| CUA stack (8 branches) | PRESERVED FOR PHASE 4 | Linear 31-commit chain; merge/rebase only after Phase 2 hardening and release-gate session clears. |
+| Engagement stack (5 branches) | PRESERVED FOR PHASE 3 | Do not land only `cd791e09`; first integrate the two #198 review commits from `ab658006`. |
+| `freebuff/kee-this-entire-all-the-pr-s-...` @ `191b98f1` | PRESERVE; EXTRACT | Unique BUG-479 operator-authority `dictated()` order/negation fix + tests + review doc; branch also carries large logs to drop. |
+| `fix/team-audit-2026-08-02` @ `2647c017` | ARCHIVE; REASSESS | Four months stale; residual candidate `vault-lock.js`; rest already superseded. |
+| `feat/living-core-widgets` @ `33d05e59` | ARCHIVE/DELETE | Six unique commits superseded by current widget architecture; cleanup under Phase 7 #223. |
+| `phase1/engagement-execution-engine` @ `8706ccc5` | DELETE | Superseded by current engagement engine; cleanup under Phase 7 #223. |
+| `security-bundle-rebased` @ `620b8bcd`, `feat/aether-focus-sensor` @ `08f9a283` | ALREADY MERGED | Zero unique commits vs `origin/main`; branch cleanup later. |
+| Other FreeBuff branches | DELETE/ARCHIVE | Eleven have zero unique commits vs main; two are unrelated WIP docs/experiments; cleanup under Phase 7 #223. |
+| `fix151`..`fix159` refs | DELETE LATER | Already integrated; cleanup under Phase 7 #223. |
+| `stash@{0}` (`f936b0ca`, rejected sentient HUD) | ARCHIVE OR DELETE | Only copy of sentient assets; rejected from current HUD. |
+| `stash@{1}` (`4963df23`, team-audit WIP) | PRESERVE CANDIDATE | Contains unique root `LICENSE` and stale docs edits; decide license disposition before cleanup. |
+| `stash@{2}` (`f75bc408`, PowerShell/orb) | DELETE LATER | Superseded by current `ps-automation.ps1` and `core-orb.js`. |
+| `stash@{3}` (`7af0dd8b`, engagement WIP) | DELETE LATER | Superseded by current code. |
+| Original root untracked files | PRESERVE/DISPOSE IN PHASE 7 | `PR-AUDIT-2026-10-29.md` and `mythos/docs/GAP-ANALYSIS-2026-09-02.md` are historical records; `mythos/ci.log`, `root-ci.log`, `opencode.jsonc` need cleanup decisions; `.worktrees/landing/.kee-lock-hash` is tool state. |
+
+**Exit gate:** Met — every existing change has a known disposition, and the integration baseline at `stabilization/phase-0-recovery` is verified by the full suite, docs checks, and an actual Electron boot.
 
 ## Phase 1 — Make the verification gates trustworthy
 
