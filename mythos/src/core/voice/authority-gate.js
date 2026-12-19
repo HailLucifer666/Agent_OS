@@ -32,6 +32,7 @@ const { judgeTrustedAction, judgeMemoryWrite, isAffirmativeReply, yesAndRest, re
   KEY_WORDS } = require('./operator-authority');
 const { mintConsent, signatureOf } = require('../leash/consent');
 const { preparedOf } = require('../leash/prepared');
+const { judgeGoalRequest } = require('./goal-authority');
 
 // B2a (2026-09-29 audit): the consent token for a call the leash held for its
 // per-call approval (an execution surface, or an app not on the reviewed list).
@@ -53,6 +54,15 @@ const HUMAN_PREMISE_REASONS = new Set(['operator-present-trusted', 'session-gran
 // Tools whose effector writes the permanent `user-facts` memory. Derived in
 // the test from the effector source, not trusted from this line.
 const MEMORY_TOOLS = new Set(['remember']);
+// BUG-446 (2026-10-06): the tools that can make a goal ACTIVE — the cortex runs
+// any active goal on its own tick, and the operator's decision is that goal work
+// runs only when they ask. The effector needs a token from a yes here; without
+// one it saves a proposal instead. Derived in the test from from-dashboard.js.
+const GOAL_TOOLS = new Set(['create_goal', 'toggle_goal', 'desktop_task_start']);
+function goalConsent(decision, said) {
+  return judgeGoalRequest({ tool: decision.tool, current: said, request: decision.args && decision.args.request }).proceed
+    ? { consent: mintConsent({ tool: decision.tool, args: decision.args, basis: 'operator-request' }) } : {};
+}
 // voice-agent.js's VOICE_SPOKEN_CONFIRM_TTL_MS default, for the same reason.
 const SPOKEN_APPROVAL_TTL_MS = 60000;
 
@@ -250,6 +260,7 @@ function createAuthorityGate({ leash, connectionId, pendingConfirms, dispatchAct
   // live-session.js (the echo-accepted transcript, and HUD-typed text).
   function hold(call, decision, verdict, heard) {
     const memory = MEMORY_TOOLS.has(decision.tool);
+    if (GOAL_TOOLS.has(decision.tool)) return goalConsent(decision, operatorWords(heard && heard.spoken, heard && heard.typed).said);
     if (!memory && !(verdict && verdict.allow && HUMAN_PREMISE_REASONS.has(verdict.reason))) return {};
     const words = operatorWords(heard && heard.spoken, heard && heard.typed);
     const said = words.said;
@@ -355,6 +366,7 @@ function createAuthorityGate({ leash, connectionId, pendingConfirms, dispatchAct
 function createTypedMemoryGate({ now = Date.now } = {}) {
   const pending = new Map(); // connectionId -> { signature, at }
   function hold(decision, said, connectionId) {
+    if (GOAL_TOOLS.has(decision.tool)) return goalConsent(decision, said);
     if (!MEMORY_TOOLS.has(decision.tool)) return {};
     const k = connectionId || 'system';
     const signature = signatureOf(decision.tool, decision.args);
@@ -372,4 +384,9 @@ function createTypedMemoryGate({ now = Date.now } = {}) {
   return { hold };
 }
 
-module.exports = { createAuthorityGate, createTypedMemoryGate, approvalConsentFor, HUMAN_PREMISE_REASONS, MEMORY_TOOLS, SPOKEN_APPROVAL_TTL_MS };
+// Both consent regimes export from here (the audit's only allowed mint point):
+// approvalConsentFor for the per-call confirm-accept seam (B2a), goalConsent for
+// the BUG-446 goal family. A decision that is both approval-required and
+// goal-gated is filtered before the goal gate runs (hold() callers), so the two
+// cannot bypass each other.
+module.exports = { createAuthorityGate, createTypedMemoryGate, approvalConsentFor, HUMAN_PREMISE_REASONS, MEMORY_TOOLS, GOAL_TOOLS, goalConsent, SPOKEN_APPROVAL_TTL_MS };
