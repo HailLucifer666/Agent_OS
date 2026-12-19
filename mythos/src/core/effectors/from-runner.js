@@ -9,11 +9,12 @@
 // sandbox"). Five layers of defense, enforced HERE before delegating the
 // subprocess lifecycle to adapters/command-runner:
 //
-//   1. ALLOWLIST       — exact command match + per-command arg-flag allowlist,
+//   1. ALLOWLIST       — exact command match + per-command argument allowlist,
 //                        configured via RUN_COMMAND_ALLOWLIST env. Empty/unset
 //                        → fail-closed ('run_command disabled — set
-//                        RUN_COMMAND_ALLOWLIST'). Unknown command or disallowed
-//                        arg flag → deny.
+//                        RUN_COMMAND_ALLOWLIST'). Unknown command, or ANY
+//                        argument not listed (flag or positional) → deny.
+//                        A bare command entry permits zero arguments only.
 //   2. METACHAR REJECT — reject any arg containing $(, backtick, <(, >, |, ;,
 //                        &&, ||, \n, or leading ~. The credential scanner
 //                        can't see what the shell WOULD expand (if shell:true
@@ -47,20 +48,25 @@ function ok(r) { return { ok: true, result: r }; }
 function fail(m, extra) { return { ok: false, result: Object.assign({ error: m }, extra || {}) }; }
 
 // ---- allowlist parsing ----
-// Format: cmd[:flag,flag];cmd2[:flag,flag];cmd3
+// Format: cmd[:arg,arg];cmd2[:arg,arg];cmd3
 //   ;  separates commands
-//   :  precedes a command's allowed flag list (optional — no colon = any args allowed)
-//   ,  separates flags within one command's list
+//   :  precedes a command's allowed argument list
+//   ,  separates items within one command's list
+// EVERY argument — flag or positional — must be listed; a bare entry (no
+// colon) permits the command with ZERO arguments. It does NOT mean "any args":
+// that was the pre-2026-12-19 contract and issue #201's hole (an empty set
+// skipped the per-arg check, so `node` admitted `node -e <code>` and
+// `npm:test` admitted `npm exec <anything>` via unchecked positionals).
+// An item may contain spaces to pin an ordered phrase: `run build` matches
+// the consecutive args run then build only. Single-word items stay
+// order-independent, and a single word also gains its --word / -word
+// spellings (ergonomics: `version` → `--version`); phrases do not.
 // Examples:
-//   npm:test,install,run           (npm allowed; only -test/-install/-run flags... note:
-//                                   flags in the allowlist omit the leading - for ergonomics
-//                                   but the metachar-reject expects args WITH the -; the
-//                                   matcher below normalizes both)
+//   npm:test,install,run build     (npm test / npm install / npm run build)
 //   node:--version,--help;git:status,diff
-//   python3                        (any args allowed — minimal lockdown)
+//   python3                        (the binary with NO args)
 // Whitespace trimmed. Empty entries ignored. Empty input → empty Map → tool disabled.
-// Returns Map<cmd, Set<flag>> (flags stored WITH leading dashes normalized in; matcher
-// compares against the arg with its leading dashes intact).
+// Returns Map<cmd, Set<item>> (items as written, internal spaces collapsed).
 function parseAllowlist(raw) {
   var map = new Map();
   if (!raw || typeof raw !== 'string') return map;
@@ -77,21 +83,56 @@ function parseAllowlist(raw) {
       flags = entry.slice(colonIdx + 1).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     }
     if (!cmd) continue;
-    // Normalize each flag to carry its leading dashes (so a caller passing
-    // '--version' and an allowlist entry of 'version' both match).
+    // Normalize each item. A single word keeps the --word / -word spellings
+    // (so a caller passing '--version' and an entry of 'version' both match).
+    // A phrase ('run build') is stored exactly — words collapsed, no dash
+    // expansion: it is a literal ordered sequence, not an ergonomic flag.
     var normalized = new Set();
     for (var j = 0; j < flags.length; j++) {
-      var f = flags[j];
+      var f = flags[j].replace(/\s+/g, ' ').trim();
+      if (!f) continue;
       normalized.add(f);
-      if (f.charAt(0) !== '-' && f.charAt(0) !== '') {
+      if (f.indexOf(' ') === -1 && f.charAt(0) !== '-') {
         normalized.add('--' + f);
-        // Single-dash form too (e.g. -v vs --version).
-        if (f.length >= 1) normalized.add('-' + f);
+        normalized.add('-' + f);
       }
     }
     map.set(cmd, normalized);
   }
   return map;
+}
+
+// ---- argument matching ----
+// Every argument in the invocation must be covered, in order, by the allowlist
+// items: each item is one argument, or a multi-word phrase matching consecutive
+// arguments. Greedy longest-first. Returns null when covered, or
+// { index, arg } for the first argument no item admits.
+// Issue #201 (2026-12-19): before this, args beginning with '-' were checked
+// only when the allowlist set was non-empty, and non-flag args were never
+// checked at all — `node` (bare) and `npm:test` both admitted arbitrary
+// arguments. This single rule now covers both forms.
+function matchArgs(allowed, args) {
+  if (!args || args.length === 0) return null;
+  if (!allowed || allowed.size === 0) return { index: 0, arg: args[0] };
+  var items = [];
+  allowed.forEach(function (item) { items.push(item.split(' ').filter(Boolean)); });
+  items.sort(function (a, b) { return b.length - a.length; });
+  var pos = 0;
+  while (pos < args.length) {
+    var matched = null;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (pos + it.length > args.length) continue;
+      var same = true;
+      for (var j = 0; j < it.length; j++) {
+        if (it[j] !== args[pos + j]) { same = false; break; }
+      }
+      if (same) { matched = it; break; }
+    }
+    if (!matched) return { index: pos, arg: args[pos] };
+    pos += matched.length;
+  }
+  return null;
 }
 
 // ---- metachar reject ----
@@ -194,23 +235,26 @@ function buildTools(ctx) {
     if (!allowedFlags) {
       return fail('allowlist-denied: ' + command + ' not in RUN_COMMAND_ALLOWLIST', { command: command });
     }
-    // Layer 2: metachar reject + per-cmd arg-flag allowlist.
+    // Layer 2: metachar reject + strict argument allowlist.
+    // Every argument — flag OR positional — must be matched by the command's
+    // allowlist items (issue #201). A bare entry has an empty set, so any
+    // argument is refused here; it permits only the zero-argument invocation.
     for (var i = 0; i < cmdArgs.length; i++) {
       var arg = cmdArgs[i];
       if (typeof arg !== 'string') return fail('non-string arg at index ' + i);
       if (hasShellMetachar(arg)) {
         return fail('shell-metachar-rejected in arg: ' + arg.slice(0, 80));
       }
-      // Allowlist flags: an arg is allowed if it is a flag (starts with -)
-      // AND is in the per-cmd set, OR the allowlist for this cmd is empty
-      // (legacy "command allowed, any args" form), OR it's a positional
-      // non-flag value. Positional values are allowed because they're
-      // typically file paths inside cwd (already pinned + the metachar
-      // reject already cleared them). If an operator wants to lock down
-      // positionals too, they omit the colon form entirely.
-      if (arg.charAt(0) === '-' && allowedFlags.size > 0 && !allowedFlags.has(arg)) {
-        return fail('allowlist-denied: arg flag ' + arg + ' not permitted for ' + command);
+    }
+    var unmatched = matchArgs(allowedFlags, cmdArgs);
+    if (unmatched) {
+      if (allowedFlags.size === 0) {
+        return fail('allowlist-denied: ' + command + ' is allowlisted with no arguments (bare entry);'
+          + ' list every permitted arg after a colon, e.g. ' + command + ':' + String(unmatched.arg).slice(0, 60),
+          { command: command });
       }
+      return fail('allowlist-denied: arg ' + JSON.stringify(String(unmatched.arg).slice(0, 120))
+        + ' not permitted for ' + command, { command: command });
     }
     // Layer 3: cwd pinning + ensure it exists (a not-yet-scaffolded project
     // should fail with a clear error, not the adapter's ENOENT-from-cwd which
@@ -245,10 +289,10 @@ function buildTools(ctx) {
   return [
     {
       name: 'run_command',
-      description: 'Run an allow-listed shell command with cwd pinned inside the vault and a per-command timeout. Tier 3 (confirm). Configure the allowlist via RUN_COMMAND_ALLOWLIST (e.g. "npm:test,install;node:--version"). Disabled (fail-closed) when the allowlist is empty. NOT a sandbox — keep the allowlist minimal and never allow sh/bash/cmd/powershell.',
+      description: 'Run an allow-listed shell command with cwd pinned inside the vault and a per-command timeout. Tier 3 (confirm). Configure the allowlist via RUN_COMMAND_ALLOWLIST (e.g. "npm:test,install,run build;node:--version"). Every argument must be listed after the colon; a bare command runs with no arguments. Disabled (fail-closed) when the allowlist is empty. NOT a sandbox — keep the allowlist minimal and never allow sh/bash/cmd/powershell.',
       params: {
         command: 'string — exact binary name (must be in RUN_COMMAND_ALLOWLIST)',
-        args: 'array (optional) — arg flags must be in the command\'s per-cmd allowlist; positional values allowed',
+        args: 'array (optional) — every argument (flag or positional) must be listed in the command\'s allowlist; a bare entry accepts none',
         projectSlug: 'string (optional) — pins cwd to vault/builds/projects/<slug>',
         engagementId: 'string (optional) — pins cwd to vault/builds/engagements/<id>'
       },
@@ -269,6 +313,7 @@ module.exports = {
   buildTools: buildTools,
   // Exported for unit tests:
   parseAllowlist: parseAllowlist,
+  matchArgs: matchArgs,
   hasShellMetachar: hasShellMetachar,
   scrubEnv: scrubEnv,
   resolveCwd: resolveCwd

@@ -23,8 +23,16 @@
 //                        Empty → fail-closed. Every binary this effector wants
 //                        to spawn (git + the detected package manager) must be
 //                        allow-listed, or the call fails naming the missing
-//                        entry. NOTE for operators: allow-listing git/npm/pip
-//                        here also enables them for generic run_command calls.
+//                        entry. For THIS effector's own stages the entry is
+//                        checked as command membership: the argument vectors
+//                        are fixed in code below, so the documented bare
+//                        `git;npm;pip;cargo;go` recipe keeps installing.
+//                        Caller-supplied healthCommand args use the SAME
+//                        strict per-argument matcher as run_command
+//                        (issue #201: bare entry = zero args there).
+//                        NOTE for operators: allow-listing git/npm/pip here
+//                        also enables them for generic run_command calls —
+//                        with NO arguments for a bare entry.
 //   2. METACHAR REJECT — hasShellMetachar() on the URL, the derived slug, and
 //                        every spawned arg.
 //   3. URL ALLOWLIST   — only https://github.com/<owner>/<repo>. Rejects
@@ -61,6 +69,7 @@ var defaultWebSearch = require('./web-search').web_search;
 var runnerGuards = require('./from-runner');
 
 var parseAllowlist = runnerGuards.parseAllowlist;
+var matchArgs = runnerGuards.matchArgs;
 var hasShellMetachar = runnerGuards.hasShellMetachar;
 var scrubEnv = runnerGuards.scrubEnv;
 
@@ -186,17 +195,30 @@ function buildTools(ctx) {
 
   // Allowlist + metachar check for one command. Returns null when permitted,
   // or a fail() payload naming exactly what was denied.
-  function denyReason(allow, command, args) {
-    var allowedFlags = allow.get(command);
-    if (!allowedFlags) {
+  // Two contracts share one config (issue #201, 2026-12-19):
+  //  - strict=true  — caller-supplied args (healthCommand). Same rule as
+  //    run_command: every arg must be listed; a bare entry admits zero args.
+  //  - strict=false — this module's OWN fixed stage invocations (git clone,
+  //    npm install, npm ls, ...). Those vectors are written in code, so the
+  //    operator's entry grants the command; requiring the documented
+  //    `git;npm;pip;cargo;go` recipe to also enumerate `clone`, `install`,
+  //    `.` etc. would break every existing install config. Metachar reject
+  //    still applies to every arg.
+  function denyReason(allow, command, args, strict) {
+    var allowed = allow.get(command);
+    if (!allowed) {
       return 'allowlist-denied: ' + command + ' not in RUN_COMMAND_ALLOWLIST';
     }
     for (var i = 0; i < args.length; i++) {
       var arg = args[i];
       if (typeof arg !== 'string') return 'non-string arg at index ' + i + ' for ' + command;
       if (hasShellMetachar(arg)) return 'shell-metachar-rejected in arg: ' + arg.slice(0, 80);
-      if (arg.charAt(0) === '-' && allowedFlags.size > 0 && !allowedFlags.has(arg)) {
-        return 'allowlist-denied: arg flag ' + arg + ' not permitted for ' + command;
+    }
+    if (strict) {
+      var unmatched = matchArgs(allowed, args);
+      if (unmatched) {
+        return 'allowlist-denied: arg ' + JSON.stringify(String(unmatched.arg).slice(0, 120))
+          + ' not permitted for ' + command;
       }
     }
     return null;
@@ -267,8 +289,8 @@ function buildTools(ctx) {
 
     // One stage = one discrete spawn. shell:false in the adapter means no
     // chaining is possible even if someone tried.
-    async function stage(name, command, cmdArgs, cwd) {
-      var denied = denyReason(allow, command, cmdArgs);
+    async function stage(name, command, cmdArgs, cwd, strictArgs) {
+      var denied = denyReason(allow, command, cmdArgs, Boolean(strictArgs));
       if (denied) {
         var deniedStep = { stage: name, command: command, args: cmdArgs, ok: false, error: denied };
         steps.push(deniedStep);
@@ -343,7 +365,8 @@ function buildTools(ctx) {
     var healthCheck = null;
     var hc = a.healthCommand;
     if (hc && typeof hc === 'object' && typeof hc.command === 'string') {
-      healthCheck = await stage('health', hc.command, Array.isArray(hc.args) ? hc.args.slice() : [], dirs.dir);
+      // Caller-supplied args are model-controlled → strict per-argument rule.
+      healthCheck = await stage('health', hc.command, Array.isArray(hc.args) ? hc.args.slice() : [], dirs.dir, true);
     } else if (detected.method === 'pip') {
       var pkg = pyprojectName(dirs.dir, fsImpl);
       if (pkg) healthCheck = await stage('health', 'pip', ['show', pkg], dirs.dir);
@@ -376,7 +399,7 @@ function buildTools(ctx) {
       params: {
         url: 'string (optional) — https://github.com/<owner>/<repo>. Required unless name is given.',
         name: 'string (optional) — project name; resolved to a repo url via web_search "<name> site:github.com"',
-        healthCommand: 'object (optional) — {command, args} run in the clone dir after install to verify it (e.g. {command:"agent-reach",args:["doctor"]}). Must be allow-listed like any other command.'
+        healthCommand: 'object (optional) — {command, args} run in the clone dir after install to verify it (e.g. {command:"agent-reach",args:["doctor"]}). The command must be allow-listed and every arg must be listed for it (agent-reach:doctor); a bare entry admits no args here.'
       },
       danger: true,
       fn: install_from_github
