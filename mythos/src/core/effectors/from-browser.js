@@ -85,10 +85,8 @@ async function requireOnline() {
   return null;
 }
 
-// Issue #202 (2026-12-19): every browser tool goes through one of these two
-// wrappers so the SSRF request guard is installed on the context before any
-// page action (navigation, redirect hops, subresources). Classification and
-// the documented DNS-rebinding residual live in browser-ssrf-guard.js.
+// Issue #202: every browser tool goes through a guard wrapper so the SSRF request
+// guard (browser-ssrf-guard.js: classification + documented residual) is installed first.
 async function withGuardedPage(cb) {
   return browserAgent.withPage(async (page, ctx) => { ssrfGuard.installGuard(page, ctx); return cb(page, ctx); });
 }
@@ -365,13 +363,10 @@ async function browser_navigate({ url, newTab, browser }) {
   }
   const carried = secretInOutbound(url);
   if (carried) return fail(outboundRefusal('that URL', carried));
-  // Issue #202: a real target (not the /vault mapping this code produced) must
-  // not point at a private, loopback or link-local address.
+  // Issue #202: refuse a private/loopback target early; an UNRESOLVED hostname is
+  // deferred to the request-time route guard, which fails closed on the same error.
   if (relPath === null) {
     const verdict = await ssrfGuard.checkUrl(target);
-    // An UNRESOLVED hostname is deferred to the request-time route guard
-    // (which re-resolves and aborts on the same failure → fail closed), so a
-    // temporarily unresolvable name is not called "private" here.
     if (verdict.blocked && !verdict.unresolved) return fail('Blocked: browser navigation target is a private, loopback or internal address (' + verdict.reason + ').');
   }
   const guard = await requireOnline();
@@ -399,8 +394,7 @@ async function browser_navigate({ url, newTab, browser }) {
       throw err;
     }
     try { await page.waitForLoadState('networkidle', { timeout: 3000 }); } catch (_) {}
-    // Issue #202: a redirect hop or subresource the route guard aborted is a
-    // refusal, not a page that merely failed to load.
+    // Issue #202: a redirect hop or subresource the route guard aborted is a refusal.
     const blocked = ssrfGuard.drainBlocked(page, ctx);
     if (blocked.length) return fail('Blocked: the navigation tried to reach a private or internal address (' + blocked[0].reason + ').');
     // Every ref from the previous page is meaningless now. Drop them so a
@@ -776,10 +770,14 @@ async function browser_evaluate({ script, expression, javascript, query }) {
   if (guard) return guard;
 
   return withGuardedPage(async (page) => {
+    // Issue #220: target constraint — never send model JS to a browser-internal
+    // page or a private/loopback/.local target (deterministic; see the guard).
+    const pageVerdict = ssrfGuard.checkTargetDeterministic(page.url());
+    if (pageVerdict.blocked) return fail('Refused: browser_evaluate does not run on this page (' + pageVerdict.reason + ').');
     // Safety: wrap in try-catch on the browser side
     const result = await page.evaluate((code) => {
       try {
-        const value = eval(code);
+        const value = eval('(\n' + code + '\n)');   // issue #220: one expression, statements throw
         return { value: String(value), ok: true };
       } catch (err) {
         return { error: err.message, ok: false };

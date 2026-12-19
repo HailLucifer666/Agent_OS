@@ -93,6 +93,27 @@ async function checkUrl(rawUrl) {
   return checkHost(parsed.hostname);
 }
 
+// Deterministic classification (NO DNS): http(s) scheme, not a blocked
+// hostname, not a literal private address. Used by browser_evaluate's target
+// constraint (issue #220): the page is already loaded and how it could be
+// fetched is governed by the request guard above, so the allow/refuse
+// decision needs no resolver and stays hermetic in tests.
+function checkTargetDeterministic(rawUrl) {
+  var parsed;
+  try { parsed = new URL(String(rawUrl || '')); } catch (_) { return { blocked: true, reason: 'unparseable URL' }; }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { blocked: true, reason: 'unsupported scheme ' + parsed.protocol };
+  }
+  var host = String(parsed.hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (host.charAt(host.length - 1) === '.') host = host.slice(0, -1);
+  if (!host) return { blocked: true, reason: 'empty host' };
+  if (netAddress.isBlockedHostname(host)) return { blocked: true, reason: 'blocked hostname ' + host };
+  if ((net.isIPv4(host) || net.isIPv6(host)) && netAddress.isPrivateAddress(host)) {
+    return { blocked: true, reason: 'private address ' + host };
+  }
+  return { blocked: false };
+}
+
 // ---- request interception -------------------------------------------------
 
 var guards = new WeakMap();   // route target (context or page) -> { blocks: [] }
@@ -149,6 +170,7 @@ function drainBlocked(page, ctx) {
 module.exports = {
   checkHost: checkHost,
   checkUrl: checkUrl,
+  checkTargetDeterministic: checkTargetDeterministic,
   installGuard: installGuard,
   drainBlocked: drainBlocked,
   __setLookupForTest: __setLookupForTest,
