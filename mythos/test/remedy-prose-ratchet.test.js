@@ -57,7 +57,11 @@ const PROSE_BASELINE = {
   // "e705dca568dfd4e8" -> "229a5b530dea374a" was NOT open_web's description: the
   // scanner was out of step with that file. Fixed the same day; see the
   // re-record note above PROSE_BASELINE.
-  "voice-agent.js": ["546e8539819af7cd", "3c25f643cceb0fa2", "9a5dd0e1c98de8df", "e0db23954e414057", "b72f6edd1d69ff40", "4a3a5e322bdd6733", "908e621b116a6dcc", "22e41c1daa991f8c", "57ac9c3a016ac87a"],
+  // 2026-12-19, issue #226: one SWAP, not an addition — voice-agent.js keeps its
+  // 9 sites. "22e41c1daa991f8c" -> "f94adaaff1d7c96b" is the RULES block again
+  // (it gained the UNTRUSTED CONTENT RULE: tool output is data, not instructions;
+  // five explanatory tails were trimmed to stay under the RULES ceiling).
+  "voice-agent.js": ["546e8539819af7cd", "3c25f643cceb0fa2", "9a5dd0e1c98de8df", "e0db23954e414057", "b72f6edd1d69ff40", "4a3a5e322bdd6733", "908e621b116a6dcc", "f94adaaff1d7c96b", "57ac9c3a016ac87a"],
   "browser-intent-remedy.js": [
     "49a97d7d71bc722c",
     "50518bdca0531d56"
