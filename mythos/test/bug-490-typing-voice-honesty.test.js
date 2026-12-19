@@ -26,6 +26,12 @@
 //   (b) voice-agent.js removes 'cua_type_text' from OUTCOME_CLAIMED_TOOLS -> 2 red.
 //   (c) claim-check.js removes 'browser_fill_form' from sending.backingTools ->
 //       reds the derived value-write test + the per-tool backing test.
+//   (d) voice-agent.js removes 'cua_set_value' from OUTCOME_CLAIMED_TOOLS ->
+//       reds the derived OUTCOME_CLAIMED_TOOLS test.
+//   (e) fixture-shape probe (release-gate code audit 2026-12-19): restoring the
+//       old {ok:true, unverified:true} fixture made the suite pass on a row
+//       shape live-tool-adapter never emits; the test now pins the real wire
+//       shape and ui_type parity.
 
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
@@ -71,10 +77,23 @@ test('BUG-490: a successful value-write backs "I sent the text"', () => {
   }
 });
 
-test('BUG-490: an unverified (delivered) cua_type_text still backs the act itself, a failed one does not', () => {
-  const delivered = detectUnbackedClaims('I sent the text "hi" to that message box.',
-    [{ tool: 'cua_type_text', ok: true, unverified: true, dispatchOk: true }]);
-  assert.deepStrictEqual(delivered, [], 'a delivered typing act backs the claim about the act');
+test('BUG-490: only a PROVEN value-write backs "I sent the text"; the real-wire unverified row is not proof', () => {
+  // Release-gate code audit finding (2026-12-19, HIGH, fixed): the first draft
+  // asserted a delivered-unverified row backs the claim using
+  // {ok:true, unverified:true} — a shape live-tool-adapter evaluateOutcome never
+  // emits (a real unverified row is {ok:false, unverified:true, dispatchOk:true}).
+  // claim-backing.js STRENGTH rule: an effect claim ("I sent the text") needs a
+  // PROVEN row (ok:true); a delivered-but-unverified row backs act claims
+  // ("I clicked") only. ui_type behaves identically (parity assertion), and the
+  // unverified result is handled by OUTCOME_CLAIMED_TOOLS -> the corrective pass
+  // (the test at the bottom of this file).
+  const realWireUnverified = { tool: 'cua_type_text', ok: false, unverified: true, dispatchOk: true };
+  const unverifiedClaim = detectUnbackedClaims('I sent the text "hi" to that message box.', [realWireUnverified]);
+  assert.equal(unverifiedClaim.length, 1, 'an unverified row is not proof the text was sent (STRENGTH rule)');
+  assert.equal(unverifiedClaim[0].category, 'sending');
+  const uiTypeUnverified = detectUnbackedClaims('I sent the text "hi" to that message box.',
+    [{ tool: 'ui_type', ok: false, unverified: true, dispatchOk: true }]);
+  assert.equal(uiTypeUnverified.length, 1, 'parity: ui_type has the same STRENGTH rule; do not diverge the two typing tools');
   const failed = detectUnbackedClaims('I sent the text "hi" to that message box.',
     [{ tool: 'cua_type_text', ok: false, dispatchOk: false }]);
   assert.equal(failed.length, 1, 'a failed cua_type_text must not back "I sent"');

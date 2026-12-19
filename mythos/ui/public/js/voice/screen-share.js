@@ -22,8 +22,11 @@
 // Cost is the reason every knob here is conservative. Every frame is a billed
 // image input on the operator's own key, and a capture loop is the easiest way
 // in this codebase to spend real money on nothing — so the default is 0.5 fps,
-// the loop stops the moment the session closes, and a frame is skipped whenever
-// the previous one hasn't finished encoding.
+// capture stops on a terminal Live close (disabled/no-key) or operator stop
+// (it deliberately survives a transient close for BUG-059 auto-reopen, and the
+// ws-state listener drops the rate back to base whenever the socket leaves
+// 'open' — BUG-489), and a frame is skipped whenever the previous one hasn't
+// finished encoding.
 
 import { sendMessage, onBroadcast, offBroadcast, onStateChange } from '../ws.js';
 import {

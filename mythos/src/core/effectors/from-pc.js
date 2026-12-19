@@ -1086,6 +1086,7 @@ async function readScreenRegions(target) {
   const res = await delegate(screenReadCmd(target));
   if (!res.ok) return { ok: false, error: reasonOf(res) };
   const result = res.result || {};
+  if (coercePid(target && target.pid) && (result.note || result.scope === 'screen')) return { ok: false, error: 'the target window could not be read — the read widened to the whole screen (' + String(result.note || result.scope) + ')' };
   return { ok: true, regions: toAbsoluteRegions(result) || [], text: String(result.text || '') };
 }
 

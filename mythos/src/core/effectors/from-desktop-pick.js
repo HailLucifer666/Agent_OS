@@ -67,7 +67,15 @@ async function readScreenText(pid) {
   if (Number.isInteger(n) && n > 0) cmd.pid = n;
   const res = await delegate(cmd);
   if (!res.ok) return { ok: false, error: res.result };
-  return { ok: true, text: String((res.result && typeof res.result === 'object' && res.result.text) || '') };
+  const r = (res.result && typeof res.result === 'object') ? res.result : {};
+  // BUG-488 (release-gate code audit, 2026-12-19): screen_read_text WIDENS a
+  // dead pid to the whole desktop (BUG-126: scope='screen' + note). Accepting
+  // that text as the settle read would let an expect match the HUD or another
+  // window and falsely verify — refuse it as unreadable instead.
+  if (cmd.pid !== undefined && (r.note || r.scope === 'screen')) {
+    return { ok: false, error: 'the target window could not be read — the read widened to the whole screen' + (r.note ? ' (' + String(r.note) + ')' : '') };
+  }
+  return { ok: true, text: String(r.text || '') };
 }
 
 async function desktop_controls(params) {

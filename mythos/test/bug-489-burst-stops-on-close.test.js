@@ -24,6 +24,7 @@
 //   (b) reset stops passing {force:true} -> 1 red.
 //   (c) screen-share.js drops the ws-state reset subscription (reviewer finding
 //       3, the dropped-socket path the server-side stop cannot reach) -> 1 red.
+//   (d) screen-share.js drops the stop() unsubscribes line -> 1 red.
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');

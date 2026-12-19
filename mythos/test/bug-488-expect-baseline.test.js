@@ -32,6 +32,13 @@
 //       (click_at baseline reason falls into the unchanged wording).
 //   (e) ui-target.js seeAndClickUnverifiedReason baseline branch -> `if (false)`
 //       — 1 red.
+// Release-gate code audit (2026-12-19) widened-read probes, each restored sha256-exact:
+//   (f) from-desktop-pick.js `if (cmd.pid !== undefined && (r.note || r.scope === 'screen'))`
+//       -> `if (false)` — 1 red: desktop_click widened-read refusal.
+//   (g) from-pc.js readScreenRegions widened check -> `if (false) return` — 2 red:
+//       click_at + see_and_click widened-read refusals.
+//   (h) cua-act-evidence.js defaultReadScreenText widened check -> `if (false)` — 1 red:
+//       "a dead-pid widened screen read is refused" (test/cua-act-evidence.test.js).
 
 const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -231,6 +238,36 @@ describe('BUG-488 — desktop_click', () => {
       assert.deepEqual(screenReads.map((c) => c.pid), [4242, 4242], 'baseline and settle reads both carry the snapshot pid');
     });
   });
+
+  it('a dead-pid read that widens to the whole screen is refused, not used to verify', async () => {
+    // Release-gate code audit finding (2026-12-19, MEDIUM, fixed): screen_read_text
+    // WIDENS a dead pid to the whole desktop (BUG-126: scope='screen' + note).
+    // Using that text as the settle read could match the HUD/another window and
+    // falsely verify; it must become an unreadable settle (unverified).
+    let reads = 0;
+    const pc = {
+      getStatus: () => ({ state: 'ONLINE', hint: null }),
+      sendCommand: async (cmd) => {
+        if (cmd.cmd === 'controls_snapshot') return snapshotResult();
+        if (cmd.cmd === 'controls_click') {
+          return { ok: true, result: { clicked: true, invoked: true, mechanism: 'invoke', snapshot: SNAP_ID, index: 1, name: 'Play', role: 'button' } };
+        }
+        if (cmd.cmd === 'screen_read_text') {
+          reads += 1;
+          if (reads === 1) return { ok: true, result: { text: 'Settings menu', scope: 'window' } };
+          return { ok: true, result: { text: 'Settings Save', scope: 'screen', note: 'PID 4242 no longer exists, so I could not read that window.' } };
+        }
+        return { ok: true, result: {} };
+      },
+    };
+    await withMockedPickPc(pc, async (m) => {
+      await toolNamed(m, 'desktop_controls').fn({});
+      const res = await toolNamed(m, 'desktop_click').fn({ snapshot: SNAP_ID, index: 1, expect: 'Save' });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true, 'a widened whole-screen after-read must not verify the click');
+      assert.match(String(res.reason), /could not be re-read/);
+    });
+  });
 });
 
 describe('BUG-488 — click_at', () => {
@@ -284,6 +321,24 @@ describe('BUG-488 — click_at', () => {
         'no pid given -> whole-desktop read (documented scope decision)');
     });
   });
+
+  it('a dead-pid read that widens to the whole screen is refused, not used to verify', async () => {
+    let reads = 0;
+    await withStubbedPcChild((cmd) => {
+      if (cmd.cmd === 'click_at') return { ok: true, result: { clicked: true } };
+      if (cmd.cmd === 'screen_read_text') {
+        reads += 1;
+        if (reads === 1) return { ok: true, result: { text: 'Settings menu', scope: 'window', regions: [] } };
+        return { ok: true, result: { text: 'Settings Save', scope: 'screen', note: 'PID 5150 no longer exists', regions: [] } };
+      }
+      return undefined;
+    }, async (fromPc) => {
+      const out = await fromPc.click_at({ x: 10, y: 20, expect: 'Save', pid: 5150 });
+      assert.equal(out.ok, true);
+      assert.equal(out.unverified, true, 'a widened whole-screen after-read must not verify the click');
+      assert.match(String(out.reason), /could not be re-read/);
+    });
+  });
 });
 
 describe('BUG-488 — see_and_click', () => {
@@ -325,6 +380,27 @@ describe('BUG-488 — see_and_click', () => {
       assert.equal(res.result.confirmed, 'Type a message to Mousumi');
       assert.equal(res.result.evidence, 'ocr');
       assert.deepEqual(reads.map((c) => c.pid), [777, 777], 'baseline and settle reads both carry the target pid');
+    });
+  });
+
+  it('a dead-pid read that widens to the whole screen is refused, not used to verify', async () => {
+    let reads = 0;
+    const afterRegions = WHATSAPP.concat([{ text: 'Type a message to Mousumi', x: 300, y: 700, width: 260, height: 24 }]);
+    await withStubbedPcChild((cmd) => {
+      if (cmd.cmd === 'focus_window') return { ok: true, result: {} };
+      if (cmd.cmd === 'screen_read_text') {
+        reads += 1;
+        if (reads === 1) return asOcr(WHATSAPP);
+        return { ok: true, result: { text: afterRegions.map((r) => r.text).join('\n'), regions: afterRegions, scope: 'screen', note: 'PID 777 no longer exists' } };
+      }
+      if (cmd.cmd === 'click_at') return { ok: true, result: {} };
+      return undefined;
+    }, async (fromPc) => {
+      const res = await fromPc.see_and_click({ text: 'Mousumi', expect: 'Type a message to Mousumi', pid: 777 });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true, 'a widened whole-screen after-read must not confirm the click');
+      assert.match(String(res.reason), /could not be re-read/);
+      assert.equal(res.result && res.result.confirmed, undefined);
     });
   });
 });

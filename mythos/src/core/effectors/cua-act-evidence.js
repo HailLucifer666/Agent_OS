@@ -47,7 +47,14 @@ function createCuaActEvidence(deps) {
       if (Number.isInteger(n) && n > 0) cmd.pid = n;
       const resp = await pcChild.sendCommand(cmd);
       if (!resp || !resp.ok) return { ok: false, error: String((resp && (resp.error || resp.result)) || 'screen OCR failed') };
-      return { ok: true, text: String((resp.result && resp.result.text) || '') };
+      const r = (resp.result && typeof resp.result === 'object') ? resp.result : {};
+      // BUG-488 (release-gate code audit, 2026-12-19): a dead pid widens to the
+      // whole desktop (BUG-126: scope='screen' + note); refuse so a settle read
+      // cannot match the HUD/another window and falsely verify.
+      if (cmd.pid !== undefined && (r.note || r.scope === 'screen')) {
+        return { ok: false, error: 'the target window could not be read — the read widened to the whole screen' + (r.note ? ' (' + String(r.note) + ')' : '') };
+      }
+      return { ok: true, text: String(r.text || '') };
     } catch (err) {
       return { ok: false, error: String((err && err.message) || err) };
     }
@@ -67,6 +74,14 @@ function createCuaActEvidence(deps) {
     if (kind === 'changed') {
       return { verified: false, reason: didWhat + ' was delivered and the screen changed, but "' + want
         + '" did not appear, so the change may not be the one you wanted' + expectMissNote(want) };
+    }
+    // kee-preflight: allow deliberate backstop — wrap()'s baseline pre-check makes this kind unreachable on the cua_* path today
+    if (kind === 'baseline') {
+      // Backstop only: the wrap()-level baselineContainsExpect pre-check makes
+      // this kind unreachable on the cua_* path today; kept so a future caller
+      // of verdict() cannot mis-word a pre-existing expect as "unchanged".
+      return { verified: false, reason: didWhat + ' was delivered, but "' + want + '" was already on screen beforehand, '
+        + 'so its presence afterwards cannot prove the action caused it' + expectMissNote(want) };
     }
     if (kind === 'unreadable') {
       return { verified: false, reason: didWhat + ' was delivered but the screen could not be re-read afterwards, '

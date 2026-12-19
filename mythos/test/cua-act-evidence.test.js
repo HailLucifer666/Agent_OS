@@ -399,6 +399,34 @@ describe('cua-act-evidence — wired through from-cua.js (mocked driver + pc-chi
     });
   });
 
+  it('a dead-pid widened screen read is refused (never used as settle evidence)', async () => {
+    // Release-gate code audit finding (2026-12-19, MEDIUM, fixed): a dead pid
+    // widens screen_read_text to the whole desktop (scope='screen' + note). The
+    // default reader must surface that as a failed read so a HUD/other-window
+    // match cannot verify the act.
+    const calls = [];
+    const pc = {
+      calls: [],
+      adapter: {
+        getStatus: () => ({ state: 'ONLINE', hint: null }),
+        sendCommand: async (cmd) => {
+          pc.calls.push(cmd);
+          if (cmd.cmd === 'screen_read_text') {
+            return { ok: true, result: { text: 'HUD says Now watching', scope: 'screen', note: 'PID 4242 no longer exists, so I could not read that window.' } };
+          }
+          return { ok: true, result: {} };
+        },
+      },
+    };
+    await withMockedCua(driverOk(calls), pc.adapter, async (mod) => {
+      const res = await toolNamed(mod, 'cua_click').fn({ pid: 4242, window_id: 'w-1', element_index: 7, expect: 'Now watching' });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true);
+      assert.match(String(res.reason), /could not be read beforehand/);
+      assert.equal(pc.calls.filter((c) => c.cmd === 'screen_read_text').length, 1, 'baseline refused -> no settle read');
+    });
+  });
+
   it('cua_click with expect proves the click by OCR, and never forwards expect to the driver', async () => {
     const calls = [];
     const pc = pcScreen(['Idle', 'Now watching: Zoom Zoom']);
