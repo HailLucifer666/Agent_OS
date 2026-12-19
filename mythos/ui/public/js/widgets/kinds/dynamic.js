@@ -85,6 +85,7 @@ export function mountDynamicWidget(el, payload) {
     // other item field; the ticking value is written with textContent below and
     // is derived from a number, so it is not an injection surface at all.
     var cdLabel = escapeHtml((items[0] && items[0].label != null) ? items[0].label : 'Timer');
+    // xss-safe: cdLabel escaped above; renderFooter escapes its own field
     el.innerHTML = '<div class="dynamic-widget-stat"><div class="dynamic-stat-row">' +
       '<div class="dynamic-stat-value text-gold" data-countdown>--:--</div>' +
       '<div class="dynamic-stat-label text-dim">' + cdLabel + '</div>' +

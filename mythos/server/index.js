@@ -665,58 +665,22 @@ function createServer(deps) {
   const app = express(); if (config.TRUST_PROXY_HOPS > 0) app.set('trust proxy', config.TRUST_PROXY_HOPS); // issue #221: req.ip (rate-limit key) + req.secure follow the trusted proxy hops
   app.use((req, res, next) => { req.id = crypto.randomUUID(); next(); });
 
-  // H7 (security audit, 2026-08-08) — no Content-Security-Policy anywhere in
-  // the response pipeline. Not independently exploitable today (no
-  // reflected-XSS route was found), but it is the layer that would have
-  // contained a B2-style key-theft chain — an attacker-influenced string
-  // (open_web/model output) becoming script instead of just being displayed.
-  //
-  // Two headers, split deliberately after grepping ui/public/js for every
-  // pattern that would make a strict policy break the HUD:
-  //
-  // 1. ENFORCING now, narrow, and verified safe: no <base>/<object>/<embed>
-  //    exists anywhere in the HUD, and nothing legitimately frames it from
-  //    another origin. These three directives cost the app nothing.
-  // 2. REPORT-ONLY, broader, for everything that CANNOT be safely turned on
-  //    yet without breaking a real, documented feature:
-  //      - style-src needs 'unsafe-inline': views/conversation.js sets
-  //        element.style.cssText directly, which CSP treats as inline style
-  //        with no nonce mechanism for JS-set style attributes.
-  //      - frame-src has to stay wide open (https:/http:): views/web-panel.js
-  //        embeds ARBITRARY URLs from the open_web tool (YouTube videos and
-  //        general web pages) — that is the feature, not a bug, and no scoped
-  //        allowlist can express "any URL the operator asked to open."
-  //      - connect-src needs the two geo-IP fallback hosts
-  //        widgets/kinds/weather.js calls directly from the browser
-  //        (ipapi.co, ip-api.com).
-  //    script-src itself DID come back clean — no eval()/new Function() and
-  //    no inline <script>/on*= handlers exist anywhere in ui/public/js or
-  //    index.html — so it rides along in the report-only line as 'self'
-  //    'wasm-unsafe-eval' (the latter only for onnxruntime-web's WASM
-  //    compile step, ui/public/js/voice/{wakeword,silero-vad}.js) to observe
-  //    whether anything trips it before it is ever made enforcing for real.
-  //
-  // UNVERIFIED, left alone rather than guessed at: no COOP/COEP headers are
-  // set here (deliberately — they would break web-panel's third-party iframe
-  // embeds by requiring every framed origin to opt in), so onnxruntime-web's
-  // cross-origin-isolation-gated threaded WASM variant should never be
-  // selected — matching today's un-isolated behaviour either way, but not
-  // independently re-verified by this change.
+  // H7 (2026-08-08) / issue #219 (2026-12-19): ONE enforcing policy. It used to
+  // be split into a narrow enforcing header plus a broad REPORT-ONLY one while
+  // directives were unverified. Each was audited before promotion (grep of
+  // ui/public + index.html):
+  //   - script-src 'self' 'wasm-unsafe-eval': no eval/new Function, no inline
+  //     <script>, no on*= handlers exist; the wasm grant is onnxruntime-web's
+  //     WASM compile (voice wakeword/vad).
+  //   - style-src keeps 'unsafe-inline': views/conversation.js sets cssText.
+  //   - frame-src stays https: http:: views/web-panel.js embeds open_web URLs.
+  //   - connect-src adds the weather widgets' hosts: api.bigdatacloud.net,
+  //     api.open-meteo.com (alongside the geo-IP hosts).
+  //   - media-src adds data:: voice-loop/voice-picker play new Audio('data:').
   function setCspHeaders(req, res, next) {
-    res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
-    res.setHeader(
-      'Content-Security-Policy-Report-Only',
-      "default-src 'self'; " +
-      "script-src 'self' 'wasm-unsafe-eval'; " +
-      "style-src 'self' 'unsafe-inline'; " +
-      "img-src 'self' data: blob: https: http:; " +
-      "media-src 'self' blob:; " +
-      "font-src 'self'; " +
-      "worker-src 'self' blob:; " +
-      "connect-src 'self' ws: wss: https://ipapi.co https://ip-api.com http://ip-api.com; " +
-      "frame-src https: http:; " +
-      "object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
-    );
+    // Single-line literal on purpose: preview-isolation.test.js reads this
+    // policy with a source regex to compare the global CSP to the preview CSP.
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' blob: data:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' ws: wss: https://ipapi.co https://ip-api.com http://ip-api.com https://api.bigdatacloud.net https://api.open-meteo.com; frame-src https: http:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
     next();
   }
   app.use(setCspHeaders);
