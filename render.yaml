@@ -30,7 +30,10 @@ services:
     # '/api/health', which 404s: the health check could never pass, so Render
     # had no way to detect an unhealthy instance and restart it.
     healthCheckPath: /health
-    autoDeploy: true
+    # 2026-12-19 (#214): auto-deploy disabled so a push cannot reach the public
+    # deployment without a deliberate deploy after green CI. Re-enable only with
+    # a CI-gated deploy path.
+    autoDeploy: false
     # Persistent vault. Without this the container filesystem is ephemeral and
     # every deploy, restart or idle spin-down destroys Episodic, Semantic,
     # Identity, Audit and Goals — the instance silently forgets everything and
