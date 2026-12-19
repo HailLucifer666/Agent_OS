@@ -56,7 +56,59 @@ permissions:
   contents: write
 
 jobs:
+  # Issue #206: publishing must depend on a clean-room test run. This job runs
+  # the full suite, the shared TAP verdict and the documentation gates on the
+  # exact tag/commit being released; publish waits on it via `needs: test`.
+  test:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: mythos } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22 }
+      - name: Verify TEMP/TMP are long-form (Windows 8.3 short paths break libuv watchers)
+        shell: pwsh
+        run: |
+          foreach ($name in @('TEMP', 'TMP')) {
+            $value = [Environment]::GetEnvironmentVariable($name)
+            Write-Host "$name=$value"
+            if ($value -match '~') {
+              Write-Host "::error::$name uses an 8.3 short path ($value); the vault watcher aborts under it"
+              exit 1
+            }
+          }
+      - run: npm ci
+        working-directory: .
+      - run: npm ci
+      - name: Run test suite, TAP verdict and documentation gates
+        shell: pwsh
+        run: |
+          node --test --test-reporter=tap 2>&1 | Tee-Object -Variable out
+          $runnerExit = $LASTEXITCODE
+          $verdict = $out | node scripts/tap-verdict.js --runner-exit $runnerExit
+          if ($LASTEXITCODE -ne 0) {
+            foreach ($line in $verdict) { Write-Host ("::error::" + $line) }
+            exit 1
+          }
+          # Run the same gates as `npm run docs:check`, but against this TAP run
+          # so the suite is not paid for twice in one release.
+          $out | node scripts/sync-test-count.js --check
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::sync-test-count --check failed"; exit 1 }
+          node scripts/lint-bug-registry.js
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node scripts/build-index.js --check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node scripts/build-capability-map.js --check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node scripts/lint-env-flags.js
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
   publish:
+    needs: test
     runs-on: windows-latest
     # The tag reaches every step through the environment and is never spliced
     # into a run: script. A workflow_dispatch input is free text, and

@@ -33,6 +33,7 @@ const okFacts = (overrides) => Object.assign({
   hasToken: true,
   signing: true,
   ghLogin: 'HailLucifer666',
+  testsPassed: true,
 }, overrides || {});
 
 describe('bumpVersion', () => {
@@ -118,6 +119,21 @@ describe('evaluatePreflight', () => {
     const res = release.evaluatePreflight(okFacts({ publishTarget: null }));
     assert.equal(res.ok, false);
     assert.match(res.blockers.join(' '), /no github provider/);
+  });
+
+  it('blocks when the test suite did not pass, naming the verdict', () => {
+    const res = release.evaluatePreflight(okFacts({ testsPassed: false, testsFailure: '1 failing test(s)' }));
+    assert.equal(res.ok, false);
+    assert.match(res.blockers.join(' '), /test suite did not pass/);
+    assert.match(res.blockers.join(' '), /1 failing test/);
+  });
+
+  it('does not assume tests passed when the suite result is absent', () => {
+    const facts = okFacts();
+    delete facts.testsPassed;
+    const res = release.evaluatePreflight(facts);
+    assert.equal(res.ok, false, 'a missing suite verdict must fail closed, not skip the gate');
+    assert.match(res.blockers.join(' '), /test suite did not pass/);
   });
 
   it('blocks publishing with no GH_TOKEN — the tag would exist with no artifacts', () => {
@@ -280,6 +296,39 @@ describe('the release workflow', () => {
     const text = fs.readFileSync(WORKFLOW, 'utf8').replace(/\r\n/g, '\n');
     assert.match(text, /fetch-depth:\s*0/,
       'a shallow checkout would leave git log with no previous-tag range to walk');
+  });
+
+  it('runs a test job before publish and makes publish depend on it (#206)', () => {
+    const text = fs.readFileSync(WORKFLOW, 'utf8').replace(/\r\n/g, '\n');
+    const testAt = text.indexOf('\n  test:\n');
+    const publishAt = text.indexOf('\n  publish:\n');
+    assert.ok(testAt >= 0, 'release.yml must have a test job');
+    assert.ok(publishAt > testAt, 'the test job must appear before the publish job');
+    const testJob = text.slice(testAt, publishAt);
+    const publishJob = text.slice(publishAt);
+    assert.match(publishJob, /\n    needs:\s*test\s*\n/,
+      'publish must depend on the test job, not merely run beside it');
+    for (const needle of [
+      'node --test --test-reporter=tap',
+      'scripts/tap-verdict.js --runner-exit',
+      'scripts/sync-test-count.js --check',
+      'scripts/lint-bug-registry.js',
+      'scripts/build-index.js --check',
+      'scripts/build-capability-map.js --check',
+      'scripts/lint-env-flags.js',
+    ]) {
+      assert.ok(testJob.includes(needle), 'release test job must run ' + needle);
+    }
+  });
+
+  it('release.js gathers the suite verdict before preflight and blocks on failure (#206)', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'release.js'), 'utf8');
+    assert.match(src, /function runReleaseSuite\(\)[\s\S]*tap-verdict|function runReleaseSuite\(\)[\s\S]*readTapVerdict/,
+      'release.js must share the TAP verdict with the other gates');
+    assert.match(src, /function gatherFacts\([\s\S]*runReleaseSuite\(\)[\s\S]*testsPassed:\s*suite\.isClean/,
+      'gatherFacts must run the suite and carry its verdict into evaluatePreflight');
+    assert.match(src, /if \(!f\.testsPassed\) blockers\.push\(/,
+      'evaluatePreflight must turn a failed suite into a blocker');
   });
 
   it('refuses a tag that disagrees with package.json, and proves latest.yml was produced', () => {

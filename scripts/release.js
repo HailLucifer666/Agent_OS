@@ -201,6 +201,9 @@ function evaluatePreflight(facts) {
   if (f.behind > 0) blockers.push(`${f.behind} commit(s) behind origin/main — pull and re-run, or the release omits them`);
   if (f.tagExists) blockers.push(`tag ${f.tag} already exists — pick another version`);
   if (!f.publishTarget) blockers.push('package.json build.publish has no github provider — electron-builder would emit no latest.yml, and an update check has nothing to poll');
+  if (!f.testsPassed) blockers.push('the test suite did not pass'
+    + (f.testsFailure ? ` — ${f.testsFailure}` : '')
+    + ' — run it and fix any failures before cutting a release');
 
   if (f.publishing) {
     if (!f.hasToken) {
@@ -277,6 +280,42 @@ function run(cmd, args, opts) {
   };
 }
 
+function runReleaseSuite() {
+  // Release integrity (issue #206): the suite must pass before anything is
+  // bumped, committed or tagged. Run it with the same clean-room discipline the
+  // pre-commit hook uses: free ports when the caller did not choose them, and a
+  // project-local long-form TEMP/TMP on Windows (short 8.3 paths break libuv).
+  const mythosDir = path.join(REPO_ROOT, 'mythos');
+  const env = Object.assign({}, process.env);
+  if (!env.MYTHOS_PORT || !env.EDGE_TTS_PORT) {
+    const picked = spawnSync(process.execPath, [path.join(mythosDir, 'scripts', 'pick-free-ports.js')], {
+      cwd: mythosDir, encoding: 'utf8',
+    });
+    if (picked.status === 0) {
+      const [mythosPort, edgePort] = String(picked.stdout || '').trim().split(/\s+/);
+      if (!env.MYTHOS_PORT && mythosPort) env.MYTHOS_PORT = mythosPort;
+      if (!env.EDGE_TTS_PORT && edgePort) env.EDGE_TTS_PORT = edgePort;
+    }
+  }
+  if (env.EDGE_TTS_PORT && !env.EDGE_TTS_URL) env.EDGE_TTS_URL = `http://127.0.0.1:${env.EDGE_TTS_PORT}`;
+  try {
+    const tempDir = path.join(REPO_ROOT, '.cache', 'release-preflight-temp');
+    fs.mkdirSync(tempDir, { recursive: true });
+    const real = fs.realpathSync.native(tempDir);
+    env.TEMP = real;
+    env.TMP = real;
+  } catch (_) { /* keep the caller's temp dir if it cannot be created */ }
+
+  const res = spawnSync(process.execPath, ['--test', '--test-reporter=tap'], {
+    cwd: mythosDir, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+  });
+  if (res.error) {
+    return { isClean: false, reasons: ['could not start the test suite: ' + res.error.message], summary: {} };
+  }
+  const { readTapVerdict } = require(path.join(mythosDir, 'scripts', 'tap-verdict.js'));
+  return readTapVerdict(res.stdout || '', { runnerExit: res.status });
+}
+
 function gatherFacts(pkg, tag, publishing) {
   const status = run('git', ['status', '--porcelain=v1']);
   const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
@@ -290,6 +329,7 @@ function gatherFacts(pkg, tag, publishing) {
     : [0, 0];
   const tagCheck = run('git', ['rev-parse', '--verify', `refs/tags/${tag}`]);
   const gh = publishing ? run('gh', ['api', 'user', '--jq', '.login']) : { ok: false, stdout: '' };
+  const suite = runReleaseSuite();
 
   return {
     clean: status.ok && status.stdout === '',
@@ -303,6 +343,8 @@ function gatherFacts(pkg, tag, publishing) {
     hasToken: Boolean(process.env.GH_TOKEN && process.env.GH_TOKEN.trim()),
     signing: Boolean(process.env.CSC_LINK && process.env.CSC_LINK.trim()),
     ghLogin: gh.ok ? gh.stdout : '',
+    testsPassed: suite.isClean,
+    testsFailure: suite.isClean ? null : ((suite.reasons || []).join('; ') || 'unknown test-suite failure'),
   };
 }
 
@@ -401,4 +443,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { bumpVersion, isNewer, publishTarget, releaseSteps, evaluatePreflight, main };
+module.exports = { bumpVersion, isNewer, publishTarget, releaseSteps, evaluatePreflight, main, runReleaseSuite };
