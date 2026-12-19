@@ -105,8 +105,7 @@ describe('BUG-437 — the shell asks the server to shut down, waits, then tree-k
   });
 
   it('(b2) no child at all resolves at once', async () => {
-    await stopChildGracefully(null, () => {});
-    assert.ok(true);
+    await assert.doesNotReject(() => stopChildGracefully(null, () => {}));
   });
 
   it('(c) awaitChildExit never spawns taskkill for a child that exits before the deadline', async () => {
