@@ -117,12 +117,14 @@ describe('server log redaction (A2): the WS relay scrubs the client-bound copy',
       assert.ok(!JSON.stringify(frame).includes(KEY_FIELD_SECRET));
       assert.ok(!JSON.stringify(frame).includes(SK_SECRET));
 
-      // The original entry object is untouched — stdout/container consumers and
-      // any other listener see exactly what logger.js emitted.
+      // Issue #225 (2026-12-19): redaction now runs INSIDE logger.emit before
+      // any write. Every consumer — the WS relay, the replay buffer, stdout and
+      // any other listener — receives the same redacted entry; there is no
+      // unredacted copy leaving the process any more.
       const original = originals.find((e) => typeof e.msg === 'string' && e.msg.startsWith('provisioning'));
       assert.ok(original, 'the capture listener saw the entry');
-      assert.equal(original.apiKey, KEY_FIELD_SECRET, 'the original entry must NOT be mutated');
-      assert.ok(original.msg.includes(SK_SECRET), 'the original msg keeps the raw value');
+      assert.equal(original.apiKey, '[REDACTED]', 'the listener gets the redacted entry');
+      assert.ok(!original.msg.includes(SK_SECRET), 'no raw secret value reaches a listener');
     } finally {
       if (ws) try { ws.close(); } catch (_) {}
       await server.stop();

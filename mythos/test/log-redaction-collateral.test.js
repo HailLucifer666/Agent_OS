@@ -34,9 +34,9 @@ const MYTHOS_ROOT = path.join(__dirname, '..');
 // Read the list out of the source rather than hard-coding a copy — a third copy
 // of these nine words is exactly the drift this file exists to catch.
 function logRedactKeys() {
-  const src = fs.readFileSync(path.join(MYTHOS_ROOT, 'server', 'index.js'), 'utf8');
-  const m = /const LOG_REDACT_KEYS = \[([^\]]+)\]/.exec(src);
-  assert.ok(m, 'could not find LOG_REDACT_KEYS in server/index.js — if it was renamed, update this test');
+  const src = fs.readFileSync(path.join(MYTHOS_ROOT, 'src', 'core', 'log-redact.js'), 'utf8'); // issue #225: moved from server/index.js
+  const m = /(?:const|var|let) LOG_REDACT_KEYS = \[([^\]]+)\]/.exec(src);
+  assert.ok(m, 'could not find LOG_REDACT_KEYS in src/core/log-redact.js — if it was renamed, update this test');
   return m[1].split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter(Boolean);
 }
 
@@ -140,10 +140,12 @@ describe('log redaction does not swallow diagnostics', () => {
     // If either implementation is ever switched to exact matching, the pinned
     // disposition above stops being true and this whole file needs revisiting —
     // fail loudly at that moment rather than quietly guarding the wrong thing.
-    const serverSrc = fs.readFileSync(path.join(MYTHOS_ROOT, 'server', 'index.js'), 'utf8');
+    // Issue #225: the log-redaction implementation moved from server/index.js
+    // to src/core/log-redact.js (one copy, applied inside logger.emit too).
+    const serverSrc = fs.readFileSync(path.join(MYTHOS_ROOT, 'src', 'core', 'log-redact.js'), 'utf8');
     const auditSrc = fs.readFileSync(
       path.join(MYTHOS_ROOT, 'src', 'core', 'memory', 'audit-writer.js'), 'utf8');
-    for (const [label, src] of [['server/index.js', serverSrc], ['audit-writer.js', auditSrc]]) {
+    for (const [label, src] of [['src/core/log-redact.js', serverSrc], ['audit-writer.js', auditSrc]]) {
       assert.match(src, /\.includes\(\s*r\.toLowerCase\(\)\s*\)/,
         label + ' no longer matches redaction keys by substring — revisit the pinned disposition');
     }

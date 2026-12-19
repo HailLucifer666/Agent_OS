@@ -30,9 +30,9 @@ const { snapshotSystemMetrics } = require('./routes/system');
 const spend = require('../src/core/brain/spend');
 const { dispatchAction: sharedDispatch } = require('../src/core/effectors/dispatch-action');
 const { reasonText } = require('../src/core/util/reason-text');
-// A2: reuse credential-scanner's curated pattern list (single source of truth)
-// to scrub secret-shaped values out of the client-bound log copy.
-const { _PATTERNS: LOG_SECRET_PATTERNS } = require('../src/core/effectors/credential-scanner');
+// Issue #225: redaction (moved out of this file) now runs inside logger.emit
+// before ANY write as well as on the relay copy — see src/core/log-redact.js.
+const { redactLogEntry } = require('../src/core/log-redact');
 // S2S (V2 §6-§10, merged-order step 4, Phase 5 wiring): Gemini Live transport,
 // hub->functionDeclarations conversion, and the tool-adapter safety seam.
 const { createLiveSession } = require('../src/core/voice/live-session');
@@ -132,70 +132,10 @@ function recallWithTimeout(promise, ms) {
   ]);
 }
 
-// A2 — logger redaction at the WS relay choke point. The onLog relay below is
-// the ONE seam feeding both broadcastAll({type:'log'}) and pushReplay('log'),
-// so scrubbing here covers every live client AND the replay buffer in a single
-// place. stdout/container logging is untouched: logger.js writes its own line
-// to stdout before notifying listeners, and redactLogEntry returns a NEW object
-// (never mutates the entry), so the operator still sees the full record.
-//
-// Key-name list duplicated from src/core/memory/audit-writer.js's REDACT_KEYS
-// (closure-scoped there, not exported; hoisting it would be a refactor the task
-// brief explicitly discourages). Keep the two lists in sync. Value patterns are
-// NOT duplicated — they reuse credential-scanner's exported _PATTERNS so there
-// is one source of truth. Over-matching (e.g. a benign 'token' substring) is
-// acceptable: redaction errs safe.
-//
-// PINNED DISPOSITION (2026-08-17 review): the substring semantics STAY, and the
-// list is deliberately NOT narrowed. Reviewed because 'session' and 'token' are
-// the kind of words that appear in ordinary diagnostic field names, so the
-// over-match risked the failure mode that matters most here — a fix that hides
-// the evidence trail (rules/core.md §11.2). Three things settled it:
-//   * Measured, not assumed: a sweep of every real logger/anomaly payload key in
-//     src/ + server/ found exactly ONE collateral key, `sessionsClosed`, a
-//     counter that nothing read programmatically. It is now `closedCount`.
-//   * audit-writer.js's REDACT_KEYS is byte-identical AND matches by substring
-//     too. Narrowing one list would leave two redaction rules with different
-//     semantics, which is strictly worse than one over-broad rule — the comment
-//     above already asks for them to be kept in sync.
-//   * The blast radius is one frame type. redactLogEntry is applied only to the
-//     logger.onLog relay, not to /api responses or any other WS frame.
-// So the enforcement is a gate, not a narrower list:
-// test/log-redaction-collateral.test.js sweeps the real emitters and fails when a
-// NEW payload key would be swallowed — the drift becomes a red commit instead of
-// something noticed by eye months later. If a future key legitimately collides,
-// rename the key; do not narrow this list without also narrowing audit-writer's.
-const LOG_REDACT_KEYS = ['apiKey', 'api_key', 'token', 'authorization', 'password', 'secret', 'cookie', 'credential', 'session'];
-
-function redactLogValue(str) {
-  for (let i = 0; i < LOG_SECRET_PATTERNS.length; i++) {
-    const re = LOG_SECRET_PATTERNS[i].re;
-    re.lastIndex = 0; // patterns carry the global flag; reset before each use
-    str = str.replace(re, '[REDACTED]');
-  }
-  return str;
-}
-
-// Recursive copy-and-redact. Bounded by credential-scanner's depth cap (5) so a
-// pathological/circular object cannot stall the hot log path.
-function redactLogEntry(obj, depth) {
-  depth = depth || 0;
-  if (depth > 5) return obj;
-  if (typeof obj === 'string') return redactLogValue(obj);
-  if (Array.isArray(obj)) return obj.map((item) => redactLogEntry(item, depth + 1));
-  if (!obj || typeof obj !== 'object') return obj;
-  const copy = {};
-  const keys = Object.keys(obj);
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i];
-    if (LOG_REDACT_KEYS.some((r) => k.toLowerCase().includes(r.toLowerCase()))) {
-      copy[k] = '[REDACTED]';
-    } else {
-      copy[k] = redactLogEntry(obj[k], depth + 1);
-    }
-  }
-  return copy;
-}
+// A2 (2026-08-17) / issue #225 (2026-12-19): redaction now lives in
+// src/core/log-redact.js and runs inside logger.emit before any write
+// (stdout/container logs included); the relay below still calls the same
+// redactLogEntry on the client-bound copy (idempotent once redacted).
 
 function createServer(deps) {
   const bus = deps.bus;
