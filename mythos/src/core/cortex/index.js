@@ -104,6 +104,12 @@ function createCortex({ bus, memory, goals, brain, leash, effectors, config }) {
   // truth for whether this key is still blocked. A second timer would be a
   // second thing that can disagree with the first.
   const pendingConfirmsByKey = new Map();
+  // #200 (review finding 6, 2026-12-20): an unanswerable tier-3/4 denial has no
+  // registry entry to key off, so a planner repeating the same action would
+  // emit action.denied every tick. Report the same action at most once per
+  // window (a different action — or the same one after the window — reports).
+  const DENIAL_REPEAT_MS = 60000;
+  const deniedUnanswerableAt = new Map();
   const lastTickAt = { value: 0 };
   // BUG-273: WHETHER A TICK IS ACTUALLY RUNNING, which lastTickAt cannot say.
   // lastTickAt is stamped once at the top of the body and the reentrancy guard
@@ -418,6 +424,16 @@ function createCortex({ bus, memory, goals, brain, leash, effectors, config }) {
       // checkpoint, zero dispatch, and guidance to request it directly.
       // A tier-2 confirm stays answerable and is still minted below.
       if ((leashResult.tier || 0) > 2) {
+        var denialKey = confirmSuppressionKey(decision);
+        var denialNow = Date.now();
+        var lastDeniedAt = deniedUnanswerableAt.get(denialKey);
+        if (lastDeniedAt !== undefined && denialNow - lastDeniedAt < DENIAL_REPEAT_MS) return;
+        if (deniedUnanswerableAt.size > 100) {
+          deniedUnanswerableAt.forEach(function (at, k) {
+            if (denialNow - at >= DENIAL_REPEAT_MS) deniedUnanswerableAt.delete(k);
+          });
+        }
+        deniedUnanswerableAt.set(denialKey, denialNow);
         bus.emit('action.denied', Object.assign({}, decision, {
           reason: 'autonomous-confirm-unanswerable',
           tier: leashResult.tier,

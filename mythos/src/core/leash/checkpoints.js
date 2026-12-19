@@ -101,7 +101,7 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
   //                                       the operator can retry
   // Checkpoints without `commit` (Forge's plan/mid/final gates) keep their
   // existing order exactly: settle, publish, then run the continuation.
-  function create({ id, kind, title, body, goalId, projectId, connectionId, ttlMs, expiresAt, onApprove, onReject, commit, onStale }) {
+  function create({ id, kind, title, body, goalId, projectId, connectionId, ttlMs, expiresAt, onApprove, onReject, commit, commitReject, onStale }) {
     if (!kind) throw new Error('checkpoint kind required');
     const rec = {
       id: id || 'checkpoint-' + crypto.randomUUID(), kind, title: title || kind, body: body || '',
@@ -114,6 +114,7 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
       onApprove: typeof onApprove === 'function' ? onApprove : null,
       onReject: typeof onReject === 'function' ? onReject : null,
       commit: typeof commit === 'function' ? commit : null,
+      commitReject: typeof commitReject === 'function' ? commitReject : null,
       onStale: typeof onStale === 'function' ? onStale : null,
     };
     pending.set(rec.id, rec);
@@ -216,6 +217,24 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
           reason: reason, error: (committed && committed.error) || null
         });
         return { ok: false, reason: reason };
+      }
+    }
+
+    // Review finding 4 (2026-12-20): the mirror of `commit` for a rejection
+    // that must change durable domain state. A refused transition must not be
+    // reported as a successful rejection: restore the prompt and return
+    // ok:false, exactly like a refused approval above.
+    if (decision === 'rejected' && rec.commitReject) {
+      let rejected = null;
+      try { rejected = await rec.commitReject(rec, feedback); }
+      catch (err) { rejected = { ok: false, reason: 'commit-failed', error: err.message }; }
+      if (!rejected || rejected.ok !== true) {
+        if (!isExpired(rec)) pending.set(id, rec);
+        bus.emit('health.anomaly', {
+          kind: 'checkpoint-commit-refused', id: rec.id, checkpointKind: rec.kind,
+          reason: (rejected && rejected.reason) || 'commit-failed', error: (rejected && rejected.error) || null
+        });
+        return { ok: false, reason: (rejected && rejected.reason) || 'commit-failed' };
       }
     }
 
