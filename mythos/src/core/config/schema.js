@@ -635,9 +635,10 @@ const SCHEMA = {
   // Phase 3 (V7) — run_command effector (allow-listed shell commands for build
   // verification). v1 is allowlist + timeout, NOT a full sandbox. Empty
   // allowlist → fail-closed ('run_command disabled — set RUN_COMMAND_ALLOWLIST').
-  // Format: 'cmd:flag,flag;cmd2:flag;cmd3' (semicolons between commands, colon
-  // precedes a command's allowed flags, commas between flags). Keep minimal;
-  // never allow sh/bash/cmd/powershell.
+  // Format: 'cmd:arg,arg;cmd2:arg;cmd3' (semicolons between commands, colon
+  // precedes a command's allowed arguments — EVERY argument, flag or
+  // positional, must be listed; a bare entry accepts no arguments). Keep
+  // minimal; never allow sh/bash/cmd/powershell.
   RUN_COMMAND_ALLOWLIST:       { type: 'string', default: '' },
   RUN_COMMAND_TIMEOUT_MS:      { type: 'number', default: 60000, min: 1000 },
 
