@@ -2172,7 +2172,7 @@ if (!gotLock) {
         // enableBlockingInSession() ALSO turns on cosmetic filtering, which
         // needs session.registerPreloadScript() — added in Electron 35. The
         // shell pinned ^32 when this incident was reported (2026-07-31, real
-        // launch); it runs the 43.x line now, where the primary branch below
+        // launch); it runs the 45.x line now, where the primary branch below
         // applies, and the library's peerDependency (">11") did not warn.
         //
         // The NETWORK filters are what actually stop YouTube pre-rolls, they

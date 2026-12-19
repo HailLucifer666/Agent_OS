@@ -343,43 +343,43 @@
 
 <script type="application/json" id="map-data">
 {
-  "generated": "2026-10-27",
+  "generated": "2026-12-19",
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
-      "value": 8509,
+      "value": 9029,
       "label": "tests",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
-      "measuredAt": "2026-10-05"
+      "measuredAt": "2026-12-19"
     },
     "fail": {
       "value": 0,
       "label": "tests fail",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
-      "measuredAt": "2026-10-05"
+      "measuredAt": "2026-12-19"
     },
     "withheld": {
       "value": 61,
       "label": "withheld from voice",
       "tone": "warn",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-10-27"
+      "measuredAt": "2026-12-19"
     },
     "registered": {
       "value": 189,
       "label": "registered tools",
       "tone": "ok",
       "source": "computeEffectorTools()",
-      "measuredAt": "2026-10-27"
+      "measuredAt": "2026-12-19"
     },
     "voiceReachable": {
       "value": 128,
       "label": "reachable by voice",
       "tone": "ok",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-10-27"
+      "measuredAt": "2026-12-19"
     },
     "untriaged": {
       "value": 1,
@@ -1312,7 +1312,7 @@
         "reminder_approve_action",
         "calendar_upcoming"
       ],
-      "ok": 6,
+      "ok": 5,
       "f": 0,
       "note": "reminder_add, timer_add. CLOSED 2026-08-27: BUG-289 added sub-minute phrasing on 2026-08-21 and the newest failure is 2026-08-20.",
       "ev": "DISPOSITION 2026-08-27 (Track D-6), measured against the live vault. D-6 asked for \"sub-minute phrasing; same parser family as timer_add, likely closes with it\" — and it did close with it. BUG-289 (2026-08-21) fixed both halves of that parser: a seconds unit was added (none existed), and the count became \\d+(?:\\.\\d+)? so timer_add{minutes:0.5} building \"in 0.5 minutes\" could be read back. Vault evidence: reminder_add 4 ok / 2 fail and timer_add 2 ok / 2 fail, and the NEWEST failure for either is 2026-08-20 — the day before the fix. Three of the four failures carry the pre-fix message \"Could not parse that time. Try ISO date, in 20 minutes, tomorrow 9am, or HH:MM\", which does not mention seconds; the current message names seconds first, deliberately, because that was the case that used to be impossible. Zero failures since."
@@ -1613,7 +1613,7 @@
       ],
       "note": "LIVE 2026-09-25: get_time answered \"2:12 AM\" correctly, and get_weather fed the greeting. The same session still said \"this evening\" at 2 AM once, from the model, not the tool. Historical get_time/get_weather/get_directions checks passed. Latest weather failure was a timeout; location ambiguity remains a separate content gate.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. This node reached the acceptance contract, so it is the strongest of the four promotions. get_time is not merely \"ok:true\": the answer must carry THIS process's current year, and passing timezone:\"Asia/Tokyo\" must actually change it — a tool returning a plausible date is precisely what a self-report cannot rule out, and the mutation that returned a fixed 1999 date was caught. get_weather and get_directions answered over their free lanes (346 and 143 bytes); their CONTENT is not verified against a second source and the harness says so rather than implying it did. The run is worth something only because the harness is PROVEN able to fail: eight mutations were made to real product code, each making a tool return ok while doing nothing, and all eight were caught. Two survived a first pass and were real holes in the oracles — set_persona_level asked only whether the levels blob contained the number it had set (a default already held it), and okf_export counted files rather than reading the concept back. Campaign 2026-09-07: latest recorded weather failure was an upstream timeout, preceded by successful calls. A fresh Bangalore query returned Bangalore Town, Sindh, Pakistan; this is not proof of the intended city. No capability downgrade was inferred from a single failure, and content accuracy remains unverified.",
-      "ok": 7,
+      "ok": 6,
       "f": 3
     },
     {
@@ -5904,10 +5904,10 @@
         "state": "open",
         "title": "paused, over-budget \"commitment\" goals from 12 days earlier executed at boot with real side effects, while the HUD was PIN-locked (CODED 2026-09-23; filed 2026-09-23)",
         "detail": {},
-        "excerpt": "**Status:** 🔧 CODED 2026-09-23, HIGH — an autonomy and safety defect. The premise is corrected and the repair is below. It closes on a headless boot against a seeded vault. **Extension, branch fix160 (CODED 2026-10-06/07; binding tightened 2026-11-01).** The consent half of this ticket lives on this branch, not on main: `create_goal`, `toggle_goal` and `desktop_task_start` mint a consent token only when the operator's own words ask (`voice/goal-authority.js` `judgeGoalRequest` → `authority-gate.js` `mintConsent`), and the executor halts when the goal is no longer active. The 2026-11-01 whole-repo audit (F2) found the judge's same-command comparison matched on KIND only — and 19 of the 20 ordinals share the kind `play-index`, so the operator saying \"play the second video\" minted a token for the model's \"play the twelfth video\", and the controller would have played a result the operator n…",
+        "excerpt": "**Status:** 🔧 CODED 2026-09-23, HIGH — an autonomy and safety defect. The premise is corrected and the repair is below. It closes on a headless boot against a seeded vault. **Extension, landed from branch `fix160` (merge `718c2d7d`; CODED 2026-10-06/07; binding tightened 2026-11-01).** The consent half of this ticket: `create_goal`, `toggle_goal` and `desktop_task_start` mint a consent token only when the operator's own words ask (`voice/goal-authority.js` `judgeGoalRequest` → `authority-gate.js` `mintConsent`), and the executor halts when the goal is no longer active. The 2026-11-01 whole-repo audit (F2) found the judge's same-command comparison matched on KIND only — and 19 of the 20 ordinals share the kind `play-index`, so the operator saying \"play the second video\" minted a token for the model's \"play the twelfth video\", and the controller would have played a result the operator nev…",
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[LIVE 2026-10-06] Boot showed zero active and zero resumed goals and no autonomous run. [LIVE 2026-09-24] No autonomous run at boot; commitment_list answered truthfully; dismissal untried. [CODED 2026-09-23] Premise corrected by measurement: the goals were PROPOSED commitments, not paused ones — writeBack() lists every user-service goal in Goals.md unchecked and the next boot's sync() set every unchecked row active; the \"healed 9 ms later\" was the budget-pause playbook applied. Repaired: sync() never activates an unchecked row (tick -> done, untick of a done row -> active); autonomous work is gated at the shared dispatch on goal status and budget, with one action reserved before it starts, and a cortex-raised confirm carries its origin so a late accept is re-checked; plan() checks the budget before any branch; open commitments are listed only when asked (commitment_list) and can be dismissed (commitment_dismiss) without being marked done. Red-first test and 14 mutation probes. Headless seeded-vault boot 2026-09-23: old build 4 Audit rows and proposed 1 -> 0; fixed build 0 rows and proposed 1 -> 1; a ticked row becomes done. Remaining evidence: the spoken D10 half (ask, dismiss, unrelated turn). [CODED 2026-10-06/07 on branch fix160: create_goal, toggle_goal and desktop_task_start mint consent only when the operator's own words ask (voice/goal-authority.js judgeGoalRequest), and the executor halts a goal that is no longer active.] [2026-11-01 audit F2: the same-command binding now compares ordinal and query, not just kind — 19 of 20 ordinals share kind 'play-index', so kind-only matching let 'play the second' consent 'play the twelfth'; red-first test (5h).]",
+          "evidence": "[LIVE 2026-10-06] Boot showed zero active and zero resumed goals and no autonomous run. [LIVE 2026-09-24] No autonomous run at boot; commitment_list answered truthfully; dismissal untried. [CODED 2026-09-23] Premise corrected by measurement: the goals were PROPOSED commitments, not paused ones — writeBack() lists every user-service goal in Goals.md unchecked and the next boot's sync() set every unchecked row active; the \"healed 9 ms later\" was the budget-pause playbook applied. Repaired: sync() never activates an unchecked row (tick -> done, untick of a done row -> active); autonomous work is gated at the shared dispatch on goal status and budget, with one action reserved before it starts, and a cortex-raised confirm carries its origin so a late accept is re-checked; plan() checks the budget before any branch; open commitments are listed only when asked (commitment_list) and can be dismissed (commitment_dismiss) without being marked done. Red-first test and 14 mutation probes. Headless seeded-vault boot 2026-09-23: old build 4 Audit rows and proposed 1 -> 0; fixed build 0 rows and proposed 1 -> 1; a ticked row becomes done. Remaining evidence: the spoken D10 half (ask, dismiss, unrelated turn). [CODED 2026-10-06/07, landed from branch fix160: create_goal, toggle_goal and desktop_task_start mint consent only when the operator's own words ask (voice/goal-authority.js judgeGoalRequest), and the executor halts a goal that is no longer active.] [2026-11-01 audit F2: the same-command binding now compares ordinal and query, not just kind — 19 of 20 ordinals share kind 'play-index', so kind-only matching let 'play the second' consent 'play the twelfth'; red-first test (5h).]",
           "source": "mythos/test/bug-446-autonomy-runs-only-active-goals-with-budget.test.js; mythos/test/bug-446-goal-work-runs-only-on-the-operators-request.test.js; mythos/src/core/goals/execution-gate.js; mythos/src/core/effectors/goals.js; mythos/src/core/voice/goal-authority.js"
         }
       },

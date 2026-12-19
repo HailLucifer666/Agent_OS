@@ -80,7 +80,7 @@ file adds the invariants specific to this layer.
   |---|---|---|
   | `voice/voice-agent.js:495` | `{ connectionId }` | yes |
   | `voice/live-tool-adapter.js:271` | `{ connectionId, goalId: null }` | yes |
-  | `desktop/runtime.js:29` (executeTool) | `{ goalId: ctx.goalId, connectionId: ctx.connectionId }` | the operator connection whose session started the task — recorded when the steps began (`owners.set`); the steps are model-shaped tool calls replayed under that task, and BUG-446's consent branch binds the task's *start* to the operator's own words |
+  | `desktop/runtime.js:30` (executeTool) | `{ goalId: ctx.goalId, connectionId: ctx.connectionId }` | the operator connection whose session started the task — recorded when the steps began (`owners.set`); the steps are model-shaped tool calls replayed under that task, and BUG-446's consent branch binds the task's *start* to the operator's own words |
   | `cortex/index.js:278` | `{ goalId }` | no — autonomous loop |
   | `engagements/executor.js:272`, `:422` | `{ goalId: record.goalId }` | no — LLM-authored stages |
   | `sensors/reminder-sensor.js:37` | `{ goalId }` | no — fires unattended |

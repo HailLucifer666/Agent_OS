@@ -189,7 +189,7 @@ function createLeash(deps) {
   //
   //   voice/voice-agent.js:495        { connectionId }                human
   //   voice/live-tool-adapter.js:271  { connectionId, goalId: null }  human
-  //   desktop/runtime.js:29           { goalId, connectionId }        the operator connection whose session started the desktop task (BUG-446's consent branch binds its start to the operator's words)
+  //   desktop/runtime.js:30           { goalId, connectionId }        the operator connection whose session started the desktop task (BUG-446's consent branch binds its start to the operator's words)
   //   cortex/index.js:278             { goalId }                      autonomous
   //   engagements/executor.js:272/422 { goalId: record.goalId }       LLM-authored
   //   sensors/reminder-sensor.js:37   { goalId }                      unattended
