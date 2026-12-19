@@ -622,15 +622,12 @@ const SCHEMA = {
   MISTRAL_EMBED_MODEL:         { type: 'string', default: 'mistral-embed' },
   GROQ_STT_MODEL:              { type: 'string', default: 'whisper-large-v3-turbo' },
 
-  // RETIRED 2026-10-06 (BUG-467 closure). Was Wave 0c's switch: '' / 'any' let a
-  // key's presence bill, 'free-only' was opt-in. Now every job uses free models
-  // only until a model is chosen for it in <vault>/Config/model-choice.json
-  // (src/core/brain/model-choice.js), and nothing that routes reads this key.
-  // Kept in the schema only so a .env or config.json that still sets it is
-  // checked rather than dropped as unknown: '' and 'free-only' (now the default)
-  // boot; anything else, 'any' included, fails boot with a migration message
-  // from model-choice.js retiredPolicyError — the single authority, hence no
-  // enum here to disagree with it.
+  // RETIRED 2026-10-06 (BUG-467). Was Wave 0c's switch; now every job uses free
+  // models only until a model is chosen for it in <vault>/Config/model-choice.json
+  // (src/core/brain/model-choice.js) and nothing that routes reads this key. Kept
+  // in the schema so a config still setting it is checked rather than dropped as
+  // unknown: '' and 'free-only' boot; anything else ('any' included) fails boot
+  // with model-choice.js retiredPolicyError — the single authority (no enum here).
   MODEL_BILLING_POLICY:        { type: 'string', default: '' },
 
   // Provider URL overrides (default to the official endpoints)

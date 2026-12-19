@@ -364,7 +364,11 @@ describe('every path prepares before it checks, and the click accept mints the t
   // re-check there is plain "allowed or not" again.
   test('the click accept mints through authority-gate.js; the spoken-yes path has no approval branch', () => {
     const server = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
-    assert.match(server, /channel: 'confirm-accept'[^\n]*\n\s*consent: approvalConsentFor\(decision\) \}\)/);
+    // #162 merge: the click accept composes B2a's approvalConsentFor with the
+    // clicked-confirm consent for consent-gated saves — both minted in
+    // authority-gate.js and imported at the top, never inline.
+    assert.match(server, /channel: 'confirm-accept'[^\n]*\n\s*consent: approvalConsentFor\(decision\) \|\| consentForClickedConfirm\(decision, surface\) \}\);/);
+    assert.match(server, /const \{ approvalConsentFor, consentForClickedConfirm \} = require\('\.\.\/src\/core\/voice\/authority-gate'\)/);
     const gate = fs.readFileSync(path.join(ROOT, 'src', 'core', 'voice', 'authority-gate.js'), 'utf8');
     const run = gate.slice(gate.indexOf('function runApproved('), gate.indexOf('function onTurnComplete('));
     assert.match(run, /if \(!verdict \|\| !verdict\.allow\)/);
