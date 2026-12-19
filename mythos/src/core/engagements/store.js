@@ -3,6 +3,8 @@
 // Engagement store with atomic persistence and mutex protection
 // ENGAGEMENT-SPEC section 2.1 + fs-store patterns
 
+const { installPlanRevision } = require('./plan-revision');
+
 function createEngagementStore({ fs, config, bus }) {
   if (!fs) throw new Error('fs required');
   if (!config) throw new Error('config required');
@@ -38,12 +40,27 @@ function createEngagementStore({ fs, config, bus }) {
     }
   }
 
+  // Wave 1B (2026-12-04): every durable plan gets a server-minted revision at
+  // the one point where it becomes durable. Doing it here rather than at each
+  // author covers every writer — plan-builder, a transition, a repair rewrite —
+  // and cannot be forgotten by the next one. The comparison is against what is
+  // ALREADY on disk, so progress writes (stage index, receipts, an approval
+  // descriptor) carry the revision forward while any authored change mints a
+  // new one. See plan-revision.js for why this is an identity and not a hash.
   function write(record) {
     if (!record || !record.id) {
       throw new Error('Valid engagement record with id required');
     }
     var relPath = vaultPath() + '/' + record.id + '.json';
-    return fs.writeJSON(relPath, { ...record, plan: withRequiredChecks(record.plan) });
+    var previous = null;
+    if (typeof fs.readJSON === 'function') {
+      try { previous = fs.readJSON(relPath, null); } catch (_) { previous = null; }
+    }
+    var persistedPlan = installPlanRevision(
+      withRequiredChecks(record.plan),
+      previous ? withRequiredChecks(previous.plan) : null
+    );
+    return fs.writeJSON(relPath, { ...record, plan: persistedPlan });
   }
 
   function withRequiredChecks(plan) {

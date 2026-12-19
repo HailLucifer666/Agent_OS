@@ -25,6 +25,7 @@ const events = require('./events');
 const { createVerifyRepair } = require('./verify-repair'); // #174: a repaired verification left the record EXECUTING
 const { planRevision, canComplete } = require('./verification-evidence');
 const { createVerificationChecks } = require('./verification-checks');
+const { createStageApprovalGate, stageApprovalGranted } = require('./stage-approval');
 
 function createEngagementExecutor(deps) {
   if (!deps) throw new Error('createEngagementExecutor requires deps');
@@ -89,6 +90,23 @@ function createEngagementExecutor(deps) {
   });
   const blockEngagement = verifyRepair.blockEngagement;
 
+  // Stage-approval parking lives in its own module (Wave 1B, 2026-12-04): the
+  // park, the durable proof and the restart re-arm are one state transition and
+  // one owner. Measured, because the first version of this comment guessed:
+  // 775 lines at 1c0ffa04 and 755 now, both under the 800-line house limit. The
+  // extraction was for ownership and testability, not to fit under it.
+  const stageApprovalGate = createStageApprovalGate({
+    checkpoints: checkpoints,
+    engagementStore: engagementStore,
+    store: store,
+    events: events,
+    bus: bus,
+    anomaly: anomaly,
+    approvedStages: approvedStages,
+    runEngagement: runEngagement,
+    ttlMs: (config && config.CHECKPOINT_TTL_MS) || 1800000
+  });
+
   // ---- public: fire-and-forget runner ----
   // Never throws to the caller. All errors become health.anomaly.
   function runEngagement(engagementId) {
@@ -137,11 +155,19 @@ function createEngagementExecutor(deps) {
         engagementId: engagementId, stageId: stage.id, stageName: stage.name, bus: bus
       });
 
-      // (b) approval gate — but only once per stage. A resumed stage (after
-      // approval) must not re-park. We track approvals in-memory by stage key.
+      // (b) approval gate — but only once per stage. The in-process cache is
+      // seeded from the DURABLE approval record, because a restart loses the
+      // cache: crash after the approval write and before the stage finished,
+      // and an unseeded run would re-prompt for a stage the operator already
+      // approved. Scoped to the stage id and the plan revision, so a revised
+      // plan asks again.
       if (stage.requiresApproval && !approvedStages.has(engagementId + ':' + stage.id)) {
-        var parked = await parkForStageApproval(record, stage, engagementId);
-        if (parked) return; // transitioned to AWAITING_STAGE_APPROVAL, stopped
+        if (stageApprovalGranted(record, stage)) {
+          approvedStages.add(engagementId + ':' + stage.id);
+        } else {
+          var parked = parkForStageApproval(record, stage);
+          if (parked) return; // parked with a durable proof, stopped
+        }
       }
 
       // (c) execute the stage
@@ -525,40 +551,12 @@ function createEngagementExecutor(deps) {
     return result && !result.offline && result.content ? String(result.content).slice(0, 4000) : fallback;
   }
 
-  // ---- stage-approval parking (forge pattern) ----
-  async function parkForStageApproval(record, stage, engagementId) {
-    if (!checkpoints || typeof checkpoints.create !== 'function') {
-      // No checkpoint registry — cannot park; proceed as if not gated. Honest:
-      // we don't block forever waiting for an approver that can't be created.
-      anomaly('engagement-stage-approval-skipped', { engagementId: engagementId, stageId: stage.id, reason: 'no-checkpoints' });
-      return false;
-    }
-    checkpoints.create({
-      kind: 'stage-approval',
-      title: 'Approve stage: ' + stage.name,
-      body: stage.prompt || stage.name || '',
-      goalId: record.goalId,
-      projectId: engagementId,
-      connectionId: 'system',
-      onApprove: function () {
-        // Mark approved so the resumed runStages loop does NOT re-park on this
-        // stage, then resume execution.
-        approvedStages.add(engagementId + ':' + stage.id);
-        return runEngagement(engagementId);
-      },
-      onReject: function (rec, feedback) {
-        return store.transition(engagementId, 'rejectWithFeedback', { feedback: feedback });
-      }
-    });
-    // Move EXECUTING→AWAITING_STAGE_APPROVAL. There's no dedicated event in the
-    // table for this, so we set status directly + emit approval_requested.
-    var now = Date.now();
-    var updated = Object.assign({}, record, { status: 'AWAITING_STAGE_APPROVAL', updatedAt: now });
-    engagementStore.write(updated);
-    events.createEngagementApprovalRequested({
-      engagementId: engagementId, plan: record.plan, bus: bus
-    });
-    return true;
+  // ---- stage-approval parking (Wave 1B: see stage-approval.js) ----
+  // The old body here published a checkpoint whose continuation only resumed
+  // the runner, then wrote AWAITING_STAGE_APPROVAL by hand — and the runner
+  // returns unless the status is already EXECUTING, so acceptance was a no-op.
+  function parkForStageApproval(record, stage) {
+    return stageApprovalGate.park(record, stage);
   }
 
   // Action-level confirm parking (tier-3 leash). Mirrors cortex/index.js:202-209.
@@ -661,27 +659,10 @@ function createEngagementExecutor(deps) {
       try { rec = engagementStore.read(ids[i]); } catch (_) { rec = null; }
       if (!rec) continue;
       if (rec.status === 'AWAITING_STAGE_APPROVAL') {
-        var stage = currentStage(rec);
-        if (stage && checkpoints && typeof checkpoints.create === 'function') {
-          // Capture the stage id in the closure so the resumed run doesn't re-park.
-          var stageId = stage.id;
-          checkpoints.create({
-            kind: 'stage-approval',
-            title: 'Approve stage: ' + stage.name,
-            body: stage.prompt || stage.name || '',
-            goalId: rec.goalId,
-            projectId: rec.id,
-            connectionId: 'system',
-            onApprove: function (cpRec) {
-              approvedStages.add(cpRec.projectId + ':' + stageId);
-              return runEngagement(cpRec.projectId);
-            },
-            onReject: function (cpRec, feedback) {
-              return store.transition(cpRec.projectId, 'rejectWithFeedback', { feedback: feedback });
-            }
-          });
-          rearmed += 1;
-        }
+        // Re-arm from the persisted descriptor: same checkpoint identity, same
+        // plan revision, same expiry. A legacy or expired record is prompted
+        // afresh against its current plan (stage-approval.js).
+        if (stageApprovalGate.rearm(rec)) rearmed += 1;
       } else if (rec.status === 'EXECUTING') {
         if (haltFor(rec, null)) continue; // BUG-446: re-arm only while the goal is active
         // Honest retry: reset the in-flight stage's result so it re-runs cleanly.

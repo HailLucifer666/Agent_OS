@@ -105,6 +105,10 @@ describe('checkpoints — workflow approval gates', () => {
     r.create({ kind: 'final-review', ttlMs: -1, onReject: () => { rejected = true; } });
     const n = r.sweep();
     assert.equal(n, 1);
+    // The continuation is scheduled, not run inline, so that a rejected promise
+    // can be contained (review finding 1). The synchronous count above is the
+    // part callers depend on.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     assert.equal(rejected, true);
     assert.equal(audit._writes.length, 1);
   });
@@ -120,5 +124,136 @@ describe('checkpoints — workflow approval gates', () => {
     const all = r2.list();
     assert.equal(all.length, 1, 'only the resolved one survives restart');
     assert.equal(all[0].status, 'approved');
+  });
+
+  // Wave 1B (2026-12-04): a checkpoint whose approval changes durable domain
+  // state passes a `commit`. Before this seam the registry settled and published
+  // 'approved' FIRST and ran the continuation afterwards, so a continuation that
+  // could not save left every HUD reporting an approval that never happened.
+  it('create accepts a server-minted id so a proof can name it before publication', () => {
+    const r = reg();
+    const v = r.create({ id: 'checkpoint-fixed', kind: 'stage-approval' });
+    assert.equal(v.id, 'checkpoint-fixed');
+    assert.equal(r.get('checkpoint-fixed').status, 'pending');
+  });
+
+  it('an approval is published only after its commit succeeded', async () => {
+    const r = reg();
+    const order = [];
+    let statusAtContinuation = null;
+    const v = r.create({
+      kind: 'stage-approval',
+      commit: () => { order.push('commit'); return { ok: true }; },
+      onApprove: () => {
+        order.push('continuation');
+        statusAtContinuation = bus._lastEvent('checkpoint.resolved').payload.status;
+      }
+    });
+    const res = await r.accept(v.id, 'system');
+    assert.equal(res.ok, true);
+    assert.deepEqual(order, ['commit', 'continuation']);
+    assert.equal(statusAtContinuation, 'approved',
+      'the continuation runs after the approval is on the record');
+    assert.equal(audit._writes[0].decision, 'allow');
+  });
+
+  it('an approval whose commit refuses is not published and stays retryable', async () => {
+    const r = reg();
+    let commits = 0;
+    const v = r.create({
+      kind: 'stage-approval',
+      commit: () => { commits += 1; return { ok: false, reason: 'write-failed' }; }
+    });
+    const res = await r.accept(v.id, 'system');
+    assert.equal(res.ok, false);
+    assert.equal(res.reason, 'write-failed');
+    assert.equal(commits, 1);
+    assert.equal(bus._lastEvent('checkpoint.resolved'), null, 'no outcome published');
+    assert.equal(r.get(v.id).status, 'pending', 'the operator can click again');
+    assert.equal(audit._writes.length, 0, 'nothing was decided');
+    assert.equal(bus._lastEvent('health.anomaly').payload.kind, 'checkpoint-commit-refused');
+  });
+
+  it('a commit that throws is a retryable refusal, not an approval', async () => {
+    const r = reg();
+    const v = r.create({
+      kind: 'stage-approval',
+      commit: () => { throw new Error('disk full'); }
+    });
+    const res = await r.accept(v.id, 'system');
+    assert.equal(res.ok, false);
+    assert.equal(res.reason, 'commit-failed');
+    assert.equal(r.get(v.id).status, 'pending');
+  });
+
+  it('a stale approval settles as stale and asks its owner to re-prompt', async () => {
+    const r = reg();
+    let staleCalls = 0;
+    const v = r.create({
+      kind: 'stage-approval',
+      commit: () => ({ ok: false, reason: 'stale' }),
+      onApprove: () => { throw new Error('onApprove must not run for a stale approval'); },
+      onStale: () => { staleCalls += 1; }
+    });
+    const res = await r.accept(v.id, 'system');
+    assert.equal(res.ok, false);
+    assert.equal(res.reason, 'stale');
+    assert.equal(staleCalls, 1);
+    assert.equal(bus._lastEvent('checkpoint.resolved').payload.status, 'stale');
+    assert.equal(r.get(v.id).status, 'stale');
+    assert.equal(audit._writes[0].decision, 'deny',
+      'a stale request never granted anything');
+  });
+
+  // Wave 1B follow-up (2026-12-04, review findings 1 and 5): sweep() runs from
+  // a timer, and its continuation could return a rejected promise. The old
+  // `try { rec.onReject(...) } catch {}` could not see one, and
+  // crash-handlers.js turns an unhandled rejection into process exit(1).
+  it('a sweep continuation that rejects is contained and reported', async () => {
+    const r = reg();
+    r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => Promise.reject(new Error('boom')) });
+    assert.equal(r.sweep(), 1, 'the synchronous count is preserved');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const anomaly = bus._lastEvent('health.anomaly');
+    assert.equal(anomaly.payload.kind, 'checkpoint-expiry-continuation-failed');
+    assert.equal(anomaly.payload.checkpointKind, 'final-review');
+    assert.match(anomaly.payload.error, /boom/);
+  });
+
+  it('a sweep continuation that throws synchronously is contained too', async () => {
+    const r = reg();
+    r.create({ kind: 'final-review', expiresAt: Date.now() - 1, onReject: () => { throw new Error('sync boom'); } });
+    assert.equal(r.sweep(), 1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(bus._lastEvent('health.anomaly').payload.kind,
+      'checkpoint-expiry-continuation-failed');
+  });
+
+  it('an expired stage prompt re-prompts instead of calling onReject', async () => {
+    const r = reg();
+    let rejected = false;
+    let reprompted = 0;
+    r.create({
+      kind: 'stage-approval', expiresAt: Date.now() - 1,
+      onReject: () => { rejected = true; },
+      onStale: () => { reprompted += 1; }
+    });
+    r.sweep();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(rejected, false, 'a timeout is not a rejection');
+    assert.equal(reprompted, 1);
+  });
+
+  it('a caller-supplied expiry is the instant the registry enforces', async () => {
+    const r = reg();
+    const expiresAt = Date.now() + 60000;
+    const v = r.create({ kind: 'stage-approval', expiresAt });
+    assert.equal(v.expiresAt, expiresAt);
+    assert.equal(bus._lastEvent('checkpoint.created').payload.expiresAt, expiresAt,
+      'the published request carries the same instant');
+
+    const past = r.create({ kind: 'stage-approval', expiresAt: Date.now() - 1 });
+    const res = await r.accept(past.id, 'system');
+    assert.equal(res.reason, 'expired');
   });
 });
