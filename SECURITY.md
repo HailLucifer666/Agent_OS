@@ -12,9 +12,9 @@ Use **GitHub's private vulnerability reporting** for this repository:
 that only the maintainer and you can see, and lets you attach a PoC without
 exposing it before a fix ships.
 
-If GitHub private reporting is unavailable to you, contact:
-
-`<< PLACEHOLDER: operator to fill in a security contact address >>`
+GitHub private vulnerability reporting is the published private channel. If
+that form is unavailable to you, open a minimal public issue asking the
+maintainer for a private channel — do not put vulnerability details in it.
 
 There is no bug-bounty program. We do ask that you give us a reasonable
 window to ship a fix before any public disclosure.

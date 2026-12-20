@@ -36,10 +36,13 @@ The default reporter is **spec, not TAP**. Do not grep for `^# tests` or
 looks like a clean run even when it isn't. The real summary lines look like:
 
 ```
-ℹ tests 2488
-ℹ pass 2487
+ℹ tests 9810
+ℹ pass 9808
 ℹ fail 0
 ```
+
+(Those are the 2026-12-21 figures — `node scripts/sync-test-count.js --check`
+prints the live ones; never hand-edit a count into a doc.)
 
 Before committing, also run:
 

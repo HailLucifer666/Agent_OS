@@ -1,8 +1,10 @@
 # MYTHOS — Complete Bug Registry
 
-<!-- BUG-280, BUG-279, BUG-278, BUG-277, BUG-276, BUG-275 and BUG-274 are the newest
-     entries; they are placed immediately after this header so the handoff is the first
-     thing a new session reads. -->
+<!-- The registry grows by append; the highest BUG number is BUG-491 (filed
+     2026-12-18, fixed | currently verified 2026-12-20). Numbered entries are
+     grouped by campaign rather than sorted, so use the generated status register
+     in mythos/ui/public/index.html (rebuilt from the `| BUG-nnn |` table rows by
+     mythos/scripts/build-index.js) for the current open/fixed table. -->
 
 Comprehensive issue log covering the entire MYTHOS history, mined from:
 - Episodic conversation logs (vault/Episodic/)
