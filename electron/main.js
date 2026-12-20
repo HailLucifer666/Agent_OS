@@ -1107,9 +1107,9 @@ function stopChild() {
 // desktop installer").
 //
 // House rules that hold regardless of host:
-//   - autoDownload stays false: a download that starts silently in the
-//     background is the "auto-install without logging" failure this exists to
-//     avoid; every step below is logged, and nothing calls quitAndInstall().
+//   - autoDownload is TRUE (operator reversal 2026-08-11 — see checkForUpdates):
+//     updates download in the background, every step logged; an install still
+//     needs the operator's click (autoInstallOnAppQuit stays false, modal).
 //   - Dev builds never check. electron-updater refuses to run unpackaged
 //     ("application is not packed and dev update config is not forced"), so
 //     gating on app.isPackaged turns that inevitable rejection into one
