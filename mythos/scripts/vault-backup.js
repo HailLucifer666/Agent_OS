@@ -43,8 +43,13 @@
 //   --status   Prints the newest snapshot found under <out> (or none).
 //
 // PATH RESOLUTION — portable, no absolute defaults:
-//   vault root  : MYTHOS_VAULT_ROOT, else <mythos>/vault (same rule as
-//                 vault-sync.js and src/main.js)
+//   vault root  : MYTHOS_VAULT_ROOT (process env, or mythos/.env loaded by
+//                 main() the same way src/main.js loads it), else <mythos>/vault.
+//                 NOTE: the packaged Electron app keeps its vault at
+//                 <userData>/vault (%APPDATA%/MYTHOS/vault on Windows), which is
+//                 NOT <mythos>/vault — set MYTHOS_VAULT_ROOT (env or mythos/.env)
+//                 to that path before backing up a desktop install. The CLI
+//                 prints the vault it resolved.
 //   backup root : --out, else MYTHOS_BACKUP_ROOT, else a sibling of the vault
 //                 named mythos-backups (on Render with /data/vault mounted that
 //                 is /data/mythos-backups — the same disk, so read the runbook:
@@ -65,6 +70,18 @@ const MYTHOS_DIR = path.resolve(__dirname, '..');
 const MANIFEST_NAME = 'manifest.json';
 const SCHEMA_VERSION = 1;
 const USAGE = 'usage: node scripts/vault-backup.js --create [--out <dir>] | --verify <snapshotDir> | --restore <snapshotDir> --dest <dir> [--force] | --status [--out <dir>]';
+
+// Load mythos/.env (if present) the same way src/main.js does: absolute path
+// anchored to this file, missing/unreadable file ignored, and an existing
+// process.env value wins over the file. Without this, MYTHOS_VAULT_ROOT set
+// only in mythos/.env was ignored and the CLI silently operated on the wrong
+// directory (release-gate HIGH, 2026-12-21).
+function loadDotEnv(envFile = path.join(MYTHOS_DIR, '.env')) {
+  try {
+    if (typeof process.loadEnvFile === 'function') process.loadEnvFile(envFile);
+    return true;
+  } catch (_) { return false; }
+}
 
 function resolveVaultRoot() {
   const explicit = process.env.MYTHOS_VAULT_ROOT;
@@ -99,6 +116,11 @@ function assertSafeRelPath(rel) {
     if (part === '' || part === '.' || part === '..') throw new Error(`unsafe manifest path: ${JSON.stringify(rel)}`);
     // ":" is a Windows alternate-data-stream separator inside a name.
     if (part.includes(':')) throw new Error(`unsafe manifest path: ${JSON.stringify(rel)}`);
+    // Win32 aliases device names (CON, NUL, COM1…) and silently strips trailing
+    // dots/spaces, so a crafted manifest could alias a path on restore.
+    if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(part) || /[. ]$/.test(part)) {
+      throw new Error(`unsafe manifest path: ${JSON.stringify(rel)}`);
+    }
   }
   return rel;
 }
@@ -341,15 +363,17 @@ function parseArgs(argv) {
 }
 
 async function main(argv = process.argv.slice(2), io = { out: (s) => process.stdout.write(s + '\n'), err: (s) => process.stderr.write(s + '\n') }) {
+  loadDotEnv();
   const args = parseArgs(argv);
   if (args.error) { io.err(`${args.error}\n${USAGE}`); return 64; }
+  if (args._ && args._.length > 0) { io.err(`unexpected argument: ${args._[0]}\n${USAGE}`); return 64; }
   const commands = [args.create, args.verify, args.restore, args.status].filter(Boolean).length;
   if (commands !== 1) { io.err(USAGE); return 64; }
   if (args.restore && !args.dest) { io.err(`--restore requires --dest\n${USAGE}`); return 64; }
   try {
     if (args.create) {
       const result = await createBackup({ out: args.out, vaultRoot: resolveVaultRoot() });
-      io.out(JSON.stringify({ ok: true, action: 'create', ...result }));
+      io.out(JSON.stringify({ ok: true, action: 'create', vaultRoot: resolveVaultRoot(), ...result }));
       return 0;
     }
     if (args.verify) {
@@ -364,7 +388,7 @@ async function main(argv = process.argv.slice(2), io = { out: (s) => process.std
     }
     if (args.status) {
       const result = statusBackup({ out: args.out });
-      io.out(JSON.stringify({ action: 'status', ...result }));
+      io.out(JSON.stringify({ action: 'status', vaultRoot: resolveVaultRoot(), ...result }));
       return 0;
     }
     io.err(USAGE);
@@ -382,5 +406,5 @@ if (require.main === module) {
 module.exports = {
   createBackup, verifySnapshot, restoreSnapshot, statusBackup,
   resolveVaultRoot, resolveBackupRoot, assertSafeRelPath, snapshotStamp, parseArgs, main,
-  isInside, assertNoSymlinkComponents, snapshotSortKey,
+  isInside, assertNoSymlinkComponents, snapshotSortKey, loadDotEnv,
 };

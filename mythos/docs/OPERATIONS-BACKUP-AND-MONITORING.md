@@ -1,7 +1,10 @@
 # Operations — vault backup, restore drill, health monitoring
 
 Covers issue #227. Every persistent memory store in MYTHOS lives as plain files
-under the vault root (`MYTHOS_VAULT_ROOT`, default `mythos/vault`):
+under the vault root (`MYTHOS_VAULT_ROOT`; both scripts load `mythos/.env` the
+same way `src/main.js` does; default `mythos/vault` — BUT the packaged Electron
+app's vault is `<userData>/vault`, `%APPDATA%/MYTHOS/vault` on Windows, so set
+`MYTHOS_VAULT_ROOT` or pass `--vault` before operating on a desktop install):
 `Episodic/`, `Semantic/`, `Identity/`, `Audit/`, `Checkpoints/`, `Documents/`,
 `Lessons/`, `Engagements/`, plus `Goals.json`, `Kanban.json` and `Notes/`.
 There is no database. Operator settings are the one exception:
@@ -53,6 +56,8 @@ Three layers, cheapest to strongest:
    parent of it. On Render with `MYTHOS_VAULT_ROOT=/data/vault` that default is
    the SAME disk (`/data/mythos-backups`) — useful against a bad write, not
    against losing the disk. Copy snapshots off the disk for that.
+   `--create` and `--status` print the resolved `vaultRoot` in their JSON line so
+   a mis-targeted drill is visible.
    **Settings are NOT in the snapshot**: copy `<vaultRoot>/../config.json`
    (e.g. `/data/config.json`) alongside the backup directory, and restore it
    next to the restored vault if you want the persisted operator settings.
@@ -96,7 +101,10 @@ Each tick it probes `/health` (`MYTHOS_HEALTH_URL`, default
 `http://127.0.0.1:${MYTHOS_PORT || PORT || 4478}/health` — the same precedence
 as `src/main.js`, so a Render deployment with only `PORT` injected is probed on
 the right port), reads filesystem usage of the volume holding the vault
-(`MYTHOS_VAULT_ROOT`), and prints one JSON line:
+(`MYTHOS_VAULT_ROOT` from the environment or `mythos/.env`; `--vault` overrides;
+default `mythos/vault` — a packaged Electron install uses
+`%APPDATA%/MYTHOS/vault`, set the variable before monitoring it), and prints one
+JSON line:
 `{ts, ok, classification, exitCode, health:{ok,status,error,uptime,authRequired},
 disk:{usedPct,usedBytes,totalBytes,freeBytes,status}, alerts:[...], warnings?}`.
 Send that line to the platform's log/metrics pipeline as a minimal metrics
@@ -124,6 +132,8 @@ Alert kinds: `health-unhealthy` (unreachable, non-200, or body not `{ok:true}`),
 `vault-missing`, `disk-critical`, `disk-warn`, `disk-unknown`, `disk-unreadable`.
 
 Exit codes (`--once`): `0` healthy, `2` warning only, `1` critical, `64` usage.
+`--interval` accepts seconds in `(0, 2147483]` (the `setTimeout` ceiling); larger
+or non-positive values exit `64` instead of overflowing into a 1 ms busy loop.
 Run `--once` from a platform cron/scheduler and alert on any non-zero exit, or
 keep `--interval` running next to the service **under a supervisor** (systemd,
 pm2, Render worker/background worker, etc.) — a crashed interval monitor is
