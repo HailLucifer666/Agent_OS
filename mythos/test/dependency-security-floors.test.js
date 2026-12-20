@@ -89,3 +89,7 @@ function assertFloor({ root, name, floor }) {
 test('#195 ws is at least 8.23.0 (GHSA-37g9-w4hg-h9qr: unbounded automatic pong responses)', () => {
   assertFloor({ root: MYTHOS_ROOT, name: 'ws', floor: '8.23.0' });
 });
+
+test('#196 playwright-core is at least 1.66.0 (browser engine roll to Chromium 160 + routing/console fixes)', () => {
+  assertFloor({ root: MYTHOS_ROOT, name: 'playwright-core', floor: '1.66.0' });
+});
