@@ -2,12 +2,24 @@
 // CA from NOVA app/lib/activity-log.js.
 // In-memory ring buffer + daily aggregates. Honest-inert: recording never throws.
 // Token counts approximate: ~4 chars/token.
+//
+// Issue #208 (2026-12-20): the rolling `recent` ring buffer is NOT quota data.
+// Daily provider quotas are counted in aggregates.byProviderDay, bucketed by
+// the provider's own reset timezone (quota.dayKeyForProvider) and persisted to
+// the vault via attachStore() at server construction. `byProvider` stays the
+// recent-window view the HUD token widget renders; `byProviderToday` is the
+// per-provider daily counter quota.getQuotaStatus() reads.
+
+const quota = require('../quota'); // day-key/timezone source of truth (quota requires nothing)
 
 const MAX_RECENT = 200;
 const RATE_WINDOW_MS = 60 * 1000;
+const COUNTERS_REL_PATH = 'Checkpoints/provider-quota-counters.json';
+const KEEP_PROVIDER_DAYS = 7;
 
 const recent = [];
-let aggregates = { totalCalls: 0, totalTokensIn: 0, totalTokensOut: 0, byProvider: {}, byDay: {} };
+let store = null; // { fs, relPath, bus } — attached once at boot by attachStore()
+let aggregates = { totalCalls: 0, totalTokensIn: 0, totalTokensOut: 0, byProvider: {}, byDay: {}, byProviderDay: {} };
 
 function todayKey() {
   const d = new Date();
@@ -17,6 +29,65 @@ function todayKey() {
 function estimate(str) {
   if (!str) return 0;
   return Math.max(1, Math.ceil(String(str).length / 4));
+}
+
+function pruneProviderDays(days) {
+  const keys = Object.keys(days).sort();
+  while (keys.length > KEEP_PROVIDER_DAYS) delete days[keys.shift()];
+}
+
+// Attach the vault fs-store so provider-day counters survive a restart. Safe to
+// call with an absent/fake store (returns false; in-memory counting continues).
+// Idempotent for the same store; a load failure is reported and starts empty.
+function attachStore(fs, opts) {
+  if (!fs || typeof fs.readJSON !== 'function' || typeof fs.writeJSON !== 'function') return false;
+  const relPath = (opts && opts.relPath) || COUNTERS_REL_PATH;
+  const bus = opts && opts.bus ? opts.bus : null;
+  if (store && store.fs === fs && store.relPath === relPath) return true;
+  let loaded = null;
+  try {
+    const raw = typeof fs.readJSONStrict === 'function'
+      ? fs.readJSONStrict(relPath, null)
+      : fs.readJSON(relPath, null);
+    if (raw && typeof raw === 'object' && raw.byProviderDay && typeof raw.byProviderDay === 'object') loaded = raw.byProviderDay;
+  } catch (err) {
+    if (bus) {
+      try { bus.emit('health.anomaly', { kind: 'quota-counters-load-failed', path: relPath, error: String(err && err.message) }); }
+      catch (_) { /* anomaly emit must never break attach */ }
+    }
+  }
+  if (loaded) {
+    const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? v : 0;
+    for (const prov of Object.keys(loaded)) {
+      const days = loaded[prov];
+      if (!days || typeof days !== 'object') continue;
+      if (!aggregates.byProviderDay[prov]) aggregates.byProviderDay[prov] = {};
+      for (const day of Object.keys(days)) {
+        const src = days[day];
+        if (!src || typeof src !== 'object') continue;
+        const dst = aggregates.byProviderDay[prov][day] || (aggregates.byProviderDay[prov][day] = { calls: 0, tokensIn: 0, tokensOut: 0, failures: 0 });
+        dst.calls += num(src.calls);
+        dst.tokensIn += num(src.tokensIn);
+        dst.tokensOut += num(src.tokensOut);
+        dst.failures += num(src.failures);
+      }
+      pruneProviderDays(aggregates.byProviderDay[prov]);
+    }
+  }
+  store = { fs, relPath, bus };
+  return true;
+}
+
+function persistCounters() {
+  if (!store) return;
+  try {
+    store.fs.writeJSON(store.relPath, { version: 1, byProviderDay: aggregates.byProviderDay });
+  } catch (err) {
+    if (store.bus) {
+      try { store.bus.emit('health.anomaly', { kind: 'quota-counters-persist-failed', path: store.relPath, error: String(err && err.message) }); }
+      catch (_) { /* anomaly emit must never break recording */ }
+    }
+  }
 }
 
 function recordCall(entry) {
@@ -47,6 +118,18 @@ function recordCall(entry) {
     aggregates.byDay[day].calls += 1;
     aggregates.byDay[day].tokensIn += inTok;
     aggregates.byDay[day].tokensOut += outTok;
+    // Issue #208: per-provider daily counter in the provider's own timezone —
+    // the only thing quota.getQuotaStatus() may read for "today".
+    const provDay = quota.dayKeyForProvider(prov, ts);
+    if (!aggregates.byProviderDay[prov]) aggregates.byProviderDay[prov] = {};
+    const dayBucket = aggregates.byProviderDay[prov][provDay]
+      || (aggregates.byProviderDay[prov][provDay] = { calls: 0, tokensIn: 0, tokensOut: 0, failures: 0 });
+    dayBucket.calls += 1;
+    dayBucket.tokensIn += inTok;
+    dayBucket.tokensOut += outTok;
+    if (!ok) dayBucket.failures += 1;
+    pruneProviderDays(aggregates.byProviderDay[prov]);
+    persistCounters();
     return record;
   } catch { return null; }
 }
@@ -72,17 +155,32 @@ function getStats() {
     if (!r.ok) byProvider[r.provider].failures += 1;
     if (r.latencyMs !== null) byProvider[r.provider].lastLatencyMs = r.latencyMs;
   }
+  // Issue #208: today's persisted per-provider counter, keyed in each
+  // provider's own reset timezone; quota.getQuotaStatus() reads only this.
+  const byProviderToday = {};
+  for (const prov of Object.keys(aggregates.byProviderDay)) {
+    const bucket = aggregates.byProviderDay[prov][quota.dayKeyForProvider(prov, now)];
+    if (!bucket) continue;
+    byProviderToday[prov] = {
+      calls: bucket.calls,
+      tokens: bucket.tokensIn + bucket.tokensOut,
+      tokensIn: bucket.tokensIn,
+      tokensOut: bucket.tokensOut,
+      failures: bucket.failures,
+    };
+  }
   return {
     windowMs: RATE_WINDOW_MS, callsPerMin: callsInWindow, tokensPerMin: tokensInWindow,
     successRate, recentCount: recent.length,
     aggregates: { totalCalls: aggregates.totalCalls, totalTokensIn: aggregates.totalTokensIn, totalTokensOut: aggregates.totalTokensOut },
-    byProvider, today: aggregates.byDay[todayKey()] || { calls: 0, tokensIn: 0, tokensOut: 0 },
+    byProvider, byProviderToday, today: aggregates.byDay[todayKey()] || { calls: 0, tokensIn: 0, tokensOut: 0 },
   };
 }
 
 function _reset() {
   recent.length = 0;
-  aggregates = { totalCalls: 0, totalTokensIn: 0, totalTokensOut: 0, byProvider: {}, byDay: {} };
+  store = null;
+  aggregates = { totalCalls: 0, totalTokensIn: 0, totalTokensOut: 0, byProvider: {}, byDay: {}, byProviderDay: {} };
 }
 
-module.exports = { recordCall, getRecent, getStats, estimate, _reset };
+module.exports = { recordCall, getRecent, getStats, estimate, _reset, attachStore, COUNTERS_REL_PATH };

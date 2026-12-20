@@ -950,7 +950,7 @@ describe('goals/index — (regression) budget-exhausted health.anomaly producer'
 describe('immune/probes — (regression) null-guard on remainingPercent', function() {
   it('unlimited/untracked providers (remainingPercent: null) never satisfy the quota-low guard', function() {
     var quota = require('../src/core/quota');
-    var stats = { byProvider: {}, today: { calls: 0, tokensIn: 0, tokensOut: 0 } };
+    var stats = { byProviderToday: {}, today: { calls: 0, tokensIn: 0, tokensOut: 0 } };
     var quotas = quota.getAllQuotas(stats);
     // Exact guard predicate used in probes.js's getStatus() — see Spec Ambiguities #7.
     function isQuotaLow(q) { return !q.unlimited && q.remainingPercent !== null && q.remainingPercent < 10; }
@@ -964,7 +964,7 @@ describe('immune/probes — (regression) null-guard on remainingPercent', functi
     assert.equal(isQuotaLow(zcode), false, 'null remainingPercent must never coerce to a false low-quota positive');
 
     var groq = quotas.find(function(q) { return q.provider === 'groq'; });
-    var lowStats = { byProvider: { groq: { calls: 970, tokens: 0 } }, today: { calls: 970, tokensIn: 0, tokensOut: 0 } }; // ~97% of 1000 req/day used
+    var lowStats = { byProviderToday: { groq: { calls: 970, tokens: 0 } }, today: { calls: 970, tokensIn: 0, tokensOut: 0 } }; // ~97% of 1000 req/day used
     var groqLow = quota.getQuotaStatus('groq', lowStats);
     assert.ok(groqLow.remainingPercent < 10, 'sanity: contrived stats should genuinely be low, got ' + groqLow.remainingPercent);
     assert.equal(isQuotaLow(groqLow), true, 'a real low-quota provider must still trigger the guard');
