@@ -65,14 +65,18 @@ two documents that must be read together:**
 > (§3), the 23 frozen MYTHOS seams with line numbers (§4), full source for
 > `live-session.js`/`live-tools.js`, the persona table, §7.1–§7.7, Electron.
 
-Read the roadmap's **RESUME HERE** block first — it names the current position in
-the merged execution order, the next action, and anything blocking. Do the next
+Read **`mythos/Plans/RESUME.md`** first (added 2026-09-07, under 100 lines by rule)
+— it names the current position, the next action, and anything blocking. The
+roadmap's own RESUME HERE blocks are the archive behind it. Do the next
 unchecked `- [ ]` step, tick it only when **live-verified**, add a row to its
-Progress log with the commit SHA, rewrite RESUME HERE, then commit and **push**.
+Progress log with the commit SHA, rewrite `RESUME.md` in place, then commit and **push**.
 A tick that isn't pushed does not exist as far as the next machine is concerned.
-Do not start a **fourth** plan document. There are now three, deliberately, and
+Do not start a **fifth** plan document. There are now four, deliberately, and
 that is the ceiling:
 
+> **`RESUME.md`** — the position. Under 100 lines, rewritten in place, never
+> appended. Added 2026-09-07 because the roadmap had grown to 5,278 lines with
+> two RESUME HERE blocks and every session paid to read it.
 > **`MYTHOS-IRIS-Synthesis-Plan.md`** — the roadmap/delta for the active build.
 > **`MYTHOS-IRIS-Synthesis-Plan-V2-spine.md`** — source-level detail for it.
 > **`MYTHOS-Post-Parity-Plan.md`** — added 2026-07-31: everything that starts
@@ -81,7 +85,7 @@ that is the ceiling:
 > arbitration). Downstream by construction; the roadmap wins on any overlap.
 
 The original "no third document" rule existed to stop planning from living in
-**untracked** files — that is how the V2 spine was nearly lost. All three are
+**untracked** files — that is how the V2 spine was nearly lost. All four are
 tracked, cross-linked from each other, and none of them is a point-in-time
 handoff note. Adding scope to an existing one is still preferred over creating a
 new file.
@@ -205,17 +209,24 @@ testing discipline (below).
 - No fix is "done" until live-verified against the running system (or the
   relevant oracle: `media_status` for playback, window title for Spotify).
   Plausible theories have been wrong 3+ times in this repo's history.
-- Baseline (reproduced 2026-08-03 at commit `5ee5306`, full `cd mythos &&
-  node --test`): **2488 tests, 2487 pass, 0 fail, 1 skip, 0 todo.** The 1 skip
-  is `test/sensors-file.test.js` honestly skipping via `t.skip()` — an
-  environment-specific `fs.watch` crash on this Node/Windows build, not a real
-  failure. There are currently no known deterministic failures — anything
-  failing is a regression.
-  - **This number goes stale fast — do not hand-edit it.** The "1735" that sat
-    here until 2026-08-03 was itself the second stale baseline in this file
-    (see the "1197" note below). `scripts/sync-test-count.js` emits the real
-    figures on every commit; trust its output over anything written in prose,
-    here or in a plan document.
+- **Baseline: fail=0. The test COUNT is deliberately not written here.**
+  Three different numbers have sat in this paragraph and every one of them went
+  stale — 1197, then 1735, then 2488 — each presented as current while the real
+  suite had moved on by hundreds of tests. A number a human types is a number
+  nobody updates, and this file is read at the start of every session, so a stale
+  one here misleads more effectively than it informs. Removed 2026-08-19 rather
+  than corrected for a fourth time.
+  - Get the real figures from the thing that measures them:
+    `cd mythos && node scripts/sync-test-count.js --check`. It prints
+    `tests=… pass=… fail=… skipped=…` plus the effector/provider/sensor counts,
+    and it is the same code the pre-commit hook and CI run. Trust its output
+    over any number written in prose, here or in a plan document.
+  - What IS stable, and what this baseline actually asserts: **fail=0.** There
+    are no known deterministic failures — anything failing is a regression.
+    Skips are environment-specific and reported by name: on a machine without
+    Chrome the two `test/browser-extension-dom.test.js` guards skip (a CI run
+    fails instead), and a short-`TEMP` run can also skip
+    `test/sensors-file.test.js` (the 8.3-name artefact described below).
   - **The old "1197" baseline in this file was stale for days.** Until
     `42c2b48` (2026-07-30) all three gates — `sync-test-count.js`, the
     pre-commit hook and CI — globbed `test/*.test.js` **non-recursively**, so
@@ -311,8 +322,11 @@ testing discipline (below).
   suite by `mythos/scripts/sync-test-count.js` (`--check` to verify, `--write`
   to fix) — run `--write` and commit the result whenever the test count
   changes, instead of hand-editing numbers in those files.
-- CI workflow (`.github/workflows/ci.yml`) runs on push/PR to main and also
-  gates on `sync-test-count.js --check`. Pre-commit hook
+- CI workflow (`.github/workflows/ci.yml`) gates on `pull_request` to `main`
+  plus `workflow_dispatch` (`push: main` stays commented out to avoid billing a
+  merged PR twice — Windows minutes bill at 2x) and also gates on
+  `sync-test-count.js --check`. Pre-commit hook
   (`.githooks/pre-commit`) blocks commits that raise test failures above
-  baseline (0) or leave test-count docs stale — activate once per clone with
-  `git config core.hooksPath .githooks`.
+  baseline (0) — nothing else since 2026-09-07; the documentation gates are
+  `cd mythos && npm run docs:check`, run it before a push. Activate the hook
+  once per clone with `git config core.hooksPath .githooks`.

@@ -380,8 +380,10 @@ testing discipline (below).
   suite by `mythos/scripts/sync-test-count.js` (`--check` to verify, `--write`
   to fix) — run `--write` and commit the result whenever the test count
   changes, instead of hand-editing numbers in those files.
-- CI workflow (`.github/workflows/ci.yml`) is manual-dispatch (2,000-minute cap)
-  and gates on `sync-test-count.js --check`. Pre-commit hook
+- CI workflow (`.github/workflows/ci.yml`) gates on `pull_request` to `main`
+  plus `workflow_dispatch` (`push: main` stays commented out to avoid billing a
+  merged PR twice — Windows minutes bill at 2x) and also gates on
+  `sync-test-count.js --check`. Pre-commit hook
   (`.githooks/pre-commit`) blocks commits that raise test failures above
   baseline (0) — and, since 2026-09-07, nothing else. The documentation gates
   (`sync-test-count`, `lint-bug-registry`, `build-index`, `build-capability-map`)

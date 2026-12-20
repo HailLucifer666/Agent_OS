@@ -540,25 +540,23 @@ flowchart TB
 
 ### ☁️ Render (Cloud)
 
-```yaml
-# render.yaml — auto-detected by Render Blueprint
-services:
-  - type: web
-    name: agent-os
-    runtime: docker
-    rootDir: mythos
-    plan: free
-    envVars:
-      - key: PORT
-        generateValue: true
-      - key: MYTHOS_BIND
-        value: "0.0.0.0"
-```
+The deployment contract is `render.yaml` at the repository root (a Render
+Blueprint) — read that file instead of copying a snippet. It sets the
+`starter` plan (paid: Render's free tier has no persistent disk), the `/data`
+vault disk, `MYTHOS_BIND=0.0.0.0`, `TRUST_PROXY_HOPS=1`, the `/health` check,
+and the `sync:false` secrets you enter once in the dashboard
+(`MYTHOS_AUTH_TOKEN`, `ALLOWED_ORIGINS`). There is deliberately no `PORT`
+entry: Render injects `PORT` and the app maps it to `MYTHOS_PORT`, while a
+generated random `PORT` would bind where Render's proxy cannot reach it.
 
 **Deploy steps:**
-1. Push to `main` — auto-deploys
-2. Set env vars in Render dashboard (API keys, model configs)
-3. Live at `https://agent-xxxx.onrender.com`
+1. Create the Blueprint service from this repository — it uses `render.yaml`.
+   A push to `main` does **not** auto-deploy (`autoDeploy: false`): deploy
+   deliberately after a green CI run.
+2. Set the `sync:false` env vars in the Render dashboard
+   (`MYTHOS_AUTH_TOKEN`, `ALLOWED_ORIGINS`, plus any provider keys you use).
+3. Live at `https://<service>.onrender.com`; `GET /health` answers
+   `{ok:true, uptime}`.
 
 **Dockerfile included** — Node 22 Alpine, zero build step. TTS is BYO — edge-tts is never bundled (LGPL boundary; see mythos/THIRD_PARTY_NOTICES.md).
 
@@ -682,7 +680,7 @@ Full history: [ROADMAP.md](ROADMAP.md) · [MYTHOS-ARCHITECTURE.md](MYTHOS-ARCHIT
 | **Vision** | MediaPipe gestures | 5 gestures: confirm, deny, mute, unmute, vision |
 | **Tests** | Built-in `node:test` | 9810 tests, zero test framework deps |
 | **Deps** | 9 total | `@huggingface/transformers` · `@mediapipe/tasks-vision` · `exceljs` · `express` · `kokoro-js` · `onnxruntime-web` · `playwright-core` · `pptxgenjs` · `ws` |
-| **Deploy** | Docker (Render) | One `Dockerfile`, auto-deploy on push |
+| **Deploy** | Docker (Render) | One `Dockerfile`; deploy is manual (`autoDeploy: false`) |
 
 <details>
 <summary><b>📁 Project layout (click to expand)</b></summary>
