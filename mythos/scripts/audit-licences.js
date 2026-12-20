@@ -78,15 +78,6 @@ const EXCEPTIONS = {
       + 'Recorded because an election left unstated is indistinguishable from not having '
       + 'noticed the GPL half. Reached via exceljs and pptxgenjs.',
   },
-  buffers: {
-    licence: 'UNDECLARED',
-    why:
-      'No `license` field, no LICENSE/COPYING file, and no licence line in its README '
-      + '(v0.1.1, read in the installed package 2026-08-19). An absent grant is not a '
-      + 'permissive grant. Reached only as exceljs > unzipper > binary > buffers, and '
-      + 'exceljs has exactly one first-party consumer (src/core/effectors/from-docs.js), '
-      + 'so removal is a bounded option if the grant cannot be established.',
-  },
 };
 
 // The @ghostery/* and @remusao/* adblocker packages are MPL-2.0: file-level weak
