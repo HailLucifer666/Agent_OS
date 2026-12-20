@@ -374,4 +374,68 @@ describe('F4 · .dockerignore keeps local builds from baking secrets and junk', 
     assert.ok(!list.some((e) => /^\/?package(-lock)?\.json$/.test(e)),
       '.dockerignore must NOT exclude package*.json — npm ci needs them');
   });
+
+  test('local caches, logs and planning docs stay out of the build context (#224)', () => {
+    const list = entries();
+    for (const e of ['.cache/', 'ci.log', 'ROADMAP.md', 'Mythos Fable Roadmap.txt']) {
+      assert.ok(list.includes(e), `.dockerignore must exclude ${e} (NEW-01: COPY . . baked them into local image layers)`);
+    }
+    assert.ok(list.includes('**/*.log') || list.includes('*.log'),
+      '.dockerignore must exclude log files (audit/probe logs never belong in the image)');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F5 — Dockerfile hardening (#224 / NEW-01): digest-pinned base, non-root
+// runtime user, no lifecycle scripts at build time, a real HEALTHCHECK.
+// ---------------------------------------------------------------------------
+describe('F5 · Dockerfile is hardened (#224)', () => {
+  const dockerLines = () => fs.readFileSync(DOCKERFILE_PATH, 'utf8').split(/\r?\n/);
+
+  test('base image is pinned by digest (no floating tag)', () => {
+    const froms = dockerLines().filter((l) => /^\s*FROM\s+/.test(l));
+    assert.equal(froms.length, 1, 'expected exactly one FROM line');
+    assert.match(froms[0], /^FROM node:22-alpine@sha256:[0-9a-f]{64}$/,
+      'FROM must name the tag AND a 64-hex digest (node:22-alpine@sha256:...)');
+    const text = fs.readFileSync(DOCKERFILE_PATH, 'utf8');
+    assert.match(text, /resolved \d{4}-\d{2}-\d{2}/,
+      'the digest pin must record the resolution date so a bump is deliberate');
+  });
+
+  test('runtime runs as the unprivileged node user, after chowning the app and vault dirs', () => {
+    const lines = dockerLines();
+    const userIdx = lines.findIndex((l) => /^\s*USER\s+node\s*$/.test(l));
+    assert.ok(userIdx > 0, 'Dockerfile must switch to USER node');
+    assert.equal(lines.slice(userIdx + 1).filter((l) => /^\s*USER\s+/.test(l)).length, 0,
+      'no USER instruction may follow USER node (it must stay non-root through CMD)');
+    const before = lines.slice(0, userIdx).join('\n');
+    assert.match(before, /chown\s+node:node\s+\/app/,
+      'app dirs must be owned by node before dropping privileges');
+    assert.match(before, /\/data\/vault/,
+      '/data/vault must be created/chowned for the node user (Render disk mount path)');
+    assert.match(before, /COPY\s+--chown=node:node\s+\.\s+\./,
+      'the app copy must be --chown=node:node so runtime code is owned by the runtime user');
+  });
+
+  test('npm ci runs production-only and without dependency lifecycle scripts', () => {
+    const lines = dockerLines();
+    const runIdx = lines.findIndex((l) => /^\s*RUN\s+npm ci\b/.test(l));
+    assert.ok(runIdx > 0, 'expected an npm ci layer');
+    const runBlock = lines.slice(runIdx, runIdx + 8).join('\n');
+    assert.match(runBlock, /--omit=dev/);
+    assert.match(runBlock, /--ignore-scripts/,
+      'node_modules install scripts must not execute at image build time');
+    assert.doesNotMatch(runBlock, /npm (rebuild|approve-scripts)/,
+      'no dependency lifecycle scripts are re-enabled in the image build');
+  });
+
+  test('HEALTHCHECK probes the real /health route on the runtime PORT', () => {
+    const lines = dockerLines();
+    const idx = lines.findIndex((l) => /^\s*HEALTHCHECK\s/.test(l));
+    assert.ok(idx > 0, 'Dockerfile must define a HEALTHCHECK');
+    const block = lines.slice(idx, idx + 3).join('\n');
+    assert.match(block, /\/health/, 'HEALTHCHECK must hit /health (the auth-free route)');
+    assert.match(block, /process\.env\.PORT/, 'HEALTHCHECK must use the injected PORT');
+    assert.match(block, /process\.exit\(/, 'HEALTHCHECK must set its exit code from the response');
+  });
 });

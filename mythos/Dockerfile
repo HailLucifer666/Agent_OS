@@ -1,4 +1,10 @@
-FROM node:22-alpine
+# Base image pinned by multi-arch digest, resolved 2026-12-20 from Docker Hub
+# library/node:22-alpine (index sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400;
+# linux/amd64 manifest sha256:b68355f52e69a1401b0dfa53f8655f4fe906cf92729e6a5a4b25966de109c975;
+# Node 22.24.0). A digest makes the base reproducible and stops a floating tag
+# from silently changing the runtime underneath the image. Bump deliberately by
+# querying the registry and updating this line with a new date.
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 
 # edge-tts is BYO — never bundled, never installed for you (LGPLv3 upstream;
 # see THIRD_PARTY_NOTICES.md). This image deliberately ships NO Python
@@ -13,9 +19,20 @@ FROM node:22-alpine
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+# --ignore-scripts: the build never executes dependency lifecycle scripts as
+# root (supply-chain class M1/NEW-01). The runtime's prebuilt binaries come from
+# optionalDependencies (sharp's @img/sharp-linuxmusl-*), while onnxruntime-node's
+# postinstall exists on linux/x64 only to download unused CUDA provider binaries
+# from nuget (script/install-metadata.js), and protobufjs's postinstall only
+# prints a version-scheme warning — all safely skipped for this CPU container.
+# /data and /app/vault are owned by the unprivileged node user so both the
+# Render mount path and a bare local `docker run` can write the vault.
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+ && npm cache clean --force \
+ && mkdir -p /app/vault /data/vault \
+ && chown node:node /app /app/vault /data /data/vault
 
-COPY . .
+COPY --chown=node:node . .
 
 # Render injects PORT; MYTHOS_PORT in .env is the local fallback.
 ENV PORT=4478
@@ -28,6 +45,16 @@ ENV MYTHOS_BIND=0.0.0.0
 # See mythos/.env.example for the token's full contract (Bearer header,
 # mythos_token cookie, or WS ?token=).
 
+# Non-root runtime user (NEW-01): the server never runs as root. /data/vault is
+# the Render disk mount path — the platform must make it writable by uid 1000
+# (see docs/OPERATIONS-BACKUP-AND-MONITORING.md); ownership of a bare mounted
+# volume is a platform property the image cannot set.
+USER node
+
 EXPOSE ${PORT}
+
+# Real liveness probe against the auth-free /health route (outside /api).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4478) + '/health').then(r => r.json()).then(j => process.exit(j && j.ok === true ? 0 : 1)).catch(() => process.exit(1))"
 
 CMD ["node", "src/main.js"]

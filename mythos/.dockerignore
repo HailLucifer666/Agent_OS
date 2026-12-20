@@ -55,6 +55,14 @@ scripts/e2e/artifacts/
 .browser-agent.pid
 .tmp-*
 
+# local caches, logs and planning docs — never runtime-read (NEW-01 / #224:
+# .cache/ once held 155 MB of local probe logs; COPY . . baked them into layers)
+.cache/
+**/*.log
+ci.log
+ROADMAP.md
+Mythos Fable Roadmap.txt
+
 # Packaging policy: electron/package-policy.js dockerIgnorePatterns(), the same
 # credential and scratch rules the installer uses. Keep this the LAST block and
 # in this order; test/package-policy.test.js asserts it. The .env lines above
