@@ -1,6 +1,7 @@
 // silero-vad.js — Silero VAD (MIT, snakers4/silero-vad) driven directly
 // through onnxruntime-web, same loading pattern as wakeword.js:
-// import('/vendor/onnxruntime/ort.min.mjs'), ort.InferenceSession.create().
+// fetch('/vendor-versions') -> import('/vendor/onnxruntime@<version>/ort.min.mjs'),
+// ort.InferenceSession.create().
 // No new client dependency — @ricky0123/vad-web is only a thin wrapper over
 // this exact model (see scripts/setup-silero.js for the sourcing story,
 // including a real bug it caught: a naively-fetched copy of the model from
@@ -82,11 +83,15 @@ export function createSileroVad({ modelUrl = '/models/silero/silero_vad.onnx', s
     if (ready) return true;
     if (!loadingPromise) {
       loadingPromise = (async () => {
-        // ADAPT: matches wakeword.js's exact loading pattern/comment — the
-        // ESM bundle filename varies across onnxruntime-web versions.
-        const mod = await import('/vendor/onnxruntime/ort.min.mjs');
+        // Version-keyed onnxruntime mount (#176) — same loading pattern as
+        // wakeword.js: the version comes from /vendor-versions so bundle + wasm
+        // turn over atomically with a dep bump.
+        const versions = await (await fetch('/vendor-versions')).json();
+        if (!versions || !versions.onnxruntime) throw new Error('onnxruntime vendor mount unavailable');
+        const base = `/vendor/onnxruntime@${versions.onnxruntime}/`;
+        const mod = await import(`${base}ort.min.mjs`);
         ort = mod;
-        ort.env.wasm.wasmPaths = '/vendor/onnxruntime/';
+        ort.env.wasm.wasmPaths = base;
         session = await ort.InferenceSession.create(modelUrl);
       })();
     }

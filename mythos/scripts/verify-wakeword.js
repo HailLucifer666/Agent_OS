@@ -157,8 +157,15 @@ function startStaticServer(harnessHtmlPath, instrumentedWakewordJs) {
       else if (url.pathname.startsWith('/models/wakeword/')) {
         const name = path.basename(url.pathname);
         if (REQUIRED_MODELS.includes(name)) filePath = path.join(MODELS_DIR, name);
-      } else if (url.pathname.startsWith('/vendor/onnxruntime/')) {
-        const rel = url.pathname.slice('/vendor/onnxruntime/'.length);
+      else if (url.pathname === '/vendor-versions') {
+        // Version-keyed ORT mount (#176): wakeword.js learns the installed
+        // version from this endpoint, exactly as the real server answers it.
+        const ortVersion = JSON.parse(fs.readFileSync(path.join(ORT_DIST_DIR, '..', 'package.json'), 'utf8')).version;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ mediapipe: null, onnxruntime: ortVersion }));
+        return;
+      } else if (url.pathname.startsWith('/vendor/onnxruntime@')) {
+        const rel = url.pathname.replace(/^\/vendor\/onnxruntime@[^/]+\//, '');
         const resolved = path.join(ORT_DIST_DIR, rel);
         // path-traversal guard
         if (resolved.startsWith(ORT_DIST_DIR)) filePath = resolved;

@@ -5,12 +5,15 @@
 //
 // MEASURED 2026-07-31, before the fix. Every static mount was
 // { etag: false, maxAge: 0, lastModified: false } with no compression anywhere,
-// so a browser re-fetched every byte, uncompressed, on every single load:
+// so a browser re-fetched every byte, uncompressed, on every single load
+// (onnxruntime-web 1.27.0 sizes; at 1.31.1 the wasm is 14.8 MB and ort.all.mjs
+// 6.0 MB, ort.min.mjs 372 KB):
 //   node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm  13.5 MB
 //   node_modules/onnxruntime-web/dist/ort.all.mjs                   5.9 MB
 //   ui/public/models/wakeword/*.onnx                                3.6 MB
 //   ui/public/js + ui/public/css                                  489 KB
-// After: ort.all.mjs ships as 1.15 MB gzipped and is immutable-cached, app.js is
+// After: the ORT bundle (~5.9 MB at the time; ort.min.mjs 372 KB at 1.31.1)
+// ships gzipped and is immutable-cached behind its version key, app.js is
 // 25 KB -> 8.8 KB, and a reload revalidates to a 304 instead of re-sending.
 //
 // Two properties are load-bearing and easy to break later, which is why they are
@@ -87,6 +90,12 @@ function mpInstalledVersion() {
   } catch { return null; }
 }
 
+function ortInstalledVersion() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'node_modules', 'onnxruntime-web', 'package.json'), 'utf8')).version || null;
+  } catch { return null; }
+}
+
 describe('static asset delivery — compression + caching policy', () => {
   let server, port;
 
@@ -137,12 +146,40 @@ describe('static asset delivery — compression + caching policy', () => {
     assert.equal(again.bytes, 0, 'a 304 must carry no body');
   });
 
-  it('version-pinned vendor runtime is immutable-cached AND compressed', async () => {
-    const res = await get(port, '/vendor/onnxruntime/ort.all.mjs', { 'accept-encoding': 'gzip' });
-    assert.equal(res.status, 200);
-    assert.match(String(res.headers['cache-control'] || ''), /immutable/,
-      'the heaviest asset the HUD loads must be cacheable across reloads');
-    assert.equal(res.headers['content-encoding'], 'gzip', '5.9MB of plain JS must not ship raw');
+  // Version-keyed onnxruntime vendor mount (#176). The bump from 1.27.0 to
+  // 1.31.1 changed the bytes behind this URL, which is exactly the mixing
+  // hazard the old unversioned immutable mount carried: key every paired URL
+  // on the installed version and pin the files the voice modules actually load
+  // (ort.min.mjs + its wasm — not ort.all.mjs, which none of them import).
+  it('version-keyed onnxruntime vendor mount serves ort.min.mjs and wasm immutable, and is compressed', async () => {
+    const installed = ortInstalledVersion();
+    if (!installed) return; // vendor absent: the mount is not built; /vendor-versions answers null
+    const mjs = await get(port, `/vendor/onnxruntime@${installed}/ort.min.mjs`, { 'accept-encoding': 'gzip' });
+    assert.equal(mjs.status, 200, 'the versioned ORT bundle wakeword.js/silero-vad.js import must be served');
+    assert.match(String(mjs.headers['cache-control'] || ''), /immutable/,
+      'the ORT bundle must be cacheable across reloads without going stale');
+    assert.equal(mjs.headers['content-encoding'], 'gzip', 'the plain-JS ORT bundle must not ship raw');
+    for (const file of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
+      const res = await get(port, `/vendor/onnxruntime@${installed}/${file}`, { 'accept-encoding': 'gzip' });
+      assert.equal(res.status, 200, `the versioned mount must serve ${file} — ort.min.mjs sets wasmPaths to the same versioned base`);
+      assert.match(String(res.headers['cache-control'] || ''), /immutable/,
+        `${file} must turn over with the version key (immutable)`);
+    }
+    // The retired unversioned prefix must not vend JS any more (cached
+    // profiles must never get stale or mixed bytes from it).
+    const old = await get(port, '/vendor/onnxruntime/ort.min.mjs', {});
+    assert.notEqual(old.status, 500, 'the retired unversioned path must not error');
+    assert.doesNotMatch(String(old.headers['content-type'] || ''), /javascript|ecmascript/,
+      'the unversioned ORT URL must not vend the bundle');
+  });
+
+  it('voice modules load ORT through /vendor-versions, never an unversioned literal (#176)', () => {
+    for (const rel of ['ui/public/js/voice/wakeword.js', 'ui/public/js/voice/silero-vad.js']) {
+      const text = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+      assert.match(text, /fetch\('\/vendor-versions'\)/, `${rel} must read the installed vendor version`);
+      assert.match(text, /\/vendor\/onnxruntime@\$\{[^}]+\}\//, `${rel} must import from the version-keyed base`);
+      assert.doesNotMatch(text, /['"]\/vendor\/onnxruntime\/(ort\.min\.mjs|['"])/, `${rel} must not hardcode the unversioned prefix`);
+    }
   });
 
   // Version-keyed mediapipe vendor mount (PR #165 audit, 2026-10-29): an
@@ -182,11 +219,12 @@ describe('static asset delivery — compression + caching policy', () => {
       'the unversioned vendor URL must not vend the bundle — cached profiles must get the SPA shell, not silently stale bytes');
   });
 
-  it('vendor-versions answers exactly the version the mount keys on', async () => {
+  it('vendor-versions answers exactly the versions both mounts key on', async () => {
     const res = await get(port, '/vendor-versions', {});
     assert.equal(res.status, 200);
     const body = JSON.parse(res.buf.toString('utf8'));
     assert.equal(body.mediapipe, mpInstalledVersion());
+    assert.equal(body.onnxruntime, ortInstalledVersion());
   });
 
   it('wake-word ONNX models are immutable-cached', async () => {
