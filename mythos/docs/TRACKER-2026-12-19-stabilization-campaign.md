@@ -1,9 +1,9 @@
 # MYTHOS — Local work recovery and stabilization tracker
 
-**Status:** ACTIVE — Phases 0–3 complete; Phase 4 automated work complete (attended live verification pending); Phase 5 next
+**Status:** ACTIVE — Phases 0–6 complete and integrated on `stabilization/phase-6-hardening` @ `2e528af7` (Phase 4 attended 9/9 PASS); operator-authorised Release Readiness Gate + push next (2026-12-21); Phases 7–8 pending
 **Started:** 2026-12-19
 **Source:** 2026-12-19 local recovery and issue-resolution plan (read-only planning session)
-**Integration branch:** `stabilization/phase-4-cua`
+**Integration branch:** `stabilization/phase-6-hardening`
 **Worktree:** `.worktrees/stabilization`
 
 > Concurrent-session note (updated 2026-12-20): the release-gate session on
@@ -19,13 +19,13 @@
 
 | Field | Value |
 |---|---|
-| Current phase | Phase 0–3 COMPLETE; Phase 4 — IN PROGRESS (automated integration, review, tests and preflight complete; attended live matrix pending the operator); Phase 5 next |
-| Current branch | `stabilization/phase-4-cua` (integration branch; from Phase 3 `5e32c9db`; merge `4c4ce0b5` + review fixes `25eb2b6d` + `e23c290c`) |
-| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1fd3fbeb`; Phase 3 `stabilization/phase-3-engagement` @ `5e32c9db`; Phase 4 `stabilization/phase-4-cua` @ `e23c290c` |
+| Current phase | Phase 0–6 COMPLETE and integrated (Phase 4 attended 9/9 PASS; Phase 5 #208/#209/#212/#222 + PR #163 port merged; Phase 6 #207/#224/#227/#215 + 6 dep PRs merged); Phases 7–8 pending |
+| Current branch | `stabilization/phase-6-hardening` (from `stabilization/phase-5-runtime`; Phase 5 merge `9410e794`, docs `482ea5f5`, Phase 6 merge `2e528af7`) |
+| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1fd3fbeb`; Phase 3 `stabilization/phase-3-engagement` @ `5e32c9db`; Phase 4 `stabilization/phase-4-cua` @ `41c8ef85`; Phase 5 `stabilization/phase-5-runtime` @ `482ea5f5`; Phase 6 `stabilization/phase-6-hardening` @ `2e528af7` |
 | GitHub `main` | `2b89c0ea` (published baseline) |
 | Local `main` | `b92a6633` (8 commits ahead of GitHub `main`, clean after recovery) |
 | Preserved merge | `recovery/fix160-merge` = `718c2d7d` (parents `b92a6633`, `42acc92d`) |
-| Next action | Phase 4 attended live verification matrix (operator at the machine); then Phase 5 — runtime reliability (#208, #209, #212, #222, PR #163) |
+| Next action | Run the Release Readiness Gate on `stabilization/phase-6-hardening` (`2e528af7` + tracker commit) and push to `origin` if PASS (operator-authorised 2026-12-21, push-only, `main` untouched); then Phase 7 (#218 #230 #217 #223) and Phase 8 attended qualification |
 
 ### Progress log
 
@@ -75,7 +75,11 @@
 | 2026-12-20 | 4 | Review-fix commits + probe reruns | `25eb2b6d` (review fixes + tests), `e23c290c` (remaining terminalClosed branch pins). Probes: 12/12 review-fix, 20/20 gate-followup (BUG-488..491), 17/17 slice2, 30/30 slice3, 38/38 pointer, 6/6 bug-471; slice5 sweep 40/48 with 4 stale needles (superseded by BUG-489/491/BUG-059 code) and dispositions in `.cache/phase4-probes/SUMMARY.md`; all files restored sha256-exact | DONE |
 | 2026-12-20 | 4 | PR #154 review (browser connection/disconnect evidence) | APPROVE: clean/mergeable branch, 3 test files sound, `Object.create` wrapper compatible with merged `effectorFromTool`; not merged (outside CUA stack; operator owns PR merges) | REVIEWED |
 | 2026-12-20 | 4 | Full verification, docs gates and independent preflight on final head | full TAP **9688 tests / 9686 pass / 0 fail / 2 skipped**, exit 0 (`.cache/phase4-full-tap4.tap`); hooks green on both commits; docs gates exit 0 (`sync-test-count --check`, `lint-bug-registry`, `build-index --check`, `build-capability-map --check`, `lint-env-flags`); live boot proof port 61802 (`/health` ok, `/api/config/s2s` screenShare enabled fps 0.5 burstFps 2 burstTailMs 3000, effectors.ready 198, 0 node processes left); preflight `.cache/kee-preflight/e23c290c-20261220-071110.md` FAIL 0, 317 CHECK all answered | DONE (automated) |
-| 2026-12-20 | 4 | Live verification matrix (attended hardware + voice) | BLOCKED on operator at the machine: desktop controls, pointer tools, OCR, BUG-488..491 attended checks, YouTube navigation/playback, approval boundaries | PENDING |
+| 2026-12-20 | 4 | Live verification matrix (attended live checks, rows 1–9) | ALL 9 PASS on isolated Electron (port 62430, build g35d254f4): desktop controls, pointer tools, OCR refusal, BUG-488 baseline refusal, BUG-489 close→base rate, BUG-490 typing honesty, BUG-491 old-op isolation, YouTube navigation + real playback (`playing:true`, currentTime 210.91→215.25→271.5, paused), approval boundaries (tier-4 refused, tier-3 deny/approve modal). Evidence: `.worktrees/phase-4-attended/.cache/p4-live/evidence/` (`SUMMARY-rows5-9.json` + per-row files); BUG-488..491 promoted `fixed \| currently verified` in `BUGS.md` + regenerated `index.html` (`67187be8`, `1c62ae2e`); merged as `41c8ef85`. Caveat: rows 5–9 driven via HUD WebSocket typed utterances + CDP DOM clicks in a real Gemini Live session (not physical mic/manual clicks). Anomaly recorded: auto-reopen live-open delay ~3m35s | DONE |
+| 2026-12-20 | 5 | Worker branch `work/phase-5-runtime` @ `28fd6758`: #212 offline build retry (`ff75ab19`), #209 leaked subscription (`39c93e5b`), #222 id collisions (`b6a05e89`), #208 persisted per-provider-timezone quotas (`3f456636`), PR #163 C0/C1 port (`c68a04bb`, NOT wired to playback), preflight evidence tests (`17a5e965`), reviewer fixes (`3dd0fd48`, `e2752ba1`), cleanup (`28fd6758`) | full TAP 9760 / 9758 / 0 / 2 exit 0 (`.worktrees/phase-5-runtime/.cache/phase5-final3.tap`); preflight `28fd6758-20261221-010125.md` FAIL 0 / CHECK 57 all answered / PASS 7 (49 P2 rows sabotage-red); independent reviewer 11 findings (0 critical/important) fixed or answered; PR #163 ported locally, playback integration assessed NONE (speech-release/tool-effect no runtime caller; live-frame-trace logs behind default-off flag; C2–C5/C7 not built) | DONE |
+| 2026-12-20 | 5 | Phase 5 integrated into `stabilization/phase-5-runtime`: merge `9410e794` (work/phase-5-runtime @ `28fd6758`), docs sync `482ea5f5` | merged full TAP 9760 / 9758 / 0 / 2; docs gates exit 0 after `docs:write` (README/ROADMAP/index 9760/9758/0/2, 201 effectors, 140 voice-reachable) | DONE |
+| 2026-12-20 | 6 | Worker branch `work/phase-6-hardening` @ `ec969eb3`: dep PRs #195 ws 8.23.2 (`dcc1d0f3`), #196 playwright-core 1.66.0 (`9eb778e0`), #194 mediapipe 1.4.0 (`5d62fdf3`/`045713f7`), #177 adblocker-electron 2.20.3 (`f6e73f98`), #176 onnxruntime-web 1.31.1 + version-keyed vendor mount (`9238371c`/`ed2c26fc`), #197 Electron 45.7.0 (`bce10fd8`/`97492c58`), #207 dependency audit (`a06e41b7`: root 17→11 moderate, mythos 20→5 moderate, 0 high/0 crit; overrides sharp/tar/unzipper/image-size/uuid; DEPENDENCY-AUDIT doc), #224 Docker hardening (`5bf7ca66`/`e2137185`), #227 backup/restore + health monitor + runbook (`f0f1a45f`/`455c4aeb`), #215 update-integrity decision (`ab34aaaa`/`f8073fbf`), closing-review fixes (`45781ab5`, `9dc5e249`), docs sync `9ebff17f` | full TAP 9738 / 9736 / 0 / 2 (`.worktrees/phase-6-hardening/.cache/phase6/final2.tap`); docs gates 0; preflight `ec969eb3-20261220-232426.md` FAIL 0 / CHECK 118 answered / PASS 8; packaged Electron 45.7.0 NSIS build + verify clean + `/health` 200; independent reviewers per branch + 2 closing reviewers (8 findings fixed/answered) | DONE |
+| 2026-12-20 | 6 | Phase 6 integrated into `stabilization/phase-6-hardening`: merge `2e528af7` (work/phase-6-hardening @ `ec969eb3`) + docs sync in merge commit | conflicts only README/ROADMAP/index (generated counts) resolved then `docs:write`; `npm ci` both roots against merged manifests + Electron 45.7.0 binary; merged full TAP **9810 / 9808 / 0 / 2** (`.worktrees/stabilization/.cache/phase56-full1.tap`); docs gates exit 0; live boot on merged tree `/health {"ok":true,"authRequired":false}`; merged preflight `2e528af7-20261221-014313.md` FAIL 0 / CHECK 167 all answered / PASS 8 | DONE |
 
 ---
 
@@ -412,7 +416,7 @@ Reused the existing local work in its dependency order, then built the parts the
 ## Phase 4 — Land the complete CUA stack
 
 **Priority: P1 | Team: Devteam Implement and desktop QA**
-**Status: IN PROGRESS — automated integration, review, tests and preflight complete; attended live verification pending (operator at the machine)**
+**Status: DONE (2026-12-20) — automated integration, review, tests and preflight complete; attended live verification 9/9 PASS (method caveat recorded); merged into `stabilization/phase-4-cua` @ `41c8ef85`**
 
 This phase integrates all CUA slices, including `4f927287`, `2938eb50` and `fdbf5ebb`.
 
@@ -421,66 +425,72 @@ This phase integrates all CUA slices, including `4f927287`, `2938eb50` and `fdbf
 - [x] Rerun all targeted regression tests and mutation probes (targeted 423/423; probe sets 12+20+17+30+38+6 RED; slice5 sweep dispositioned).
 - [x] Review [PR #154](https://github.com/HailLucifer666/Agent_OS/pull/154) for browser connection and disconnect evidence (APPROVE — review only, not merged).
 - [x] Run the full test suite, documentation checks and independent Kee preflight (9688/9686/0/2; docs gates exit 0; preflight FAIL 0, 317 CHECK answered).
-- [ ] Conduct attended hardware and voice verification.
+- [x] Conduct attended live verification (rows 1–9 PASS; evidence `work/phase-4-attended/.cache/p4-live/evidence/`; BUG-488..491 promoted; merged `41c8ef85`).
 
 **Execution record (2026-12-20).** Branch `stabilization/phase-4-cua` off `stabilization/phase-3-engagement` (`5e32c9db`): merge `4c4ce0b5` of `fix/cua-gate-residuals` @ `5cde3afb` (31-commit CUA stack), review fixes `25eb2b6d`, lifecycle branch pins `e23c290c`. Conflict resolutions: `server/index.js` keeps `consentForClickedConfirm` and adds `connectionId`; `from-desktop.js` keeps BUG-446 consent and adds `desktop:true`; README/ROADMAP/index regenerated; `schema.js` comments trimmed to its 870-line ratchet. Review findings fixed: missing `input-target` SHAPES for `cua_set_value`/`cua_press_key`/`cua_type_text`; hyphenated prohibitions (`don't double-click`) bypassing `prohibits()`; capture start/stop race (getDisplayMedia/video.play pending; disabled/no-key terminal close) via generation token + `terminalClosed`; `desktop_click` alreadySelected reported as verified; missing read counterparts; dead `!active` guard removed. Answered residuals (not regressions): batch voice path never runs `judgeTrustedAction` (pre-existing Phase 3 gap, merge widens to desktop_click/cua_double_click); PS 1.2 s subtree stability heuristic can miss 2–5 s tickers; `set_value` excluded from timeout-kill budget (prior pinned design); some renderer/server wiring is source-pin-only; `window_id` belongs-to-pid rests on the driver contract; `verdict('baseline')` is a deliberate unreachable backstop. PR #154 (BUG-477) reviewed: APPROVE, clean and mergeable, tests sound; not merged (outside CUA stack; operator owns PR merges). Verification: targeted 423/423; full TAP suite 9688 tests / 9686 pass / 0 fail / 2 skipped; docs gates exit 0; probes red and restored sha256-exact (`.cache/phase4-probes/SUMMARY.md`); boot proof on isolated port 61802 (`/health` ok, `/api/config/s2s` screenShare burstFps 2 / burstTailMs 3000, 198 effectors); preflight report `.cache/kee-preflight/e23c290c-20261220-071110.md` FAIL 0, 317 CHECK all answered. Nothing pushed; `main` untouched; `fix/cua-gate-residuals` never switched, edited or pushed.
 
+**Attended live verification (2026-12-20).** Rows 1–9 all PASS on the isolated Electron app (port 62430, worktree build `g35d254f4`, isolated vault `.cache/p4-live/vault`), evidence under `.worktrees/phase-4-attended/.cache/p4-live/evidence/` (`00-boot-baseline.json`, `SUMMARY-rows5-9.json`, `row1-*` .. `row9-*`). Row 1 desktop controls: target pid/title and 7 numbered controls correct; numbered click #3 changed title to WATCHED. Row 2 pointer tools: `see_and_click` OCR-confirmed click, `cua_double_click`/`cua_right_click`/`cua_drag`/`cua_scroll` delivered (title markers CLICK_OK/DBL_OK/RIGHT_OK/DRAG_OK/SCROLL_OK). Row 3 OCR: ambiguous "Repeat label" refused listing 2 matches, unrelated "Purple elephant" refused cannot-see, window unchanged. Row 4 BUG-488: `see_and_click`/`desktop_click`/`click_at` with pre-existing expect delivered the click and returned unverified baseline reason; positive controls verified. Rows 5–7: BUG-489 close during in-flight tool forced `live-screen-rate active:false fps:0.5` and video gaps returned to ~2000 ms; BUG-490 HUD-typed Live utterance — `ui_type`/`cua_type_text` returned unverified and transcript said it could not confirm; BUG-491 old tool completion after close emitted no rate message, new session burst 2 fps → tail → 0.5 fps. Row 8 browser: `browser_launch_debug brave` → YouTube → search Big Buck Bunny → official video `aqz-KE-bpKQ`, `state.video playing:true`, currentTime 210.91 → 215.25 → 271.5, paused via snapshot. Row 9 permissions: `AUTONOMOUS_MAX_TIER=2`; tier-4 `browser_evaluate` refused `tier-4-always-confirm`; tier-3 `cua_right_click` raised confirm modal with no action before decision; Deny rejected + assistant declined, title unchanged; Approve dispatched. **Method caveat:** rows 5–9 were driven via HUD WebSocket typed utterances and CDP DOM clicks of HUD voice/confirm controls inside a real Gemini Live session — physical microphone speech (row 6) and manual operator clicks (row 9) were not exercised. **Anomaly (triage owed, no runtime patch):** after the second live-close during an in-flight tool, auto-reopen `live-open` at 13:47:51.220Z produced `live-state opening` only at 13:51:26.163Z (~3m35s, near the ~10-min session ceiling); capture stayed 0.5 fps. BUG-488..491 promoted to `fixed | currently verified` in `BUGS.md` + regenerated `index.html` (`67187be8`, `1c62ae2e`); merged into `stabilization/phase-4-cua` as `41c8ef85`.
+
 ### Live verification matrix
 
-The automated preconditions are in place; every row below still needs the operator at the machine (attended hardware + voice).
+All rows observed and recorded on 2026-12-20 (isolated Electron app; real Gemini Live for rows 5–9; caveat above).
 
-| Area | Required result | Status |
-|---|---|---|
-| Desktop controls | Target and numbered control correctly identified | PENDING |
-| Pointer tools | Click, drag, scroll and right-click delivered to intended window | PENDING |
-| OCR | Ambiguous and unrelated text refused | PENDING |
-| BUG-488 | Pre-existing text cannot prove a successful click | PENDING |
-| BUG-489 | Capture returns to base rate after close | PENDING |
-| BUG-490 | Voice reports accurately reflect typing evidence | PENDING |
-| BUG-491 | An old operation cannot interfere with a new capture session | PENDING |
-| Browser | YouTube navigation and playback verified | PENDING |
-| Permissions | Operator approval boundaries enforced | PENDING |
+| Area | Required result | Status | Evidence |
+|---|---|---|---|
+| Desktop controls | Target and numbered control correctly identified | PASS | `row1-desktop-controls.json`, `row1-desktop_click.json` |
+| Pointer tools | Click, drag, scroll and right-click delivered to intended window | PASS | `row2-pointer.json` |
+| OCR | Ambiguous and unrelated text refused | PASS | `row3-ocr-refusal.json` |
+| BUG-488 | Pre-existing text cannot prove a successful click | PASS | `row4-bug488-see-and-click.json`, `row4-bug488-desktop-click-and-click-at.json` |
+| BUG-489 | Capture returns to base rate after close | PASS | `row5-bug489-close-during-tool.json`, `row5-7-bug489-bug491-live.json` |
+| BUG-490 | Voice reports accurately reflect typing evidence | PASS | `row6-bug490-typing.json`, `row6b-bug490-cua-typing.json` |
+| BUG-491 | An old operation cannot interfere with a new capture session | PASS | `row5-7-bug489-bug491-live.json`, `row7-bug491-reopened-session-burst.json` |
+| Browser | YouTube navigation and playback verified | PASS | `row8-step1..13*.json` (real playback `playing:true`, currentTime advancing, paused) |
+| Permissions | Operator approval boundaries enforced | PASS | `row9-approval-boundaries.json`, `row8-step9-eval-1.json` |
 
 **Exit gate:** The full desktop stack passes both automated and real-world verification. The operator-confirmed voice allowlist remains part of the validated behavior.
 
 ## Phase 5 — Runtime reliability and accounting
 
 **Priority: P1 | Team: Devteam Implement**
-**Status: PENDING**
+**Status: DONE (2026-12-20) — worker branch `work/phase-5-runtime` @ `28fd6758`; integrated into `stabilization/phase-5-runtime` @ `482ea5f5`**
 
 | Issue | Required work | Status |
 |---|---|---|
-| [#208](https://github.com/HailLucifer666/Agent_OS/issues/208) | Calculate daily provider quotas from accurate persisted counters and provider-specific time zones. | PENDING |
-| [#209](https://github.com/HailLucifer666/Agent_OS/issues/209) | Remove leaked event subscriptions when Live sessions disconnect. | PENDING |
-| [#212](https://github.com/HailLucifer666/Agent_OS/issues/212) | Prevent an offline build retry from shipping an artifact that failed verification. | PENDING |
-| [#222](https://github.com/HailLucifer666/Agent_OS/issues/222) | Replace collision-prone generated entity identifiers. | PENDING |
+| [#208](https://github.com/HailLucifer666/Agent_OS/issues/208) | Calculate daily provider quotas from accurate persisted counters and provider-specific time zones. | DONE — `3f456636` (merge `7962de83`) |
+| [#209](https://github.com/HailLucifer666/Agent_OS/issues/209) | Remove leaked event subscriptions when Live sessions disconnect. | DONE — `39c93e5b` (merge `09142047`) |
+| [#212](https://github.com/HailLucifer666/Agent_OS/issues/212) | Prevent an offline build retry from shipping an artifact that failed verification. | DONE — `ff75ab19` (merge `8bbf7509`) |
+| [#222](https://github.com/HailLucifer666/Agent_OS/issues/222) | Replace collision-prone generated entity identifiers. | DONE — `b6a05e89` (merge `75946537`) |
 
-- [ ] Review [PR #163](https://github.com/HailLucifer666/Agent_OS/pull/163) for validated speech measurement and sentence-release decisions. Its actual playback integration must be assessed before completion.
+- [x] Review [PR #163](https://github.com/HailLucifer666/Agent_OS/pull/163) for validated speech measurement and sentence-release decisions. Its actual playback integration must be assessed before completion. — REVIEWED read-only (remote untouched): SOUND, ported locally (C0 `live-frame-trace.js`, C1 `speech-release.js` + `tool-effect.js`; `c68a04bb`, merge `d2e17d43`); playback integration assessed **NONE** (speech-release has no runtime caller, tool-effect no consumer, live-frame-trace logs only behind default-off `LIVE_FRAME_TRACE`; C2–C5/C7 not built — validated-speech protection is not active yet).
 
-**Exit gate:** Reconnects, restarts, offline providers, concurrent operations and failed builds produce consistent results.
+**Execution record (2026-12-20).** Worker branch `work/phase-5-runtime`: #212 `ff75ab19` (verification-retry null/offline/aborted fails the job with reason and first-pass issues; 5/5 red-first, 5 probes RED), #209 `39c93e5b` (live-tool-adapter retains bus unsubscribe, idempotent `destroy()`, server ws close releases before map delete; 4/4 red-first, 4 probes RED), #222 `b6a05e89` (9 id sites across calendar/pipeline/kanban×2/build-runner/4 server request ids → `crypto.randomUUID`; 5/5 red-first frozen-clock test, 9 probes RED; integrator applied the stalled worker's stash), #208 `3f456636` (persisted per-provider-timezone day counters in `spend.js`/`quota.js`; 5+ red-first, 8 probes RED incl. DST), PR #163 port `c68a04bb`. Preflight evidence tests `17a5e965` (+10 tests + tightened trace pin; 49 P2 rows sabotage-red on `28fd6758`); independent reviewer on `d2e17d43`: 11 findings, 0 critical/important — fixed in `3dd0fd48`/`e2752ba1` (re-attach double-count, interrupted-frame stale turn, empty online retry content, source-pin comment stripping, array byProviderDay, duplicate corrupt anomaly, bare latency line, audio mime gating), answered (resetsTz unmeasured provider premise; P7 scope); cleanup `28fd6758`. Verification on `28fd6758`: full TAP **9760 / 9758 / 0 / 2** (`.worktrees/phase-5-runtime/.cache/phase5-final3.tap`); preflight `.cache/kee-preflight/28fd6758-20261221-010125.md` FAIL 0 / CHECK 57 all answered / PASS 7; boot proof `/health {"ok":true,"authRequired":false}`, clean stop. Integration: merge `9410e794`, docs sync `482ea5f5` (README/ROADMAP/index 9760/9758/0/2, 201 effectors, 140 voice-reachable); merged full TAP 9760/9758/0/2. Residuals: `resetsTz` truth unmeasured from this checkout (provider docs/live check owed); speech-release tuning unmeasured until attended C0 run; trace source-pin is a pin (not runtime wiring); `scripts/verify-lib.js` test helper keeps its old id pattern (#222 scope).
+
+**Exit gate:** MET — reconnects (#209), restarts (#208 persisted counters), offline providers (#212), concurrent operations (#209/#222) and failed builds (#212) produce consistent, honestly reported results.
 
 ## Phase 6 — Dependency and deployment hardening
 
 **Priority: P1 | Team: Devteam Release and Security**
-**Status: PENDING**
+**Status: DONE (2026-12-20) — worker branch `work/phase-6-hardening` @ `ec969eb3`; integrated into `stabilization/phase-6-hardening` @ `2e528af7`**
 
 | Issue | Required work | Status |
 |---|---|---|
-| [#207](https://github.com/HailLucifer666/Agent_OS/issues/207) | Reproduce the dependency vulnerability audit and apply compatible security updates. | PENDING |
-| [#224](https://github.com/HailLucifer666/Agent_OS/issues/224) | Harden Docker permissions, dependencies, base image, health checks and build context. | PENDING |
-| [#227](https://github.com/HailLucifer666/Agent_OS/issues/227) | Implement backup, restore verification, health monitoring and alerting. | PENDING |
-| [#215](https://github.com/HailLucifer666/Agent_OS/issues/215) | Resolve the unsigned Windows installer and update-integrity decision. | PENDING |
+| [#207](https://github.com/HailLucifer666/Agent_OS/issues/207) | Reproduce the dependency vulnerability audit and apply compatible security updates. | DONE — `a06e41b7` (merge `fde1d8cf`); root 17→11 moderate (0 high/0 crit), mythos 20→5 moderate (0 high/0 crit); `DEPENDENCY-AUDIT` doc |
+| [#224](https://github.com/HailLucifer666/Agent_OS/issues/224) | Harden Docker permissions, dependencies, base image, health checks and build context. | DONE — `5bf7ca66`/`e2137185` (merge `9e8fb7c9`); static conformance only (no Docker CLI — residual) |
+| [#227](https://github.com/HailLucifer666/Agent_OS/issues/227) | Implement backup, restore verification, health monitoring and alerting. | DONE — `f0f1a45f`/`455c4aeb` (merge `cdae508f`); scripts + runbook, no server route |
+| [#215](https://github.com/HailLucifer666/Agent_OS/issues/215) | Resolve the unsigned Windows installer and update-integrity decision. | DONE — `ab34aaaa`/`f8073fbf` (merge `7a3e1e52`); recommendation: stay unsigned + documented risk in `SECURITY.md`, buy cert before commercial; autoDownload stays true per 2026-08-11 decision |
 
 ### Existing dependency PRs
 
 | PR | Dependency | Status |
 |---|---|---|
-| [#197](https://github.com/HailLucifer666/Agent_OS/pull/197) | Electron | PENDING |
-| [#196](https://github.com/HailLucifer666/Agent_OS/pull/196) | Playwright | PENDING |
-| [#195](https://github.com/HailLucifer666/Agent_OS/pull/195) | WebSocket | PENDING |
-| [#194](https://github.com/HailLucifer666/Agent_OS/pull/194) | MediaPipe | PENDING |
-| [#177](https://github.com/HailLucifer666/Agent_OS/pull/177) | Electron Adblocker | PENDING |
-| [#176](https://github.com/HailLucifer666/Agent_OS/pull/176) | ONNX Runtime | PENDING |
+| [#197](https://github.com/HailLucifer666/Agent_OS/pull/197) | Electron | DONE — 45.7.0 (`bce10fd8`/`97492c58`, merge `a0f34cb9`/`977655e8`); packaged boot proof |
+| [#196](https://github.com/HailLucifer666/Agent_OS/pull/196) | Playwright | DONE — playwright-core 1.66.0 (`9eb778e0`, merge `e0ddddaa`) |
+| [#195](https://github.com/HailLucifer666/Agent_OS/pull/195) | WebSocket | DONE — ws 8.23.2 (`dcc1d0f3`/`9f89602e`, merge `a2403a4e`) |
+| [#194](https://github.com/HailLucifer666/Agent_OS/pull/194) | MediaPipe | DONE — @mediapipe/tasks-vision 1.4.0 (`5d62fdf3`/`045713f7`, merge `ae030ab5`) |
+| [#177](https://github.com/HailLucifer666/Agent_OS/pull/177) | Electron Adblocker | DONE — @ghostery/adblocker-electron 2.20.3 (`f6e73f98`, merge `430d6d5b`) |
+| [#176](https://github.com/HailLucifer666/Agent_OS/pull/176) | ONNX Runtime | DONE — onnxruntime-web 1.31.1 + version-keyed vendor mount (`9238371c`/`ed2c26fc`, merge `aa1e0fed`/`c2f9d256`) |
+
+**Execution record (2026-12-20).** Worker branch `work/phase-6-hardening` @ `ec969eb3` (base `35d254f4`): every dependency PR and issue had its own branch, isolated lockfile diff, affected workflow tests and independent reviewer; two closing reviewers raised 8 findings, all fixed/answered (`45781ab5`, `9dc5e249`). Verification on `ec969eb3`: full TAP **9738 / 9736 / 0 / 2** (`.worktrees/phase-6-hardening/.cache/phase6/final2.tap`); docs gates exit 0; preflight `.cache/kee-preflight/ec969eb3-20261220-232426.md` FAIL 0 / CHECK 118 answered / PASS 8; packaged Electron 45.7.0 proof: `npm run dist` clean NSIS + `verify-package-contents` clean + `dist/win-unpacked/MYTHOS.exe` `/health` 200; React/voice/browser workflows exercised by affected test suites. Integration into `stabilization/phase-6-hardening`: merge `2e528af7` (conflicts only README/ROADMAP/index generated counts → resolved + `docs:write`), both roots `npm ci` + Electron 45.7.0 binary; merged full TAP **9810 / 9808 / 0 / 2** (`.worktrees/stabilization/.cache/phase56-full1.tap`); docs gates exit 0 (9810/9808/0/2, 201 effectors, 140 voice-reachable); live boot proof `/health {"ok":true,"authRequired":false}`; merged preflight `.cache/kee-preflight/2e528af7-20261221-014313.md` FAIL 0 / CHECK 167 all answered / PASS 8. Residuals: Docker image not built (no Docker CLI; static F4/F5 conformance + healthcheck test + omit-dev simulation only); Render `/data` ownership uid 1000; dependency-audit residual moderates (exceljs chain, electron-builder dev chain) + override-refresh obligation; attended live voice/camera + verify-wakeword harness; verify-wakeword/vendor-mounts defensive branches and missing-vendor install not test-pinned (documented residuals).
 
 Critical and exploitable dependency fixes should be advanced into Phase 2 when the vulnerability assessment warrants it.
 
@@ -545,7 +555,12 @@ The existing `RESUME.md` records a success streak of zero. Stages 2–7 of the o
 | Phase 4 review residual: batch voice authority | Phase 3's batch voice path (`voice-agent.executeAction`) never runs `judgeTrustedAction`; the merge widens it to `desktop_click`/`cua_double_click`. Pre-existing, not a merge regression. | OPEN — recommend a dedicated authority pass (next hardening slice), not widening Phase 4. |
 | Phase 4 review residuals: PS heuristic, set_value timeout, source pins | PS 1.2 s subtree stability heuristic can miss 2–5 s tickers (advisory); `set_value` excluded from the timeout-kill budget (prior pinned design); some renderer/server wiring is source-pin-only; `window_id` belongs-to-pid rests on the driver contract. | RECORDED RESIDUALS — next desktop/CUA slice or attended live check. |
 | PR #154 (BUG-477 browser evidence) | Reviewed 2026-12-20: APPROVE — branch clean/mergeable, 3 test files sound, wrapper compatible with merged adapter. Not merged (Phase 4 scope = CUA stack; operator owns PR merges). | REVIEWED — operator to merge or close. |
-| Phase 4 attended live verification | Every live matrix row (desktop controls, pointer tools, OCR, BUG-488..491, YouTube nav/playback, approval boundaries) needs the operator at the machine. | OPEN — operator action. |
+| Phase 4 attended live verification | Rows 1–9 all PASS 2026-12-20 on the isolated Electron app (evidence `.worktrees/phase-4-attended/.cache/p4-live/evidence/`; BUG-488..491 promoted fixed \| currently verified; merged `41c8ef85`). | COMPLETED WITH CAVEAT — rows 5–9 driven via HUD WebSocket typed utterances + CDP DOM clicks inside a real Gemini Live session (not physical microphone speech or manual operator clicks); physical-mic/manual-click re-check if required. |
+| Phase 4 attended anomaly: auto-reopen delay | After the second live-close during an in-flight tool, HUD `live-open` at 13:47:51.220Z produced `live-state opening` only at 13:51:26.163Z (~3m35s, near the ~10-min session ceiling); capture stayed 0.5 fps. Recorded in BUG-489 remaining-evidence note + `SUMMARY-rows5-9.json`; no runtime patch. | OPEN — triage owed (next desktop/voice slice). |
+| Phase 5 provider `resetsTz` premise | `PROVIDER_QUOTAS.resetsTz` is an inherited NOVA assertion that cannot be measured from this checkout; day bucket + reset time follow the declared IANA zone (DST-tested). | OPEN — verify against provider docs / live check. |
+| PR #163 validated-speech port | Reviewed read-only; C0/C1 ported (`c68a04bb`) and tested; playback integration assessed NONE (no runtime caller; live-frame-trace behind default-off `LIVE_FRAME_TRACE`; C2–C5/C7 not built). Remote PR untouched. | REVIEWED/PORTED — validated-speech protection not active; speech-release tuning unmeasured until attended C0 run. |
+| #215 update-integrity | Recommendation implemented in docs/`SECURITY.md`: stay unsigned + documented risk; buy a code-signing certificate before commercial distribution; `autoDownload` remains true per the 2026-08-11 operator decision; safe local hardening done. | RECOMMENDATION APPLIED — operator decision on certificate purchase open. |
+| Phase 6 deployment residuals | Docker image not built (no Docker CLI on this machine; static F4/F5 conformance tests + healthcheck test + omit-dev simulation only); Render `/data` ownership by uid 1000; dependency-audit residual moderates (exceljs chain, electron-builder dev chain) + override-refresh obligation; attended live voice/camera + verify-wakeword harness; verify-wakeword/vendor-mounts defensive branches not test-pinned. | RECORDED RESIDUALS — Docker build needs operator/CI environment. |
 
 The existing licensing gate for commercial distribution also remains applicable.
 
