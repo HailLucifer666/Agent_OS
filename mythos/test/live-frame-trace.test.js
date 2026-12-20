@@ -153,6 +153,9 @@ describe('live.frame trace (C0): one numbers-only line per turn frame', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.js'), 'utf8');
     assert.match(src, /createSocket:\s*require\('\.\.\/src\/core\/voice\/live-frame-trace'\)\.wrapLiveSocket\(createLiveSocket,/);
     assert.match(src, /voice\.text-lane-latency', require\('\.\.\/src\/core\/voice\/live-frame-trace'\)\.textLaneLatency\(micStoppedAt, Date\.now\(\)\)/);
+    // The line must also be GATED: with the flag check removed it logs on every
+    // reply, and the mere presence of the call (asserted above) would stay green.
+    assert.match(src, /if \(config\.LIVE_FRAME_TRACE === true\) logger\.info\('voice\.text-lane-latency'/);
   });
 
   test('(h) LIVE_FRAME_TRACE is a registered, documented flag that defaults off', () => {
