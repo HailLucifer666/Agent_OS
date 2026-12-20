@@ -1,15 +1,17 @@
 # MYTHOS — Local work recovery and stabilization tracker
 
-**Status:** ACTIVE — Phases 0–3 complete; Phase 4 next
+**Status:** ACTIVE — Phases 0–3 complete; Phase 4 automated work complete (attended live verification pending); Phase 5 next
 **Started:** 2026-12-19
 **Source:** 2026-12-19 local recovery and issue-resolution plan (read-only planning session)
-**Integration branch:** `stabilization/phase-3-engagement`
+**Integration branch:** `stabilization/phase-4-cua`
 **Worktree:** `.worktrees/stabilization`
 
-> Concurrent-session note: another active session is handling the release gate on
-> `fix/cua-gate-residuals`. Do not push that branch, switch it, or run a second
-> full test suite concurrently. All stabilization work stays on its own branches
-> and worktrees until the release-gate session is finished.
+> Concurrent-session note (updated 2026-12-20): the release-gate session on
+> `fix/cua-gate-residuals` finished (idle since 2026-12-19, branch pushed at
+> `5cde3afb`). Phase 4 integrated that branch into `stabilization/phase-4-cua`
+> by merge without switching, editing or pushing `fix/cua-gate-residuals`.
+> Do not push that branch; all stabilization work stays on its own branches and
+> worktrees, and never run two full test suites concurrently.
 
 ---
 
@@ -17,13 +19,13 @@
 
 | Field | Value |
 |---|---|
-| Current phase | Phase 0 — COMPLETE; Phase 1 — COMPLETE; Phase 2 — COMPLETE; Phase 3 — COMPLETE; Phase 4 next |
-| Current branch | `stabilization/phase-3-engagement` (integration branch; Phase 2 tip `1fd3fbeb`) |
-| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1fd3fbeb`; Phase 3 `stabilization/phase-3-engagement` @ `a709ec14` + docs-sync/tracker commits on top |
+| Current phase | Phase 0–3 COMPLETE; Phase 4 — IN PROGRESS (automated integration, review, tests and preflight complete; attended live matrix pending the operator); Phase 5 next |
+| Current branch | `stabilization/phase-4-cua` (integration branch; from Phase 3 `5e32c9db`; merge `4c4ce0b5` + review fixes `25eb2b6d` + `e23c290c`) |
+| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1fd3fbeb`; Phase 3 `stabilization/phase-3-engagement` @ `5e32c9db`; Phase 4 `stabilization/phase-4-cua` @ `e23c290c` |
 | GitHub `main` | `2b89c0ea` (published baseline) |
 | Local `main` | `b92a6633` (8 commits ahead of GitHub `main`, clean after recovery) |
 | Preserved merge | `recovery/fix160-merge` = `718c2d7d` (parents `b92a6633`, `42acc92d`) |
-| Next action | Start Phase 4 — land the complete CUA stack (keep `fix/cua-gate-residuals` off-limits to this session; integrate the CUA stack around it) |
+| Next action | Phase 4 attended live verification matrix (operator at the machine); then Phase 5 — runtime reliability (#208, #209, #212, #222, PR #163) |
 
 ### Progress log
 
@@ -67,6 +69,13 @@
 | 2026-12-20 | 3 | State-machine checklist: rejection continuation + contract map | `fix/stage-approval-rejection-continuation` `e667579b` → merge `a709ec14`; rejected stage approval now runs `runRepair` + re-enters the loop (re-prompt; cap → BLOCKED) instead of stranding in REPAIRING; new `phase3-state-machine-contract.test.js` (2/2; probe removing continuation 2 RED); BUG-354 cua fake handshake answered synchronously (the 30 ms handshake timer lost twice under full-suite load); hook 0 fail | DONE |
 | 2026-12-20 | 3 | Phase 3 integrated verification | `stabilization/phase-3-engagement`; full TAP suite (free ports, long TEMP/TMP, `.cache/phase3-final.tap`): **9382 tests, 9380 pass, 0 fail, 2 skipped**, exit 0; docs gates exit 0 after count sync (README/ROADMAP/index vitals 9382); live server proof (`src/main.js` real HTTP, 13/13: health, HUD, 401 auth boundary, goals list/add/persist, resume 409, engagements list/create/get, reconcile 400/404, checkpoints 200) | DONE |
 | 2026-12-20 | 3 | Independent read-only Phase 3 review + review-fix commit; final re-verification | review fixes `5c9f9aa7` (merge `e824529d`): 2 IMPORTANT + 4 ADVISORY + 1 NIT all fixed (goal-path classification, resume/attempted + crash-recovery resume, REPAIRING crash recovery, reject commit seam, fail-closed receipts + audit, denial throttle, park version); 8/8 review probes RED; 20/20 updated files; 536 targeted; final TAP suite **9387 tests / 9385 pass / 0 fail / 2 skipped** (`.cache/phase3-final2.tap`); docs gates exit 0 (counts 9387/9385/0/2) | DONE |
+| 2026-12-20 | 4 | Confirmed CUA branch readiness; created `stabilization/phase-4-cua` off Phase 3 (`5e32c9db`) | `fix/cua-gate-residuals` = origin @ `5cde3afb`; release-gate session `sess_195d602f` idle since 2026-12-19; release gate PASS WITH NOTES (`mythos/.cache/release-gate-2026-12-19/readiness-2026-12-19.md`); preflight `5cde3afb-20261219-190811.md` FAIL 0 CHECK 23 answered; branch and worktree never switched/edited/pushed | DONE |
+| 2026-12-20 | 4 | Merged the complete CUA stack (31 commits `feat/cua-tool-surface` → `fix/cua-gate-residuals`) into the stabilized mainline | merge `4c4ce0b5`; conflicts resolved: `server/index.js` kept #162 `consentForClickedConfirm` AND added CUA `connectionId`; `from-desktop.js` kept BUG-446 consent gate AND added `desktop:true`; README/ROADMAP/index regenerated; `schema.js` comments trimmed to hold the 870-line ratchet (both sides added keys); targeted 762/762; full TAP 9678 / 9676 / 0 / 2 | DONE |
+| 2026-12-20 | 4 | Reviewed combined CUA diff with 3 independent read-only reviewers (code-reviewer desktop/PowerShell, security-auditor voice/permissions, test-auditor probes) | 3 IMPORTANT + advisories; all fixed or answered. IMPORTANT: missing `input-target` SHAPES for `cua_set_value`/`cua_press_key`/`cua_type_text` (command-window approval could never be minted); hyphenated prohibitions (`don't double-click`) bypassed `prohibits()`; capture start/stop race (getDisplayMedia/video.play pending; disabled/no-key terminal close). Advisories fixed: `desktop_click` alreadySelected => unverified; `ACT_TOOL_READ_COUNTERPARTS` missing 3 cua acts; dead `!active` guard in burst end(); test-record corrections (bug-471 header rewritten to current probes; bug-486 phantom O2 + dangling transcript refs; bug-468 helper name; pointer probe count; real-wire claim-check fixture; env leak; win32 skip) | DONE |
+| 2026-12-20 | 4 | Review-fix commits + probe reruns | `25eb2b6d` (review fixes + tests), `e23c290c` (remaining terminalClosed branch pins). Probes: 12/12 review-fix, 20/20 gate-followup (BUG-488..491), 17/17 slice2, 30/30 slice3, 38/38 pointer, 6/6 bug-471; slice5 sweep 40/48 with 4 stale needles (superseded by BUG-489/491/BUG-059 code) and dispositions in `.cache/phase4-probes/SUMMARY.md`; all files restored sha256-exact | DONE |
+| 2026-12-20 | 4 | PR #154 review (browser connection/disconnect evidence) | APPROVE: clean/mergeable branch, 3 test files sound, `Object.create` wrapper compatible with merged `effectorFromTool`; not merged (outside CUA stack; operator owns PR merges) | REVIEWED |
+| 2026-12-20 | 4 | Full verification, docs gates and independent preflight on final head | full TAP **9688 tests / 9686 pass / 0 fail / 2 skipped**, exit 0 (`.cache/phase4-full-tap4.tap`); hooks green on both commits; docs gates exit 0 (`sync-test-count --check`, `lint-bug-registry`, `build-index --check`, `build-capability-map --check`, `lint-env-flags`); live boot proof port 61802 (`/health` ok, `/api/config/s2s` screenShare enabled fps 0.5 burstFps 2 burstTailMs 3000, effectors.ready 198, 0 node processes left); preflight `.cache/kee-preflight/e23c290c-20261220-071110.md` FAIL 0, 317 CHECK all answered | DONE (automated) |
+| 2026-12-20 | 4 | Live verification matrix (attended hardware + voice) | BLOCKED on operator at the machine: desktop controls, pointer tools, OCR, BUG-488..491 attended checks, YouTube navigation/playback, approval boundaries | PENDING |
 
 ---
 
@@ -403,18 +412,22 @@ Reused the existing local work in its dependency order, then built the parts the
 ## Phase 4 — Land the complete CUA stack
 
 **Priority: P1 | Team: Devteam Implement and desktop QA**
-**Status: PENDING**
+**Status: IN PROGRESS — automated integration, review, tests and preflight complete; attended live verification pending (operator at the machine)**
 
 This phase integrates all CUA slices, including `4f927287`, `2938eb50` and `fdbf5ebb`.
 
-- [ ] Bring the complete CUA branch up to date with the recovered and hardened `main`.
-- [ ] Review the combined diff, especially desktop input gates, PowerShell automation, tool permissions and voice evidence.
-- [ ] Rerun all targeted regression tests and mutation probes.
-- [ ] Review [PR #154](https://github.com/HailLucifer666/Agent_OS/pull/154) for browser connection and disconnect evidence.
-- [ ] Run the full test suite, documentation checks and independent Kee preflight.
+- [x] Bring the complete CUA branch up to date with the recovered and hardened `main` (merged into `stabilization/phase-4-cua` @ `4c4ce0b5`).
+- [x] Review the combined diff, especially desktop input gates, PowerShell automation, tool permissions and voice evidence (3 independent reviewers; findings fixed in `25eb2b6d` + `e23c290c`).
+- [x] Rerun all targeted regression tests and mutation probes (targeted 423/423; probe sets 12+20+17+30+38+6 RED; slice5 sweep dispositioned).
+- [x] Review [PR #154](https://github.com/HailLucifer666/Agent_OS/pull/154) for browser connection and disconnect evidence (APPROVE — review only, not merged).
+- [x] Run the full test suite, documentation checks and independent Kee preflight (9688/9686/0/2; docs gates exit 0; preflight FAIL 0, 317 CHECK answered).
 - [ ] Conduct attended hardware and voice verification.
 
+**Execution record (2026-12-20).** Branch `stabilization/phase-4-cua` off `stabilization/phase-3-engagement` (`5e32c9db`): merge `4c4ce0b5` of `fix/cua-gate-residuals` @ `5cde3afb` (31-commit CUA stack), review fixes `25eb2b6d`, lifecycle branch pins `e23c290c`. Conflict resolutions: `server/index.js` keeps `consentForClickedConfirm` and adds `connectionId`; `from-desktop.js` keeps BUG-446 consent and adds `desktop:true`; README/ROADMAP/index regenerated; `schema.js` comments trimmed to its 870-line ratchet. Review findings fixed: missing `input-target` SHAPES for `cua_set_value`/`cua_press_key`/`cua_type_text`; hyphenated prohibitions (`don't double-click`) bypassing `prohibits()`; capture start/stop race (getDisplayMedia/video.play pending; disabled/no-key terminal close) via generation token + `terminalClosed`; `desktop_click` alreadySelected reported as verified; missing read counterparts; dead `!active` guard removed. Answered residuals (not regressions): batch voice path never runs `judgeTrustedAction` (pre-existing Phase 3 gap, merge widens to desktop_click/cua_double_click); PS 1.2 s subtree stability heuristic can miss 2–5 s tickers; `set_value` excluded from timeout-kill budget (prior pinned design); some renderer/server wiring is source-pin-only; `window_id` belongs-to-pid rests on the driver contract; `verdict('baseline')` is a deliberate unreachable backstop. PR #154 (BUG-477) reviewed: APPROVE, clean and mergeable, tests sound; not merged (outside CUA stack; operator owns PR merges). Verification: targeted 423/423; full TAP suite 9688 tests / 9686 pass / 0 fail / 2 skipped; docs gates exit 0; probes red and restored sha256-exact (`.cache/phase4-probes/SUMMARY.md`); boot proof on isolated port 61802 (`/health` ok, `/api/config/s2s` screenShare burstFps 2 / burstTailMs 3000, 198 effectors); preflight report `.cache/kee-preflight/e23c290c-20261220-071110.md` FAIL 0, 317 CHECK all answered. Nothing pushed; `main` untouched; `fix/cua-gate-residuals` never switched, edited or pushed.
+
 ### Live verification matrix
+
+The automated preconditions are in place; every row below still needs the operator at the machine (attended hardware + voice).
 
 | Area | Required result | Status |
 |---|---|---|
@@ -529,6 +542,10 @@ The existing `RESUME.md` records a success streak of zero. Stages 2–7 of the o
 | Autonomous tier-3/4 confirmations (#200) | Cortex refuses a tier-3/4 action that requires confirmation up front (`action.denied`, guidance to ask the operator directly). The autonomous loop never prompts for T3/T4; the operator must request the action. Tier-2 confirms and plan-approval grants still work. | APPLIED PER HANDOFF (Wave 1.5B) — confirm |
 | Rejected stage approval | Rejecting a stage prompt spends one repair unit and re-prompts the stage; the rejection past the repair cap blocks the engagement (BLOCKED). | APPLIED — confirm (was stranded in REPAIRING) |
 | Uncertain goal operation | An autonomous action abandoned in flight (timeout/cancel/throw) pauses its goal with reason `operation-uncertain`; the existing goal Resume is the retry (exactly one more attempt). | APPLIED PER HANDOFF — confirm |
+| Phase 4 review residual: batch voice authority | Phase 3's batch voice path (`voice-agent.executeAction`) never runs `judgeTrustedAction`; the merge widens it to `desktop_click`/`cua_double_click`. Pre-existing, not a merge regression. | OPEN — recommend a dedicated authority pass (next hardening slice), not widening Phase 4. |
+| Phase 4 review residuals: PS heuristic, set_value timeout, source pins | PS 1.2 s subtree stability heuristic can miss 2–5 s tickers (advisory); `set_value` excluded from the timeout-kill budget (prior pinned design); some renderer/server wiring is source-pin-only; `window_id` belongs-to-pid rests on the driver contract. | RECORDED RESIDUALS — next desktop/CUA slice or attended live check. |
+| PR #154 (BUG-477 browser evidence) | Reviewed 2026-12-20: APPROVE — branch clean/mergeable, 3 test files sound, wrapper compatible with merged adapter. Not merged (Phase 4 scope = CUA stack; operator owns PR merges). | REVIEWED — operator to merge or close. |
+| Phase 4 attended live verification | Every live matrix row (desktop controls, pointer tools, OCR, BUG-488..491, YouTube nav/playback, approval boundaries) needs the operator at the machine. | OPEN — operator action. |
 
 The existing licensing gate for commercial distribution also remains applicable.
 
