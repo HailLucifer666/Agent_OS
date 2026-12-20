@@ -16,16 +16,16 @@
 //
 // Mutation probes (run 2026-12-21, files restored sha256-exact):
 //   (a) runSkillTool(): `var interp = interpreterFor(scriptRel); if (!interp) return null;`
-//       changed so `.sh` falls through to node => "an unknown script extension
-//       degrades to null" fails (execFile on a .sh file errors/succeeds
-//       differently on Windows).
+//       removed so a `.sh` file falls through to `interpreterAvailable(null)`
+//       => "an unknown script extension degrades to null" fails with a
+//       TypeError (interpreterAvailable has no interpreter name). The fixture
+//       script is valid JavaScript on purpose: an earlier `echo hi` fixture
+//       would have made a node fall-through fail the exec anyway and hidden the
+//       guard (reviewer finding, 2026-12-21).
 //   (b) runSkillTool(): `if (err) return resolve(null);` changed to `if (err) return resolve('x');`
 //       => "a non-zero exit degrades to null" fails.
 //   (c) interpreterFor(): `.py` branch changed to always `'python3'` => the
 //       platform-mapped interpreter assertion fails on win32.
-//   (d) runSkillTool(): `if (!dir) return null;` removed => "a missing skill
-//       degrades to null" throws on the null dir concatenation instead of
-//       returning null.
 
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -138,7 +138,10 @@ test('a timeout degrades to null instead of hanging the build', async () => {
 });
 
 test('an unknown script extension degrades to null (no interpreter is guessed)', async () => {
-  writeScript('tool.sh', 'echo hi');
+  // Valid JS inside the .sh on purpose: if the interpreter guard were removed
+  // and node were used anyway, this fixture would print "ran" and the assertion
+  // would fail. An inert fixture would pass either way (false green).
+  writeScript('tool.sh', "process.stdout.write('ran');");
   assert.equal(await skillTool.runSkillTool(SKILL, 'scripts/tool.sh', []), null);
 });
 

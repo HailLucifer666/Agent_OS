@@ -20,12 +20,15 @@ function createScreenTools(deps) {
   // The vision description's share of the model's view of the screen (BUG-275).
   var SCREEN_DESCRIPTION_CHARS = 600;
   async function screen_look({ query }) {
-    var rt = runtime();
     var shot = await delegate({ cmd: 'screen_look' });
     if (!shot.ok) return shot;
     // PS adapter returns { base64, width, height, format }
     var b64 = shot.result && (shot.result.image || shot.result.base64 || shot.result.png);
     if (typeof b64 !== 'string') return fail('Screenshot data not received from PC automation.');
+    // Read the runtime AFTER the screenshot await — the pre-extraction closure
+    // read these module vars at their use sites, so a registerFromPc() during an
+    // in-flight look applies to this call too (reviewer finding, 2026-12-21).
+    var rt = runtime();
     if (!rt.brain || typeof rt.brain.think !== 'function') {
       return fail('Screenshot captured but no vision brain is available to describe it.');
     }
