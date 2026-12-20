@@ -75,7 +75,10 @@
     ],
     "win": {
       "extraResources": [
-        { "from": ".cache/native-browser-host/mythos-browser-host.exe", "to": "mythos-browser-host.exe" }
+        {
+          "from": ".cache/native-browser-host/mythos-browser-host.exe",
+          "to": "mythos-browser-host.exe"
+        }
       ],
       "target": "nsis",
       "forceCodeSigning": false
@@ -98,5 +101,14 @@
         "releaseType": "release"
       }
     ]
+  },
+  "overrides": {
+    "tar": "8.1.10",
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    },
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
   }
 }
