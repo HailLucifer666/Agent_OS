@@ -93,3 +93,7 @@ test('#195 ws is at least 8.23.0 (GHSA-37g9-w4hg-h9qr: unbounded automatic pong 
 test('#196 playwright-core is at least 1.66.0 (browser engine roll to Chromium 160 + routing/console fixes)', () => {
   assertFloor({ root: MYTHOS_ROOT, name: 'playwright-core', floor: '1.66.0' });
 });
+
+test('#194 @mediapipe/tasks-vision is at least 1.4.0 (gesture runtime bundle served from node_modules, vendor mount keyed on this version)', () => {
+  assertFloor({ root: MYTHOS_ROOT, name: '@mediapipe/tasks-vision', floor: '1.4.0' });
+});
