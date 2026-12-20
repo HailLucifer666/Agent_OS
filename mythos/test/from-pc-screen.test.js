@@ -26,7 +26,11 @@
 //   P2 widened-read note branch disabled => "...reports a widened read as unverified..." fails;
 //   P3 bare-URL rejection disabled => "screen_look rejects a bare URL..." fails;
 //   P4 OCR grounding disabled => the grounded/mismatch screen_look tests fail;
-//   P5 the runtime getter left unused in screen_look => screen_look tests fail.
+//   P5 the runtime getter left unused in screen_look => screen_look tests fail;
+//   P6 reviewer-fix probes (2026-12-21): the OCR best-effort catch changed to
+//      rethrow => "a throwing OCR read degrades to ungrounded..." fails; the
+//      runtime read moved back before the screenshot await => "screen_look reads
+//      the runtime AFTER the screenshot delegate resolves..." fails.
 //
 // Written BEFORE the extraction (red: Cannot find module) and green after; the
 // existing screen-look-validation / screen-read-text / bug-108 / bug-126
@@ -200,6 +204,20 @@ test('screen_look rejects a description sharing no words with the OCR text', asy
   assert.match(String(res.result), /does not match the screen/i);
 });
 
+test('a throwing OCR read degrades to ungrounded instead of failing the look', async () => {
+  const brain = { think: async () => ({ content: 'A photograph of a mountain range at sunset, mostly orange sky.', offline: false }) };
+  const delegate = async (cmd) => {
+    if (cmd.cmd === 'screen_look') return ok(SCREENSHOT);
+    if (cmd.cmd === 'screen_read_text') throw new Error('OCR adapter blew up');
+    return ok({});
+  };
+  const tools = makeTools({ delegate, runtime: lookRuntime(brain) });
+  const res = await tools.screen_look({});
+  assert.equal(res.ok, true, 'OCR is best-effort ground truth; a thrown OCR read must not fail the look');
+  assert.equal(res.result.grounded, false);
+  assert.deepEqual(res.result.ocrSample, []);
+});
+
 test('screen_look rejects a bare URL and an empty description', async () => {
   const urlBrain = { think: async () => ({ content: 'https://i.imgur.com/SYP5Cfi.png', offline: false }) };
   const emptyBrain = { think: async () => ({ content: '   ', offline: false }) };
@@ -225,6 +243,30 @@ test('screen_look reads the vision runtime at call time (registerFromPc can repl
   current = { think: async () => ({ content: 'https://example.com/hallucinated.png', offline: false }) };
   const second = await tools.screen_look({});
   assert.equal(second.ok, false, 'a later call must observe the replaced runtime brain');
+});
+
+test('screen_look reads the runtime AFTER the screenshot delegate resolves (pre-extraction timing)', async () => {
+  // The pre-extraction closure read its module vars at their use sites, after
+  // the screenshot await; the factory getter must keep that timing so a
+  // registerFromPc() during an in-flight look applies to this call (reviewer
+  // finding, 2026-12-21).
+  const order = [];
+  const brain = { think: async () => ({ content: 'An empty Notepad window titled Untitled with the caret at Ln 1, Col 1.', offline: false }) };
+  const tools = makeTools({
+    delegate: async (cmd) => {
+      if (cmd.cmd === 'screen_look') { order.push('delegate'); return ok(SCREENSHOT); }
+      return ok({ text: 'Untitled - Notepad\nFile Edit View\nLn 1, Col 1' });
+    },
+    runtime: () => {
+      order.push('runtime');
+      return { brain, pcLogger: null, visionTimeoutMs: null, visionAttemptTimeoutMs: null,
+        visionChainForOverride: async () => [{ provider: 'test', model: 'test-vision' }] };
+    },
+  });
+  const res = await tools.screen_look({});
+  assert.equal(res.ok, true);
+  assert.deepEqual(order.slice(0, 2), ['delegate', 'runtime'],
+    'the runtime getter must run after the screenshot delegate resolves, as the module-var reads did before extraction');
 });
 
 // ---- from-pc.js boundary preserved ---------------------------------------
@@ -277,6 +319,8 @@ test('from-pc.js still exports the screen functions and registers the same descr
 
 test('the extracted module does not require from-pc.js (no circular edge)', () => {
   const src = fs.readFileSync(SCREEN_PATH, 'utf8');
-  assert.doesNotMatch(src, /require\(['"]\.\/from-pc['"]\)/,
+  // Tolerant of quote style and whitespace so a single-vs-double-quote require
+  // cannot slip past the tripwire (reviewer finding, 2026-12-21).
+  assert.doesNotMatch(src, /require\s*\(\s*['"]\.\/from-pc(?:\.js)?['"]\s*\)/,
     'from-pc-screen.js must be a leaf module; from-pc.js wires it via createScreenTools deps');
 });

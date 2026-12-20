@@ -22,6 +22,12 @@
 //       "print() writes the wordmark..." fail.
 //   (b) print(): `if (!enabled()) return;` removed => "print() is silent when
 //       disabled" fails (the child's pipe receives banner bytes).
+//   (c) enabled(): the `MYTHOS_LOG_PRETTY === 'false'` branch removed => the
+//       TTY "false disables the banner even on a TTY" test fails. A pipe-only
+//       test cannot see this branch (isTTY is already false) — reviewer
+//       finding 2026-12-21.
+//   (d) enabled(): the `NODE_ENV === 'test' || NODE_TEST_CONTEXT` branch removed
+//       => the TTY NODE_ENV=test and NODE_TEST_CONTEXT tests fail.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -67,28 +73,52 @@ function runPrintChild(env, callsSource) {
   return res.stdout;
 }
 
+function runEnabledChild(env, isTTY) {
+  const script = (isTTY ? "Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });\n" : '')
+    + 'const banner = require(' + JSON.stringify(BANNER_PATH) + ');\n'
+    + 'process.stdout.write(String(banner.enabled()) + "<<<DONE>>>");\n';
+  const childEnv = { ...process.env };
+  delete childEnv.NODE_TEST_CONTEXT;
+  delete childEnv.NODE_ENV;
+  delete childEnv.MYTHOS_LOG_PRETTY;
+  Object.assign(childEnv, env);
+  const res = spawnSync(process.execPath, ['-e', script], {
+    env: childEnv, encoding: 'utf8', timeout: 20000,
+  });
+  assert.equal(res.status, 0, 'child enabled() run failed: ' + (res.stderr || ''));
+  assert.ok(res.stdout.endsWith('<<<DONE>>>'), 'child marker missing: ' + JSON.stringify(res.stdout));
+  return res.stdout.slice(0, -'<<<DONE>>>'.length);
+}
+
 test('enabled() stays off under the test runner when no override is set', async () => {
   const off = await withEnv({ MYTHOS_LOG_PRETTY: undefined }, () => banner.enabled());
   assert.equal(off, false,
     'the banner must be silent by default under node --test — a stray TTY or NODE_ENV=test run must not write ANSI into the suite output');
 });
 
-test('MYTHOS_LOG_PRETTY=false disables the banner everywhere', async () => {
-  const off = await withEnv({ MYTHOS_LOG_PRETTY: 'false', NODE_ENV: 'production', NODE_TEST_CONTEXT: undefined }, () => banner.enabled());
-  assert.equal(off, false);
+test('enabled() is true on a TTY when no override or test env is set', () => {
+  assert.equal(runEnabledChild({}, true), 'true');
 });
 
-test('MYTHOS_LOG_PRETTY=force wins over NODE_ENV=test and the test-runner gate', async () => {
-  const on = await withEnv({ MYTHOS_LOG_PRETTY: 'force', NODE_ENV: 'test', NODE_TEST_CONTEXT: 'child-v8' }, () => banner.enabled());
-  assert.equal(on, true, 'force is an explicit debug override and must outrank every other gate');
+test('enabled() is false on a pipe when no override is set', () => {
+  assert.equal(runEnabledChild({}, false), 'false');
 });
 
-test('NODE_ENV=test disables the banner when no override is set and stdout is a TTY-like pipe', async () => {
-  // The test-runner process's stdout is piped, so the isTTY branch is already
-  // false; NODE_ENV=test must independently keep it off even when a runner is
-  // attached to a terminal.
-  const on = await withEnv({ MYTHOS_LOG_PRETTY: undefined, NODE_ENV: 'test', NODE_TEST_CONTEXT: undefined }, () => banner.enabled());
-  assert.equal(on, false);
+test('MYTHOS_LOG_PRETTY=false disables the banner even on a TTY', () => {
+  assert.equal(runEnabledChild({ MYTHOS_LOG_PRETTY: 'false' }, true), 'false');
+});
+
+test('NODE_ENV=test disables the banner on a TTY', () => {
+  assert.equal(runEnabledChild({ NODE_ENV: 'test' }, true), 'false');
+});
+
+test('NODE_TEST_CONTEXT disables the banner on a TTY', () => {
+  assert.equal(runEnabledChild({ NODE_TEST_CONTEXT: 'child-v8' }, true), 'false');
+});
+
+test('MYTHOS_LOG_PRETTY=force wins over NODE_ENV=test and the test-runner gate on a pipe', () => {
+  assert.equal(runEnabledChild({ MYTHOS_LOG_PRETTY: 'force', NODE_ENV: 'test', NODE_TEST_CONTEXT: 'child-v8' }, false), 'true',
+    'force is an explicit debug override and must outrank every other gate');
 });
 
 test('print() is silent when disabled', () => {

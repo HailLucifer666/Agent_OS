@@ -1,10 +1,11 @@
 # MYTHOS — Complete Bug Registry
 
-<!-- The registry grows by append; the highest BUG number is BUG-491 (filed
-     2026-12-18, fixed | currently verified 2026-12-20). Numbered entries are
-     grouped by campaign rather than sorted, so use the generated status register
-     in mythos/ui/public/index.html (rebuilt from the `| BUG-nnn |` table rows by
-     mythos/scripts/build-index.js) for the current open/fixed table. -->
+<!-- The registry grows by append; the highest registry entry is BUG-491 (filed
+     2026-12-18, fixed 2026-12-19, attended/live-verified 2026-12-20). Numbered
+     entries are grouped by campaign rather than sorted. The generated status
+     register lives in index.html at the repo root and is rebuilt from the
+     `## BUG-n` entry headings and the `- BUG-n` OPEN WORK register bullets by
+     `node mythos/scripts/build-index.js`. -->
 
 Comprehensive issue log covering the entire MYTHOS history, mined from:
 - Episodic conversation logs (vault/Episodic/)

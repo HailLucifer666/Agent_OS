@@ -111,10 +111,14 @@ test('a missing data file degrades to an empty list', () => {
     'the loader must never throw for an absent optional data file');
 });
 
-test('searchDomain refuses an unknown domain and a domain whose CSV is absent', () => {
+test('searchDomain refuses an unknown domain without touching the CSVs', () => {
   assert.deepEqual(loader.searchDomain('phase7-no-such-domain', 'anything'), []);
-  assert.deepEqual(loader.searchDomain('product', 'dashboard'), [],
-    'this clone carries no vault/Design/data CSVs, so the honest answer is an empty result, not a throw');
+  // Deliberately NOT asserting searchDomain('product', ...) -> []: DATA_DIR is
+  // the untracked mythos/vault/Design/data, which is populated on a developer
+  // machine and absent in a fresh clone, so that assertion would be a
+  // clone-state-dependent fixture rather than a test of the degrade path
+  // (reviewer finding, 2026-12-21). The missing-file degrade is pinned above
+  // with a filename that cannot exist anywhere.
 });
 
 test('DOMAIN_CONFIG maps every supported domain to a csv file and search columns', () => {

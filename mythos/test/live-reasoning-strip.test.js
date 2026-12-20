@@ -111,7 +111,9 @@ test('live-session re-exports the extracted stripper and its label regex (surfac
 test('the extracted stripper module has no dependency back on live-session', () => {
   const src = require('node:fs').readFileSync(
     require('node:path').join(__dirname, '..', 'src', 'core', 'voice', 'live-reasoning-strip.js'), 'utf8');
-  assert.equal(src.includes("require('./live-session')"), false);
+  // Tolerant of quote style and whitespace so a single-vs-double-quote require
+  // cannot slip past the tripwire (reviewer finding, 2026-12-21).
+  assert.doesNotMatch(src, /require\s*\(\s*['"]\.\/live-session(?:\.js)?['"]\s*\)/);
 });
 
 test('peelContinuationSentences keeps the last remaining sentence even without you', () => {
