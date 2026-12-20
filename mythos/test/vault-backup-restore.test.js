@@ -207,3 +207,99 @@ describe('#227 vault backup and restore', () => {
     }
   });
 });
+
+describe('#227 review fixes (containment, symlinks, .git, paths, usage)', () => {
+  it('refuses a backup root inside the vault or a parent of it', async () => {
+    const base = tmpBase();
+    try {
+      const vault = path.join(base, 'vault');
+      fs.mkdirSync(vault, { recursive: true });
+      fs.writeFileSync(path.join(vault, 'Kanban.json'), '{}\n');
+      await assert.rejects(() => backup.createBackup({ vaultRoot: vault, backupRoot: path.join(vault, 'backups') }), /must not be the vault root/);
+      await assert.rejects(() => backup.createBackup({ vaultRoot: vault, backupRoot: base }), /must not be the vault root/);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('restore --force refuses to copy through a symbolic link in the destination', async () => {
+    const base = tmpBase();
+    try {
+      const vault = path.join(base, 'vault');
+      fs.mkdirSync(path.join(vault, 'Episodic'), { recursive: true });
+      fs.writeFileSync(path.join(vault, 'Episodic', '2026-12-20.jsonl'), '{"id":"ep-1"}\n');
+      const { snapshotDir } = await backup.createBackup({ vaultRoot: vault, backupRoot: path.join(base, 'backups') });
+
+      const outside = path.join(base, 'outside');
+      fs.mkdirSync(outside, { recursive: true });
+      const sentinel = path.join(outside, '2026-12-20.jsonl');
+      fs.writeFileSync(sentinel, 'SENTINEL');
+      const dest = path.join(base, 'dest');
+      fs.mkdirSync(dest, { recursive: true });
+      fs.symlinkSync(outside, path.join(dest, 'Episodic'), process.platform === 'win32' ? 'junction' : 'dir');
+
+      await assert.rejects(() => backup.restoreSnapshot({ snapshotDir, dest, force: true }), /symbolic link/);
+      assert.equal(fs.readFileSync(sentinel, 'utf8'), 'SENTINEL', 'a force-restore must never write through a symlink outside dest');
+
+      // A symlinked target FILE is refused too.
+      fs.rmSync(path.join(dest, 'Episodic'), { recursive: true, force: true });
+      fs.mkdirSync(path.join(dest, 'Episodic'), { recursive: true });
+      fs.symlinkSync(sentinel, path.join(dest, 'Episodic', '2026-12-20.jsonl'));
+      await assert.rejects(() => backup.restoreSnapshot({ snapshotDir, dest, force: true }), /symbolic link/);
+      assert.equal(fs.readFileSync(sentinel, 'utf8'), 'SENTINEL');
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('skips .git inside the vault so history and tokenized remotes never enter a snapshot', async () => {
+    const base = tmpBase();
+    try {
+      const vault = path.join(base, 'vault');
+      fs.mkdirSync(path.join(vault, '.git'), { recursive: true });
+      fs.writeFileSync(path.join(vault, '.git', 'config'), '[remote "origin"]\n\turl = https://user:token@example.invalid/vault.git\n');
+      fs.writeFileSync(path.join(vault, 'Kanban.json'), '{"cards":[]}\n');
+      const { snapshotDir } = await backup.createBackup({ vaultRoot: vault, backupRoot: path.join(base, 'backups') });
+      const manifest = JSON.parse(fs.readFileSync(path.join(snapshotDir, 'manifest.json'), 'utf8'));
+      assert.equal(manifest.files.some((f) => f.path.startsWith('.git')), false, '.git must not be snapshotted');
+      assert.equal(fs.existsSync(path.join(snapshotDir, '.git')), false);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('assertSafeRelPath rejects colon paths (Windows alternate data streams)', () => {
+    assert.throws(() => backup.assertSafeRelPath('Episodic/stream:name.jsonl'), /unsafe manifest path/);
+    assert.equal(backup.assertSafeRelPath('ok/file.jsonl'), 'ok/file.jsonl');
+  });
+
+  it('statusBackup orders same-second numeric suffixes numerically (latest is -10, not -2)', () => {
+    const base = tmpBase();
+    try {
+      const backups = path.join(base, 'backups');
+      for (const name of ['vault-20261220T134530Z', 'vault-20261220T134530Z-2', 'vault-20261220T134530Z-10']) {
+        fs.mkdirSync(path.join(backups, name), { recursive: true });
+      }
+      const st = backup.statusBackup({ backupRoot: backups });
+      assert.equal(path.basename(st.latest), 'vault-20261220T134530Z-10');
+      assert.deepEqual(st.snapshots, ['vault-20261220T134530Z', 'vault-20261220T134530Z-2', 'vault-20261220T134530Z-10']);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('main returns usage 64 for missing/conflicting commands and 1 for an unverifiable snapshot', async () => {
+    const base = tmpBase();
+    const io = { out: () => {}, err: () => {} };
+    try {
+      assert.equal(await backup.main([], io), 64);
+      assert.equal(await backup.main(['--restore', 'x'], io), 64, '--restore without --dest is usage');
+      assert.equal(await backup.main(['--verify', '--status'], io), 64, 'a flag cannot be consumed as a value');
+      assert.equal(await backup.main(['--verify', path.join(base, 'nope')], io), 1, 'unverifiable snapshot exits 1');
+      assert.equal(await backup.main(['--create', '--out', path.join(base, 'b')], io), 0);
+      assert.equal(await backup.main(['--status', '--out', path.join(base, 'b')], io), 0);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+});

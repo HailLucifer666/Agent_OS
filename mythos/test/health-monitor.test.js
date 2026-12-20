@@ -223,11 +223,85 @@ describe('#227 main() over a real socket', () => {
 
       const usage = await hm.main(['--bogus'], io);
       assert.equal(usage, 64);
+      const missing = await hm.main(['--interval', '--once'], io);
+      assert.equal(missing, 64, 'a flag consumed as a missing option value is a usage error');
     } finally {
       await close(server);
       if (prevWarn === undefined) delete process.env.MYTHOS_DISK_WARN_PCT; else process.env.MYTHOS_DISK_WARN_PCT = prevWarn;
       if (prevCrit === undefined) delete process.env.MYTHOS_DISK_CRIT_PCT; else process.env.MYTHOS_DISK_CRIT_PCT = prevCrit;
       fs.rmSync(base, { recursive: true, force: true });
     }
+  });
+});
+
+describe('#227 review fixes (PORT precedence, single-evaluation transitions, threshold validation)', () => {
+  it('defaultHealthUrl mirrors the server precedence: MYTHOS_PORT, then Render-injected PORT, then 4478', () => {
+    assert.equal(hm.defaultHealthUrl({}), 'http://127.0.0.1:4478/health');
+    assert.equal(hm.defaultHealthUrl({ PORT: '10000' }), 'http://127.0.0.1:10000/health',
+      'Render injects only PORT into the monitor process');
+    assert.equal(hm.defaultHealthUrl({ MYTHOS_PORT: '5000', PORT: '10000' }), 'http://127.0.0.1:5000/health',
+      'MYTHOS_PORT must win, matching src/main.js');
+  });
+
+  it('runOnce without --url finds /health on an injected PORT', async () => {
+    let seenUrl = null;
+    const fetchImpl = async (url) => { seenUrl = url; return { ok: true, status: 200, json: async () => ({ ok: true, uptime: 1, authRequired: false }) }; };
+    const result = await hm.runOnce({ env: { PORT: '12345' }, fetchImpl, statfsImpl: STATFS_50, vaultRoot: os.tmpdir() });
+    assert.equal(seenUrl, 'http://127.0.0.1:12345/health');
+    assert.equal(result.ok, true);
+  });
+
+  it('decideWebhook alerts once, suppresses repeats, fires on change and on recovery', () => {
+    const r = (alerts) => ({ alerts });
+    const warn = { kind: 'disk-warn', severity: 'warning' };
+    const crit = { kind: 'disk-critical', severity: 'critical' };
+    assert.equal(hm.decideWebhook(null, r([])).action, 'none');
+    assert.equal(hm.decideWebhook(null, r([warn])).action, 'alert');
+    assert.equal(hm.decideWebhook('disk-warn:warning', r([warn])).action, 'none');
+    assert.equal(hm.decideWebhook('disk-warn:warning', r([crit])).action, 'changed');
+    assert.equal(hm.decideWebhook('disk-critical:critical', r([])).action, 'recovered');
+    assert.equal(hm.decideWebhook('', r([])).action, 'none');
+  });
+
+  it('evaluateDisk treats unreadable free bytes as unknown, never ok', () => {
+    const unknown = hm.evaluateDisk({ totalBytes: 1000, freeBytes: NaN, warnPct: 80, critPct: 90 });
+    assert.equal(unknown.status, 'unknown');
+    assert.equal(unknown.alerts[0].kind, 'disk-unknown');
+  });
+
+  it('resolveThresholds swaps an inverted pair with a warning and warns on invalid env values', () => {
+    const swapped = hm.resolveThresholds({ MYTHOS_DISK_WARN_PCT: '95', MYTHOS_DISK_CRIT_PCT: '80' });
+    assert.equal(swapped.warnPct, 80);
+    assert.equal(swapped.critPct, 95);
+    assert.ok(swapped.warnings.some((w) => /swapped/.test(w)));
+    const bad = hm.resolveThresholds({ MYTHOS_DISK_WARN_PCT: '80%', MYTHOS_DISK_CRIT_PCT: '95' });
+    assert.equal(bad.warnPct, 80);
+    assert.ok(bad.warnings.some((w) => /MYTHOS_DISK_WARN_PCT/.test(w)));
+    const clean = hm.resolveThresholds({});
+    assert.deepEqual(clean.warnings, []);
+    assert.equal(clean.warnPct, 80);
+    assert.equal(clean.critPct, 90);
+  });
+
+  it('runOnce carries threshold warnings in its JSON line', async () => {
+    const { impl } = fakeFetch();
+    const result = await hm.runOnce({
+      env: { MYTHOS_DISK_WARN_PCT: 'wat' }, fetchImpl: impl, statfsImpl: STATFS_50,
+      vaultRoot: os.tmpdir(), healthUrl: 'http://127.0.0.1:1/health', webhookUrl: '',
+    });
+    assert.ok(Array.isArray(result.warnings));
+    assert.ok(result.warnings.some((w) => /MYTHOS_DISK_WARN_PCT/.test(w)));
+  });
+
+  it('a non-2xx webhook response is reported as posted:true, ok:false without hiding the alert', async () => {
+    const { impl } = fakeFetch({ webhook: { status: 500 } });
+    const r2 = await hm.runOnce({
+      env: {}, fetchImpl: impl, statfsImpl: () => ({ bsize: 4096, blocks: 1000, bfree: 1, bavail: 1 }),
+      vaultRoot: os.tmpdir(), healthUrl: 'http://127.0.0.1:1/health', webhookUrl: 'http://hooks.invalid/x',
+    });
+    assert.equal(r2.classification, 'critical');
+    assert.equal(r2.webhook.posted, true);
+    assert.equal(r2.webhook.ok, false);
+    assert.equal(r2.webhook.status, 500);
   });
 });

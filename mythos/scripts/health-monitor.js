@@ -8,8 +8,8 @@
 // operator noticing. This script is the external probe: it polls /health,
 // measures the filesystem that holds the vault, and emits one JSON summary
 // line per tick (suitable for the platform log/metrics pipeline) plus an
-// optional generic JSON POST to MYTHOS_ALERT_WEBHOOK_URL when something is
-// wrong. It is deliberately an EXTERNAL process, not a server route: it keeps
+// optional generic JSON POST to MYTHOS_ALERT_WEBHOOK_URL when something
+// changes. It is deliberately an EXTERNAL process, not a server route: it keeps
 // the server's file-size ratchet untouched and works even when the server is
 // the thing that is down.
 //
@@ -19,20 +19,21 @@
 //   node scripts/health-monitor.js --once --url http://127.0.0.1:4478/health --vault ./vault
 //
 // ENV (all optional; CLI flags win):
-//   MYTHOS_HEALTH_URL        default http://127.0.0.1:${MYTHOS_PORT || 4478}/health
+//   MYTHOS_HEALTH_URL        default http://127.0.0.1:${MYTHOS_PORT || PORT || 4478}/health
+//                            (same port precedence as src/main.js and the Docker HEALTHCHECK)
 //   MYTHOS_VAULT_ROOT        default <mythos>/vault (same rule as vault-backup.js)
 //   MYTHOS_DISK_WARN_PCT     default 80  (percent of the volume used)
-//   MYTHOS_DISK_CRIT_PCT     default 90
+//   MYTHOS_DISK_CRIT_PCT     default 90  (must be >= WARN; swapped with a warning if not)
 //   MYTHOS_ALERT_WEBHOOK_URL generic webhook: receives {text, alerts, ts, health, disk}
 //
 // EXIT CODES (--once, and each tick's evaluation):
 //   0 healthy · 2 warning only (disk >= warn) · 1 critical (unreachable, /health
-//   not ok, disk >= crit, or the vault root is missing)
+//   not ok, disk >= crit, or the vault root is missing) · 64 usage
 //
-// In --interval mode alerts are POSTed on state transitions (a new alert key
-// set) rather than every tick, so a flapping-free ongoing disk warning does not
-// page every minute; the JSON line is still printed every tick. SIGINT/SIGTERM
-// stop the loop cleanly.
+// In --interval mode each tick is evaluated ONCE; the webhook is POSTed only
+// when the alert state changes (first alert, changed alert set, or recovery to
+// healthy), not every tick. The JSON line is printed every tick. SIGINT/SIGTERM
+// stop the loop cleanly (including while a tick is in flight).
 
 const fs = require('fs');
 const path = require('path');
@@ -40,7 +41,9 @@ const path = require('path');
 const MYTHOS_DIR = path.resolve(__dirname, '..');
 
 function defaultHealthUrl(env = process.env) {
-  const port = env.MYTHOS_PORT || '4478';
+  // Mirror src/main.js: MYTHOS_PORT wins; an injected PORT is promoted only when
+  // MYTHOS_PORT is unset. Render injects PORT, so a monitor process sees only PORT.
+  const port = env.MYTHOS_PORT || env.PORT || '4478';
   return `http://127.0.0.1:${port}/health`;
 }
 
@@ -55,8 +58,28 @@ function readPct(value, fallback) {
   return Number.isFinite(n) && n > 0 && n <= 100 ? n : fallback;
 }
 
+function resolveThresholds(env = process.env) {
+  const warnings = [];
+  const parse = (raw, fallback, name) => {
+    if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0 || n > 100) {
+      warnings.push(`${name} is not a percentage in (0,100]: ${JSON.stringify(raw)} — using ${fallback}`);
+      return fallback;
+    }
+    return n;
+  };
+  let warnPct = parse(env.MYTHOS_DISK_WARN_PCT, 80, 'MYTHOS_DISK_WARN_PCT');
+  let critPct = parse(env.MYTHOS_DISK_CRIT_PCT, 90, 'MYTHOS_DISK_CRIT_PCT');
+  if (critPct < warnPct) {
+    warnings.push(`MYTHOS_DISK_CRIT_PCT ${critPct} < MYTHOS_DISK_WARN_PCT ${warnPct} — swapped`);
+    const t = warnPct; warnPct = critPct; critPct = t;
+  }
+  return { warnPct, critPct, warnings };
+}
+
 function evaluateDisk({ totalBytes, freeBytes, warnPct, critPct }) {
-  if (!Number.isFinite(totalBytes) || totalBytes <= 0) {
+  if (!Number.isFinite(totalBytes) || totalBytes <= 0 || !Number.isFinite(freeBytes) || freeBytes < 0) {
     return { usedPct: null, status: 'unknown', alerts: [{ kind: 'disk-unknown', severity: 'warning', message: 'disk usage could not be read' }] };
   }
   const usedBytes = Math.max(0, totalBytes - freeBytes);
@@ -86,7 +109,8 @@ function diskUsageFor(vaultRoot, statfs) {
   const totalBytes = Number(s.blocks) * bsize;
   // bavail is the space unprivileged users may use; on the vault's own volume
   // that is the honest free figure (bfree counts root-reserved blocks too).
-  const freeBytes = Number(s.bavail != null ? s.bavail : s.bfree) * bsize;
+  const freeRaw = s.bavail != null ? s.bavail : s.bfree;
+  const freeBytes = freeRaw == null ? NaN : Number(freeRaw) * bsize;
   return { totalBytes, freeBytes, missing: false };
 }
 
@@ -127,6 +151,45 @@ async function postAlert(webhookUrl, payload, { fetchImpl = globalThis.fetch, ti
   }
 }
 
+function alertKeyOf(alerts) {
+  return (alerts || []).map((a) => `${a.kind}:${a.severity}`).sort().join(',');
+}
+
+// Pure transition rule for --interval mode: given the previous tick's alert key
+// and the current result, decide whether a webhook payload is due.
+//   'alert'     first non-empty alert state
+//   'changed'   a different non-empty alert set
+//   'recovered' alerts cleared
+//   'none'      unchanged
+function decideWebhook(prevKey, result) {
+  const key = alertKeyOf(result.alerts);
+  if (key === prevKey) return { key, action: 'none' };
+  if (key !== '') return { key, action: prevKey === null ? 'alert' : 'changed' };
+  if (prevKey) return { key, action: 'recovered' };
+  return { key, action: 'none' };
+}
+
+function alertPayload(result) {
+  return {
+    text: `MYTHOS ${result.classification}: ${result.alerts.map((a) => a.message).join('; ')}`,
+    alerts: result.alerts,
+    ts: result.ts,
+    health: result.health,
+    disk: result.disk,
+  };
+}
+
+function recoveryPayload(result) {
+  return {
+    text: `MYTHOS recovered: health ok, disk ${result.disk && result.disk.usedPct != null ? result.disk.usedPct + '% used' : 'unknown'}`,
+    recovered: true,
+    alerts: [],
+    ts: result.ts,
+    health: result.health,
+    disk: result.disk,
+  };
+}
+
 async function runOnce(opts = {}) {
   const env = opts.env || process.env;
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
@@ -134,8 +197,9 @@ async function runOnce(opts = {}) {
   const now = opts.now || new Date();
   const healthUrl = opts.healthUrl || env.MYTHOS_HEALTH_URL || defaultHealthUrl(env);
   const vaultRoot = path.resolve(opts.vaultRoot || resolveVaultRoot(env));
-  const warnPct = readPct(opts.warnPct != null ? opts.warnPct : env.MYTHOS_DISK_WARN_PCT, 80);
-  const critPct = readPct(opts.critPct != null ? opts.critPct : env.MYTHOS_DISK_CRIT_PCT, 90);
+  const resolved = resolveThresholds(env);
+  const warnPct = opts.warnPct != null ? readPct(opts.warnPct, resolved.warnPct) : resolved.warnPct;
+  const critPct = opts.critPct != null ? readPct(opts.critPct, resolved.critPct) : resolved.critPct;
   const webhookUrl = opts.webhookUrl != null ? opts.webhookUrl : (env.MYTHOS_ALERT_WEBHOOK_URL || '');
 
   const health = await probeHealth(healthUrl, { fetchImpl, timeoutMs: opts.timeoutMs || 5000 });
@@ -149,7 +213,6 @@ async function runOnce(opts = {}) {
   }
 
   let disk = null;
-  let classification = 'critical';
   try {
     const usage = diskUsageFor(vaultRoot, statfs);
     if (usage.missing) {
@@ -172,6 +235,7 @@ async function runOnce(opts = {}) {
     alerts.push({ kind: 'disk-unreadable', severity: 'warning', message: `disk usage check failed: ${err.message}` });
   }
 
+  let classification;
   if (alerts.some((a) => a.severity === 'critical')) classification = 'critical';
   else if (alerts.length > 0) classification = 'warning';
   else classification = 'ok';
@@ -185,47 +249,52 @@ async function runOnce(opts = {}) {
     disk,
     alerts,
   };
+  if (resolved.warnings.length > 0) result.warnings = resolved.warnings;
   if (alerts.length > 0 && webhookUrl) {
-    result.webhook = await postAlert(webhookUrl, {
-      text: `MYTHOS ${classification}: ${alerts.map((a) => a.message).join('; ')}`,
-      alerts,
-      ts: result.ts,
-      health: result.health,
-      disk: result.disk,
-    }, { fetchImpl, timeoutMs: opts.timeoutMs || 5000 });
+    result.webhook = await postAlert(webhookUrl, alertPayload(result), { fetchImpl, timeoutMs: opts.timeoutMs || 5000 });
   }
   return result;
 }
 
 function parseArgs(argv) {
   const args = { interval: null, once: false };
+  const need = (i, flag) => {
+    const v = argv[i + 1];
+    if (v === undefined || String(v).startsWith('--')) { args.error = `missing value for ${flag}`; return null; }
+    return v;
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--once') args.once = true;
-    else if (a === '--interval') { args.interval = Number(argv[i + 1]); i += 1; }
-    else if (a === '--url') { args.url = argv[i + 1]; i += 1; }
-    else if (a === '--vault') { args.vault = argv[i + 1]; i += 1; }
-    else if (a === '--webhook') { args.webhook = argv[i + 1]; i += 1; }
+    else if (a === '--interval') { const v = need(i, a); if (v == null) break; args.interval = Number(v); i += 1; }
+    else if (a === '--url') { const v = need(i, a); if (v == null) break; args.url = v; i += 1; }
+    else if (a === '--vault') { const v = need(i, a); if (v == null) break; args.vault = v; i += 1; }
+    else if (a === '--webhook') { const v = need(i, a); if (v == null) break; args.webhook = v; i += 1; }
   }
   return args;
 }
 
+const USAGE = 'usage: node scripts/health-monitor.js --once | --interval <seconds> [--url <healthUrl>] [--vault <dir>] [--webhook <url>]';
+
 async function main(argv = process.argv.slice(2), io = { out: (s) => process.stdout.write(s + '\n'), err: (s) => process.stderr.write(s + '\n') }) {
   const args = parseArgs(argv);
+  if (args.error) { io.err(`${args.error}\n${USAGE}`); return 64; }
   const opts = {
     healthUrl: args.url,
     vaultRoot: args.vault,
     webhookUrl: args.webhook,
   };
-  if (!args.once && !(Number.isFinite(args.interval) && args.interval > 0)) {
-    io.err('usage: node scripts/health-monitor.js --once | --interval <seconds> [--url <healthUrl>] [--vault <dir>] [--webhook <url>]');
+  const intervalMode = Number.isFinite(args.interval) && args.interval > 0;
+  if (!args.once && !intervalMode) {
+    io.err(USAGE);
     return 64;
   }
-  if (args.once || !(Number.isFinite(args.interval) && args.interval > 0)) {
+  if (args.once || !intervalMode) {
     const result = await runOnce(opts);
     io.out(JSON.stringify(result));
     return result.exitCode;
   }
+  const webhookUrl = opts.webhookUrl != null ? opts.webhookUrl : (process.env.MYTHOS_ALERT_WEBHOOK_URL || '');
   let lastKey = null;
   let stopped = false;
   let wake = null;
@@ -233,17 +302,17 @@ async function main(argv = process.argv.slice(2), io = { out: (s) => process.std
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   while (!stopped) {
-    // First evaluate without a webhook so the state key is known, then post
-    // only when the alert key set changed since the previous tick (including
-    // the first tick). runOnce's webhook is therefore driven by the loop.
-    const probe = await runOnce({ ...opts, webhookUrl: '' });
-    const key = probe.alerts.map((a) => `${a.kind}:${a.severity}`).sort().join(',');
-    const shouldAlert = probe.alerts.length > 0 && key !== lastKey;
-    const result = shouldAlert
-      ? await runOnce(opts)
-      : probe;
-    lastKey = key;
+    // One evaluation per tick: no re-probe between the state key and the post.
+    const result = await runOnce({ ...opts, webhookUrl: '' });
+    const decision = decideWebhook(lastKey, result);
+    if (webhookUrl && (decision.action === 'alert' || decision.action === 'changed')) {
+      result.webhook = await postAlert(webhookUrl, alertPayload(result));
+    } else if (webhookUrl && decision.action === 'recovered') {
+      result.webhook = await postAlert(webhookUrl, recoveryPayload(result));
+    }
+    lastKey = decision.key;
     io.out(JSON.stringify(result));
+    if (stopped) break;
     await new Promise((resolve) => {
       const timer = setTimeout(() => { wake = null; resolve(); }, args.interval * 1000);
       wake = () => { clearTimeout(timer); wake = null; resolve(); };
@@ -258,5 +327,5 @@ if (require.main === module) {
 
 module.exports = {
   runOnce, probeHealth, postAlert, evaluateDisk, diskUsageFor, defaultHealthUrl,
-  resolveVaultRoot, readPct, parseArgs, main,
+  resolveVaultRoot, readPct, resolveThresholds, decideWebhook, alertKeyOf, parseArgs, main,
 };
