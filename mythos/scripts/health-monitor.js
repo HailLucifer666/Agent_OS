@@ -18,10 +18,12 @@
 //   node scripts/health-monitor.js --interval 60
 //   node scripts/health-monitor.js --once --url http://127.0.0.1:4478/health --vault ./vault
 //
-// ENV (all optional; CLI flags win):
+// ENV (all optional; CLI flags win; main() also loads mythos/.env like src/main.js):
 //   MYTHOS_HEALTH_URL        default http://127.0.0.1:${MYTHOS_PORT || PORT || 4478}/health
 //                            (same port precedence as src/main.js and the Docker HEALTHCHECK)
-//   MYTHOS_VAULT_ROOT        default <mythos>/vault (same rule as vault-backup.js)
+//   MYTHOS_VAULT_ROOT        default <mythos>/vault; the packaged Electron app's vault is
+//                            <userData>/vault (%APPDATA%/MYTHOS/vault on Windows) — set
+//                            this variable (or pass --vault) to monitor a desktop install
 //   MYTHOS_DISK_WARN_PCT     default 80  (percent of the volume used)
 //   MYTHOS_DISK_CRIT_PCT     default 90  (must be >= WARN; swapped with a warning if not)
 //   MYTHOS_ALERT_WEBHOOK_URL generic webhook: receives {text, alerts, ts, health, disk}
@@ -39,6 +41,15 @@ const fs = require('fs');
 const path = require('path');
 
 const MYTHOS_DIR = path.resolve(__dirname, '..');
+const MAX_INTERVAL_SECONDS = 2147483; // setTimeout's 2^31-1 ms ceiling; larger values clamp to 1 ms (busy loop)
+
+// Load mythos/.env (if present) the same way src/main.js and vault-backup.js do.
+function loadDotEnv(envFile = path.join(MYTHOS_DIR, '.env')) {
+  try {
+    if (typeof process.loadEnvFile === 'function') process.loadEnvFile(envFile);
+    return true;
+  } catch (_) { return false; }
+}
 
 function defaultHealthUrl(env = process.env) {
   // Mirror src/main.js: MYTHOS_PORT wins; an injected PORT is promoted only when
@@ -277,8 +288,13 @@ function parseArgs(argv) {
 const USAGE = 'usage: node scripts/health-monitor.js --once | --interval <seconds> [--url <healthUrl>] [--vault <dir>] [--webhook <url>]';
 
 async function main(argv = process.argv.slice(2), io = { out: (s) => process.stdout.write(s + '\n'), err: (s) => process.stderr.write(s + '\n') }) {
+  loadDotEnv();
   const args = parseArgs(argv);
   if (args.error) { io.err(`${args.error}\n${USAGE}`); return 64; }
+  if (args.interval !== null && (!Number.isFinite(args.interval) || args.interval <= 0 || args.interval > MAX_INTERVAL_SECONDS)) {
+    io.err(`invalid --interval: must be seconds in (0, ${MAX_INTERVAL_SECONDS}]\n${USAGE}`);
+    return 64;
+  }
   const opts = {
     healthUrl: args.url,
     vaultRoot: args.vault,
@@ -328,4 +344,5 @@ if (require.main === module) {
 module.exports = {
   runOnce, probeHealth, postAlert, evaluateDisk, diskUsageFor, defaultHealthUrl,
   resolveVaultRoot, readPct, resolveThresholds, decideWebhook, alertKeyOf, parseArgs, main,
+  loadDotEnv, MAX_INTERVAL_SECONDS,
 };

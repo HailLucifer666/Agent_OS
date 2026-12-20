@@ -303,3 +303,55 @@ describe('#227 review fixes (containment, symlinks, .git, paths, usage)', () => 
     }
   });
 });
+
+describe('release-gate fixes: .env loading, manifest name hygiene, arg validation (2026-12-21)', () => {
+  it('loadDotEnv loads MYTHOS_VAULT_ROOT from a .env file so the CLI targets the configured vault', () => {
+    const base = tmpBase();
+    const realVault = path.join(base, 'realvault');
+    fs.mkdirSync(realVault);
+    const envFile = path.join(base, 'test.env');
+    fs.writeFileSync(envFile, `MYTHOS_VAULT_ROOT=${realVault}\n`);
+    const prev = process.env.MYTHOS_VAULT_ROOT;
+    delete process.env.MYTHOS_VAULT_ROOT;
+    try {
+      assert.equal(backup.loadDotEnv(envFile), true);
+      assert.equal(backup.resolveVaultRoot(), path.resolve(realVault),
+        'a MYTHOS_VAULT_ROOT set only in .env must be the vault the CLI backs up');
+    } finally {
+      if (prev === undefined) delete process.env.MYTHOS_VAULT_ROOT; else process.env.MYTHOS_VAULT_ROOT = prev;
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('assertSafeRelPath rejects Windows device names and trailing dot/space segments', () => {
+    for (const bad of ['CON', 'sub/AUX.txt', 'a/nul', 'COM1', 'lpt9.log', 'a/b.', 'a/b ', 'dir./x']) {
+      assert.throws(() => backup.assertSafeRelPath(bad), /unsafe manifest path/, bad);
+    }
+    for (const ok of ['Notes/a.md', 'Episodic/2026-12-20.json', 'a/console.txt', 'a/com10.txt']) {
+      assert.equal(backup.assertSafeRelPath(ok), ok);
+    }
+  });
+
+  it('main rejects stray positional arguments with usage exit 64', async () => {
+    const out = []; const err = [];
+    const code = await backup.main(['--status', 'extra'], { out: (s) => out.push(s), err: (s) => err.push(s) });
+    assert.equal(code, 64);
+    assert.match(err.join(' '), /unexpected argument: extra/);
+    assert.equal(out.length, 0);
+  });
+
+  it('--status prints the resolved vaultRoot beside backupRoot', async () => {
+    const base = tmpBase();
+    const prev = process.env.MYTHOS_VAULT_ROOT;
+    process.env.MYTHOS_VAULT_ROOT = base;
+    const out = [];
+    try {
+      const code = await backup.main(['--status', '--out', path.join(base, 'out')], { out: (s) => out.push(s), err: () => {} });
+      assert.equal(code, 0);
+      assert.equal(JSON.parse(out[0]).vaultRoot, path.resolve(base));
+    } finally {
+      if (prev === undefined) delete process.env.MYTHOS_VAULT_ROOT; else process.env.MYTHOS_VAULT_ROOT = prev;
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+});

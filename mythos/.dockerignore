@@ -23,6 +23,13 @@ node_modules/
 vault/
 vault_test_audit_*/
 
+# local Python tooling — .env.example's BYO edge-tts setup creates a venv here.
+# A local docker build must never bake an LGPLv3 edge-tts install or bytecode
+# into the image (release-gate MEDIUM-1, 2026-12-21).
+.venv/
+__pycache__/
+*.pyc
+
 # knowledge-graph build artifact (regenerable via scripts/graphify.js)
 .graph-data.json
 

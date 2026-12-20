@@ -382,6 +382,10 @@ describe('F4 · .dockerignore keeps local builds from baking secrets and junk', 
     }
     assert.ok(list.includes('**/*.log') || list.includes('*.log'),
       '.dockerignore must exclude log files (audit/probe logs never belong in the image)');
+    for (const e of ['.venv/', '__pycache__/', '*.pyc']) {
+      assert.ok(list.includes(e),
+        `.dockerignore must exclude ${e} (release-gate MEDIUM-1: a local edge-tts venv/bytecode must not enter the image)`);
+    }
   });
 });
 

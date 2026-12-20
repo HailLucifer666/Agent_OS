@@ -61,6 +61,10 @@ jobs:
   # exact tag/commit being released; publish waits on it via `needs: test`.
   test:
     runs-on: windows-latest
+    # Only publish needs to create a release/upload assets; this job runs npm ci
+    # with lifecycle scripts and the full suite, so it stays read-only (release-gate LOW-1).
+    permissions:
+      contents: read
     defaults: { run: { working-directory: mythos } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

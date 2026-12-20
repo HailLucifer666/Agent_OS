@@ -106,3 +106,16 @@ describe('dependency and deploy policy (#214)', () => {
     assert.doesNotMatch(codeOnly(text), /^\s*autoDeploy:\s*true\s*$/m, 'autoDeploy: true would ship untested main pushes');
   });
 });
+
+describe('release.yml job permissions (release-gate LOW-1, 2026-12-21)', () => {
+  test('the test job is read-only; only the workflow-level publish grant keeps contents: write', () => {
+    const code = codeOnly(read(RELEASE));
+    const testBlock = /\n  test:\n([\s\S]*?)(?=\n  publish:)/.exec(code);
+    assert.ok(testBlock, 'release.yml must define a test job before publish');
+    assert.match(testBlock[1], /\n\s+permissions:\n\s+contents:\s+read\s*(?:\n|$)/,
+      'the test job runs npm ci lifecycle scripts + the full suite; it must override to contents: read');
+    assert.doesNotMatch(testBlock[1], /contents:\s*write/, 'the test job must not inherit contents: write');
+    assert.match(code, /\npermissions:\n(?:[ \t]+[^\n]*\n)*?[ \t]+contents:\s+write/,
+      'the workflow-level contents: write grant for publish must remain');
+  });
+});

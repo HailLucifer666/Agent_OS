@@ -305,3 +305,30 @@ describe('#227 review fixes (PORT precedence, single-evaluation transitions, thr
     assert.equal(r2.webhook.status, 500);
   });
 });
+
+describe('release-gate fixes: .env loading and --interval bound (2026-12-21)', () => {
+  it('loadDotEnv loads MYTHOS_VAULT_ROOT and resolveVaultRoot follows it', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mythos-hm-env-'));
+    const vault = path.join(base, 'realvault');
+    fs.mkdirSync(vault);
+    const envFile = path.join(base, 'test.env');
+    fs.writeFileSync(envFile, `MYTHOS_VAULT_ROOT=${vault}\n`);
+    const prev = process.env.MYTHOS_VAULT_ROOT;
+    delete process.env.MYTHOS_VAULT_ROOT;
+    try {
+      assert.equal(hm.loadDotEnv(envFile), true);
+      assert.equal(hm.resolveVaultRoot(), path.resolve(vault));
+    } finally {
+      if (prev === undefined) delete process.env.MYTHOS_VAULT_ROOT; else process.env.MYTHOS_VAULT_ROOT = prev;
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('main rejects --interval values above the setTimeout ceiling or non-positive with 64', async () => {
+    const io = { out: () => {}, err: () => {} };
+    assert.equal(hm.MAX_INTERVAL_SECONDS, 2147483);
+    for (const bad of ['2147484', '3000000', '0', '-5', 'abc']) {
+      assert.equal(await hm.main(['--interval', bad], io), 64, `--interval ${bad} must be a usage error`);
+    }
+  });
+});

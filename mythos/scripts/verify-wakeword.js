@@ -157,7 +157,7 @@ function startStaticServer(harnessHtmlPath, instrumentedWakewordJs) {
       else if (url.pathname.startsWith('/models/wakeword/')) {
         const name = path.basename(url.pathname);
         if (REQUIRED_MODELS.includes(name)) filePath = path.join(MODELS_DIR, name);
-      else if (url.pathname === '/vendor-versions') {
+      } else if (url.pathname === '/vendor-versions') {
         // Version-keyed ORT mount (#176): wakeword.js learns the installed
         // version from this endpoint, exactly as the real server answers it.
         const ortVersion = JSON.parse(fs.readFileSync(path.join(ORT_DIST_DIR, '..', 'package.json'), 'utf8')).version;
