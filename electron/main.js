@@ -1372,8 +1372,8 @@ ipcMain.handle('mythos:install-update', async (event) => {
 });
 
 // WHY THIS DOWNLOADS AND INSTALLS NOW (operator, 2026-08-11), reversing the
-// "notify only, never auto-download" gate that CONTRIBUTING.md and
-// .github/workflows/release.yml still describe as the state of the world:
+// "notify only, never auto-download" gate that earlier docs described as the
+// state of the world (CONTRIBUTING.md now updated; release.yml already was):
 //
 // Every fix had to be shipped as a full manual installer run. The gate existed
 // because the build is unsigned, and the stated reasoning was that
