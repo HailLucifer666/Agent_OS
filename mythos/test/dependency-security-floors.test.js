@@ -109,6 +109,6 @@ test('#197 electron is at least 45.7.0 (root desktop shell runtime; Electron 45.
   assertFloor({ root: REPO_ROOT, name: 'electron', floor: '45.7.0' });
 });
 
-test('#176 onnxruntime-web is at least 1.31.1 (wake-word/silero WASM runtime served from node_modules via /vendor/onnxruntime)', () => {
+test('#176 onnxruntime-web is at least 1.31.1 (wake-word/silero WASM runtime served from node_modules via the version-keyed /vendor/onnxruntime@<version> mount)', () => {
   assertFloor({ root: MYTHOS_ROOT, name: 'onnxruntime-web', floor: '1.31.1' });
 });
