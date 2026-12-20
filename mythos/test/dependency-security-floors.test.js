@@ -23,6 +23,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const MYTHOS_ROOT = path.join(__dirname, '..');
@@ -55,13 +56,12 @@ function rangeMinimum(range) {
   return m[1];
 }
 
-function lockDependency(lockPath, name) {
+function lockDependency(lockPath, name, section) {
   const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
   const entry = lock.packages && lock.packages[`node_modules/${name}`];
   assert.ok(entry && entry.version, `${lockPath}: no resolved install of ${name}`);
   const rootPkg = lock.packages && lock.packages[''];
-  const declaredInLock = rootPkg && ((rootPkg.dependencies && rootPkg.dependencies[name])
-    || (rootPkg.devDependencies && rootPkg.devDependencies[name]));
+  const declaredInLock = rootPkg && rootPkg[section] && rootPkg[section][name];
   return { version: entry.version, declaredInLock };
 }
 
@@ -71,16 +71,18 @@ function installedVersion(root, name) {
   return pkg.version;
 }
 
-function assertFloor({ root, name, floor }) {
+function assertFloor({ root, name, floor, section = 'dependencies' }) {
   const manifestPath = path.join(root, 'package.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const manifestRange = (manifest.dependencies && manifest.dependencies[name])
-    || (manifest.devDependencies && manifest.devDependencies[name]);
-  assert.ok(manifestRange, `${manifestPath}: no declared dependency on ${name}`);
+  // Strict by section: a runtime floor must live in `dependencies`; moving a
+  // package to another section makes the floor FAIL rather than silently pass
+  // (devDependency callers must opt in explicitly via `section`).
+  const manifestRange = manifest[section] && manifest[section][name];
+  assert.ok(manifestRange, `${manifestPath}: no declared ${section} dependency on ${name}`);
 
-  const fromLock = lockDependency(path.join(root, 'package-lock.json'), name);
+  const fromLock = lockDependency(path.join(root, 'package-lock.json'), name, section);
   assert.equal(fromLock.declaredInLock, manifestRange,
-    `${name}: package.json declares ${manifestRange} but the lockfile root declares ${fromLock.declaredInLock} — lockfile is stale`);
+    `${name}: package.json declares ${section} ${manifestRange} but the lockfile root declares ${fromLock.declaredInLock} — lockfile is stale`);
   assertAtLeast(rangeMinimum(manifestRange), floor, `${name} (package.json range ${manifestRange})`);
 
   const fromInstall = installedVersion(root, name);
@@ -106,9 +108,37 @@ test('#177 @ghostery/adblocker-electron is at least 2.20.3 (root Electron depend
 });
 
 test('#197 electron is at least 45.7.0 (root desktop shell runtime; Electron 45.7 backports Chromium/V8/WebRTC fixes)', () => {
-  assertFloor({ root: REPO_ROOT, name: 'electron', floor: '45.7.0' });
+  assertFloor({ root: REPO_ROOT, name: 'electron', floor: '45.7.0', section: 'devDependencies' });
 });
 
 test('#176 onnxruntime-web is at least 1.31.1 (wake-word/silero WASM runtime served from node_modules via the version-keyed /vendor/onnxruntime@<version> mount)', () => {
   assertFloor({ root: MYTHOS_ROOT, name: 'onnxruntime-web', floor: '1.31.1' });
 });
+
+test('assertFloor is section-strict: a runtime floor moved to devDependencies fails (#197 review)', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mythos-floors-'));
+  try {
+    const lock = {
+      lockfileVersion: 3,
+      packages: {
+        '': { dependencies: { foo: '^1.0.0' }, devDependencies: { bar: '^1.0.0' } },
+        'node_modules/foo': { version: '1.0.0' },
+        'node_modules/bar': { version: '1.0.0' },
+      },
+    };
+    fs.writeFileSync(path.join(base, 'package.json'), JSON.stringify({ dependencies: { foo: '^1.0.0' }, devDependencies: { bar: '^1.0.0' } }));
+    fs.writeFileSync(path.join(base, 'package-lock.json'), JSON.stringify(lock));
+    for (const name of ['foo', 'bar']) {
+      fs.mkdirSync(path.join(base, 'node_modules', name), { recursive: true });
+      fs.writeFileSync(path.join(base, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
+    }
+    assert.doesNotThrow(() => assertFloor({ root: base, name: 'foo', floor: '1.0.0' }));
+    assert.doesNotThrow(() => assertFloor({ root: base, name: 'bar', floor: '1.0.0', section: 'devDependencies' }));
+    assert.throws(() => assertFloor({ root: base, name: 'bar', floor: '1.0.0' }), /no declared dependencies dependency on bar/);
+    assert.throws(() => assertFloor({ root: base, name: 'foo', floor: '1.0.0', section: 'devDependencies' }), /no declared devDependencies dependency on foo/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+module.exports = { assertFloor };
