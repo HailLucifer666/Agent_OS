@@ -142,6 +142,8 @@ function createServer(deps) {
   const config = deps.config;
   const logger = deps.logger;
   const memory = deps.memory;
+  // Issue #208: persist daily provider-quota counters in the vault (an absent/fake store stays in-memory).
+  spend.attachStore(memory && memory.fs, { bus });
   const goalsEffector = deps.goalsEffector;     // P7 effectors/goals.js — Goals.md surface
   const kanbanEffector = deps.kanbanEffector;    // P7 effectors/kanban.js
   const pipelineEffector = deps.pipelineEffector; // P7 effectors/pipeline.js
