@@ -153,15 +153,31 @@ describe('static asset delivery — compression + caching policy', () => {
     const installed = mpInstalledVersion();
     if (!installed) return; // vendor absent: the mount is not built; /vendor-versions answers null
     const res = await get(port, `/vendor/mediapipe@${installed}/vision_bundle.mjs`, { 'accept-encoding': 'gzip' });
-    if (res.status !== 200) return;
+    // Not a soft return: a package bump that renames/moves the bundle must FAIL
+    // here, because this is the test that exists to catch a broken bump.
+    assert.equal(res.status, 200, 'the versioned mediapipe bundle must be served — a missing/renamed bundle is a broken bump');
     assert.match(String(res.headers['cache-control'] || ''), /immutable/,
       'the gesture fileset must be cacheable across reloads without ever going stale');
     assert.equal(res.headers['content-encoding'], 'gzip');
   });
 
+  it('version-keyed mediapipe vendor mount serves the WASM runtime FilesetResolver loads (#194)', async () => {
+    const installed = mpInstalledVersion();
+    if (!installed) return; // vendor absent: same honest skip as the bundle test
+    // camera.js calls FilesetResolver.forVisionTasks(`${base}/wasm`), so the
+    // wasm files are as load-bearing as the bundle and must be test-pinned
+    // through the same versioned mount.
+    for (const file of ['wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm']) {
+      const res = await get(port, `/vendor/mediapipe@${installed}/${file}`, { 'accept-encoding': 'gzip' });
+      assert.equal(res.status, 200, `the versioned mount must serve ${file} — the gesture recognizer loads it from ${'/vendor/mediapipe@' + installed}/wasm`);
+      assert.match(String(res.headers['cache-control'] || ''), /immutable/,
+        `${file} must turn over with the version key (immutable)`);
+    }
+  });
+
   it('the unversioned /vendor/mediapipe prefix is retired (never vends mjs again)', async () => {
     const res = await get(port, '/vendor/mediapipe/vision_bundle.mjs', {});
-    if (res.status !== 200) return;
+    assert.notEqual(res.status, 500, 'the retired unversioned path must not error');
     assert.doesNotMatch(String(res.headers['content-type'] || ''), /javascript|ecmascript/,
       'the unversioned vendor URL must not vend the bundle — cached profiles must get the SPA shell, not silently stale bytes');
   });
