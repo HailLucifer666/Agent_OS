@@ -847,7 +847,7 @@ function createServer(deps) {
   //    HUNG every request — static had already set Content-Length to the RAW
   //    size, so the browser sat waiting for bytes that the shorter gzipped body
   //    never delivered. Precompressing sidesteps stream interception entirely.
-  //    No `compression` dep: this repo gates its dependency count (7, and
+  //    No `compression` dep: this repo gates its dependency count (9, and
   //    ROADMAP tracks growth as a regression).
   //    WASM/ONNX are deliberately NOT compressed here — they are 14.8 MB and
   //    3.6 MB, so holding gzipped copies in memory is a poor trade when the

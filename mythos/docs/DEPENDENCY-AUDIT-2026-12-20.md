@@ -7,11 +7,14 @@ and how it was verified. `npm audit fix --force` was deliberately **not** run �
 it proposes downgrades (electron-builder 25.1.0, exceljs 1.7.0) that are not
 fixes.
 
-## Reproduced baseline (base `35d254f4` + Phase 6 dependency PRs)
+## Reproduced baseline
 
-Measured with `npm audit --json` in each root on 2026-12-20:
+Measured with `npm audit --json` in each root on 2026-12-20. "Before" is
+`stabilization/phase-4-cua` (`35d254f4`); "after dependency PRs" is the Phase 6
+tree with #195/#196/#194/#177/#176/#197 merged, immediately before this
+branch's audit fixes.
 
-| Manifest | Before any Phase 6 work | After dependency PRs (#195/#196/#194/#177/#176/#197) |
+| Manifest | Before (`35d254f4`) | After dependency PRs (pre-#207 head) |
 |---|---|---|
 | root | 17: 1 critical, 3 high, 13 moderate | 16: 3 high, 13 moderate (cross-spawn critical still present) |
 | mythos | 20: 11 high, 9 moderate | 19: 10 high, 9 moderate (ws high cleared by #195) |
@@ -26,7 +29,8 @@ Measured with `npm audit --json` in each root on 2026-12-20:
      `brace-expansion` 1.1.21 -> 1.1.22 / 2.1.7 -> 2.1.8,
      `electron-builder` family 26.18.0 -> 26.18.1, `form-data`, `node-abi`,
      `sanitize-filename`, `tslib` patch bumps.
-   - mythos: `body-parser` 2.3.0 -> 2.4.0 (via express ^2.3.0), `qs` 6.16.0 ->
+   - mythos: `body-parser` 2.3.0 -> 2.4.0 (express 5.3.0 declares
+     `body-parser ^2.3.0`, so 2.4.0 resolves in range), `qs` 6.16.0 ->
      6.17.2, `protobufjs` 7.6.5 -> 7.6.6, `semver` 7.8.5 -> 7.8.6,
      `brace-expansion` 1.1.18 -> 1.1.22 / 2.1.4 -> 2.1.8.
 2. **Explicit `overrides` for the remaining fixable advisories** (the lock
@@ -34,8 +38,10 @@ Measured with `npm audit --json` in each root on 2026-12-20:
    - mythos `overrides`:
      - `sharp` `0.35.6` — fixes the libvips/libheif/librsvg CVEs
        (GHSA-f88m-g3jw-g9cj, GHSA-rgj7-g3m4-5g8c, GHSA-wq5f-xc86-pv6w). Now in
-       range for @huggingface/transformers ^0.35.4; the override also lifts the
-       nested sharp 0.34.5 under kokoro-js's transformers 3.8.1.
+       range for @huggingface/transformers ^0.35.4; the base tree carried sharp
+       0.34.5 and a nested 0.35.5 under @huggingface/transformers, and the
+       override unifies every copy (including kokoro-js's nested transformers
+       3.8.1) at 0.35.6.
      - `tar` `8.1.10` — fixes the node-tar extraction containment/DoS
        advisories (fixed only in 8.x, which the parent chain does not allow).
      - `unzipper` `0.12.5` — fixes the Zip Slip arbitrary write
@@ -69,6 +75,25 @@ Measured with `npm audit --json` in each root on 2026-12-20:
      `image-size` and `exceljs`/`pptxgenjs` constructors load.
    - `npm run dist` with the overrides builds the NSIS installer and passes
      `verify-package-contents` (tar 8.1.10 under electron-builder 26.18.1).
+
+### Unproven paths (accepted, flagged for follow-up)
+
+- `image-size` 1.x -> 2.4.0 under pptxgenjs is proven at require/constructor
+  and a real .pptx write without images, NOT through `pptxgenjs.addImage`
+  (the actual image-size call path; v2 changed exports). A follow-up test
+  should add an image to a deck or the override should be dropped if v2's API
+  proves incompatible.
+- `sharp` 0.35.6 under kokoro-js's transformers 3.8.1 is proven via
+  kokoro provider/worker tests and a direct PNG round-trip, not through the
+  transformers image pipeline.
+- `tar` 8.1.10 under electron-builder/node-gyp: the packaging run exercised
+  unzipper-based extraction; node-gyp source builds (never used — Electron
+  ships prebuilt) and the tar gzip path were not exercised.
+- The Docker image itself was never built (no Docker CLI on the authoring
+  machine); `--ignore-scripts` rests on reading onnxruntime-node's install
+  script (CUDA-only download on linux/x64) and a Windows `npm ci
+  --omit=dev --ignore-scripts` simulation. Follow-up: a CI `docker build` +
+  linux-musl `require('sharp'|'onnxruntime-node')` smoke.
 
 ## Result (measured after this branch)
 
