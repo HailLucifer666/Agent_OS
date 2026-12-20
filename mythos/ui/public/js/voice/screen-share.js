@@ -22,12 +22,18 @@
 // Cost is the reason every knob here is conservative. Every frame is a billed
 // image input on the operator's own key, and a capture loop is the easiest way
 // in this codebase to spend real money on nothing — so the default is 0.5 fps,
-// the loop stops the moment the session closes, and a frame is skipped whenever
-// the previous one hasn't finished encoding.
+// capture stops on a terminal Live close (disabled/no-key) or operator stop
+// (it deliberately survives a transient close for BUG-059 auto-reopen, and the
+// ws-state listener drops the rate back to base whenever the socket leaves
+// 'open' — BUG-489), and a frame is skipped whenever the previous one hasn't
+// finished encoding.
 
-import { sendMessage } from '../ws.js';
+import { sendMessage, onBroadcast, offBroadcast, onStateChange } from '../ws.js';
+import {
+  createScreenRate, clampScreenFps, clampBurstFps, clampBurstTailMs, fpsToIntervalMs,
+  DEFAULT_SCREEN_FPS, DEFAULT_BURST_FPS, DEFAULT_BURST_TAIL_MS,
+} from './screen-rate.js';
 
-const DEFAULT_FPS = 0.5;
 const DEFAULT_QUALITY = 0.6;
 
 // Downscale cap on the long edge. A 4K desktop encodes to a ~900KB JPEG that
@@ -42,8 +48,16 @@ export function createScreenShare({ onState } = {}) {
   let canvas = null;
   let timer = null;
   let encoding = false;
+  let rate = null;
+  let rateHandler = null;
+  let stateOff = null;
 
   function setState(s) { if (onState) onState(s); }
+
+  function reschedule(intervalMs) {
+    if (timer) { clearInterval(timer); timer = null; }
+    if (active) timer = setInterval(captureFrame, intervalMs);
+  }
 
   function releaseStream() {
     // getTracks().stop() is not optional bookkeeping: until every track is
@@ -100,7 +114,9 @@ export function createScreenShare({ onState } = {}) {
       return false;
     }
 
-    const fps = Number(opts.fps) > 0 ? Number(opts.fps) : DEFAULT_FPS;
+    const fps = clampScreenFps(opts.fps, DEFAULT_SCREEN_FPS);
+    const burstFps = clampBurstFps(opts.burstFps, DEFAULT_BURST_FPS);
+    const burstTailMs = clampBurstTailMs(opts.burstTailMs, DEFAULT_BURST_TAIL_MS);
     _quality = Number(opts.quality) > 0 ? Number(opts.quality) : DEFAULT_QUALITY;
 
     try {
@@ -136,8 +152,28 @@ export function createScreenShare({ onState } = {}) {
 
     canvas = document.createElement('canvas');
     active = true;
+    rate = createScreenRate({
+      baseFps: fps,
+      burstFps,
+      burstTailMs,
+      onFpsChange: (nextFps) => reschedule(fpsToIntervalMs(nextFps)),
+    });
+    // Slice 5: the server's desktop-tool burst announces its rate on this
+    // message. The rate controller clamps both numbers and runs its own tail
+    // fallback, so a lost stop message cannot leave capture at burst rate.
+    rateHandler = (msg) => { if (active && rate) rate.applyMessage(msg); };
+    onBroadcast('live-screen-rate', rateHandler);
+    // BUG-489 (reviewer finding, 2026-12-19): a dropped HUD socket loses the
+    // server's forced stop frame (a send on a closed socket goes nowhere) while
+    // BUG-059 auto-reopen keeps capture alive across the reconnect — so the
+    // renderer resets itself to base rate whenever the socket leaves 'open'.
+    // Without this a socket drop during a held desktop tool leaves capture at
+    // burst fps until a later tool's tail.
+    stateOff = onStateChange((ws) => {
+      if (ws && ws.state !== 'open' && rate) rate.applyMessage({ type: 'live-screen-rate', active: false });
+    });
     setState('sharing');
-    timer = setInterval(captureFrame, Math.round(1000 / fps));
+    reschedule(fpsToIntervalMs(rate.getFps()));
     return true;
   }
 
@@ -145,9 +181,12 @@ export function createScreenShare({ onState } = {}) {
     if (!active && !stream) return;
     active = false;
     if (timer) { clearInterval(timer); timer = null; }
+    if (rateHandler) { try { offBroadcast('live-screen-rate', rateHandler); } catch { /* ws gone */ } rateHandler = null; }
+    if (stateOff) { try { stateOff(); } catch { /* ws gone */ } stateOff = null; }
+    if (rate) { try { rate.stop(); } catch { /* already gone */ } rate = null; }
     releaseStream();
     setState('idle');
   }
 
-  return { start, stop, isActive: () => active };
+  return { start, stop, isActive: () => active, getFps: () => (rate ? rate.getFps() : null) };
 }

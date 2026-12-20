@@ -382,7 +382,7 @@ describe('while a confirmation dialog is open, no synthetic keystroke or click i
 
   test('pc-child: every input command is refused before it reaches the child; reading still works', async () => {
     inputInhibit.setInputInhibited(true);
-    for (const cmd of ['ui_type', 'ui_click', 'click_at', 'right_click_at', 'send_key', 'drag', 'scroll_at', 'submit_message', 'clear_focused_box', 'focus_message_box', 'new_document', 'diagnose_type', 'uia_pump_probe']) {
+    for (const cmd of ['ui_type', 'ui_click', 'click_at', 'right_click_at', 'send_key', 'drag', 'controls_click', 'scroll_at', 'submit_message', 'clear_focused_box', 'focus_message_box', 'new_document', 'diagnose_type', 'uia_pump_probe']) {
       const r = await pcChild.sendCommand({ cmd, text: 'x', key: 'space', x: 1, y: 1 });
       assert.equal(r.ok, false, cmd);
       assert.equal(r.error, inputInhibit.REFUSAL, cmd);

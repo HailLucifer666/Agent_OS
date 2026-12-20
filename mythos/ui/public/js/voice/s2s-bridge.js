@@ -981,7 +981,7 @@ export function createS2SBridge({ onState, onCaption, screenShare, sendMessageOv
       endAudioOutSuppression('server-interrupted');
     };
     onLiveStateMsg = (msg) => {
-      const s = msg && msg.state;
+      const s = msg && msg.state; const nonReopenable = s === 'closed' && (msg.reason === 'disabled' || msg.reason === 'no-key'); if (nonReopenable) stopScreenShare();
       // BUG-147: the server answered, so the "no answer" fallback must not fire.
       // Includes the BUG-146 already-open ack, which is the whole reason a click
       // on an already-open session now repaints anything.
@@ -1254,7 +1254,7 @@ export function createS2SBridge({ onState, onCaption, screenShare, sendMessageOv
       // No onState hook: the mic indicator reflects the VOICE session, and
       // letting a capture state write to it would misreport listening state.
       screenCapture = createScreenShare();
-      const ok = await screenCapture.start({ fps: screenShare.fps, quality: screenShare.quality });
+      const ok = await screenCapture.start({ fps: screenShare.fps, quality: screenShare.quality, burstFps: screenShare.burstFps, burstTailMs: screenShare.burstTailMs });
       if (!ok) screenCapture = null;
     } catch (err) {
       console.warn('[s2s] screen share unavailable:', err);

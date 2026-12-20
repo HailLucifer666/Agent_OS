@@ -170,6 +170,9 @@ function createLeash(deps) {
   var SESSION_GRANTABLE = {
     ui_click: 1, ui_type: 1,
     click_at: 1, send_key: 1, focus_window: 1,
+    // Slice 2 (2026-12-17): desktop_click is the numbered-controls twin of
+    // ui_click/click_at — same local click class, session-grantable like them.
+    desktop_click: 1,
     browser_click: 1, browser_type: 1, browser_fill_form: 1
   };
   // OPERATOR-PRESENT TRUST (2026-08-06, operator decision — safety-relevant,
@@ -217,6 +220,17 @@ function createLeash(deps) {
     browser_select_option: 1, browser_press_key: 1, browser_upload_file: 1,
     ui_click: 1, ui_type: 1, click_at: 1,
     see_and_click: 1, cua_click: 1,
+    // Phase 3 (2026-12-17): a double-click is in the click_at/cua_click class.
+    // cua_right_click and cua_drag are deliberately NOT here — they mirror
+    // right_click_at and drag, which were always confirm-gated; cua_scroll is
+    // T2 and auto-allows before this branch is reached.
+    cua_double_click: 1,
+    // Slice 2 (2026-12-17): clicking a numbered control from a fresh
+    // desktop_controls snapshot is the ui_click/click_at class — local,
+    // reversible, addressed to one control in one named window. Operator
+    // present only; the autonomous loop (no connectionId) still confirms at the
+    // default AUTONOMOUS_MAX_TIER=2, as it does for ui_click/click_at.
+    desktop_click: 1,
     close_window: 1
   };
 

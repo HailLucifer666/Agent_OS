@@ -580,6 +580,7 @@ const NOT_WINDOW_INPUT = {
   media_key: 'a media key (play/pause, next, volume) goes to the media session, not to the window with the keyboard',
   media_status: 'reads the media session; the only match is a WinRT stream read\'s .Invoke(), which is not input',
   close_window: 'sends WM_CLOSE through SendMessageTimeout — it asks one window to close and types, clicks and presses nothing (found by the broadened scan, 2026-09-30)',
+  controls_snapshot: 'read-only UIA walk for desktop_controls; the scan matches IsTogglePatternAvailableProperty — a property read, not an invoke, and no input is sent',
 };
 
 function injectingArms() {
@@ -623,10 +624,32 @@ describe('forward guards', () => {
   });
 
   test('every desktop input tool the prompt covers maps to a gated command, and is a real tool', () => {
-    for (const name of ['ui_type', 'ui_click', 'click_at', 'right_click_at', 'scroll_at', 'drag', 'send_key', 'see_and_click', 'cua_click']) {
+    const cuaTools = ['cua_click', 'cua_double_click', 'cua_right_click', 'cua_drag', 'cua_scroll'];
+    for (const name of ['ui_type', 'ui_click', 'click_at', 'right_click_at', 'scroll_at', 'drag', 'send_key', 'see_and_click', ...cuaTools]) {
       assert.ok(Object.prototype.hasOwnProperty.call(inputTarget.SHAPES, name), name + ' has a prompt shape');
       assert.ok(TIER_TABLE[name] !== undefined, name + ' is a real tool');
-      for (const args of (name === 'cua_click' ? [{ pid: 5 }] : [{}, { pid: 5 }])) assert.ok(GUARDED.includes(inputTarget.SHAPES[name](args).cmd), name + ' -> ' + inputTarget.SHAPES[name](args).cmd);
+      // cua-driver tools are pid-addressed: with no pid their shape is null
+      // (the prompt reports it cannot check), and the adapter's own door refuses.
+      for (const args of (cuaTools.includes(name) ? [{ pid: 5 }] : [{}, { pid: 5 }])) assert.ok(GUARDED.includes(inputTarget.SHAPES[name](args).cmd), name + ' -> ' + inputTarget.SHAPES[name](args).cmd);
+    }
+    for (const name of cuaTools) {
+      assert.equal(inputTarget.SHAPES[name]({}), null, name + ' must not silently judge the foreground with no pid');
+    }
+  });
+
+  test('desktop_click resolves a live snapshot to a gated controls_click command, and refuses a missing one', () => {
+    assert.ok(Object.prototype.hasOwnProperty.call(inputTarget.SHAPES, 'desktop_click'), 'desktop_click has a prompt shape');
+    assert.ok(TIER_TABLE.desktop_click !== undefined, 'desktop_click is a real tool');
+    assert.equal(inputTarget.SHAPES.desktop_click({}), null, 'no snapshot -> nothing true to show the operator');
+    const snapshots = require('../src/core/effectors/desktop-snapshot');
+    snapshots.clear();
+    try {
+      snapshots.record({ id: 'gate-test-snapshot', window: { pid: 4242, hwnd: 1234, title: 'Target' }, controls: [] });
+      const shape = inputTarget.SHAPES.desktop_click({ snapshot: 'gate-test-snapshot' });
+      assert.ok(GUARDED.includes(shape.cmd), 'desktop_click -> ' + shape.cmd);
+      assert.deepEqual(shape, { cmd: 'controls_click', pid: 4242, hwnd: 1234 });
+    } finally {
+      snapshots.clear();
     }
   });
 

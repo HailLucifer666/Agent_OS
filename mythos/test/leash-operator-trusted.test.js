@@ -58,7 +58,7 @@ const CONN = 'conn-operator';
 const TRUSTED = [
   'browser_click', 'browser_type', 'browser_fill_form', 'browser_select_option',
   'browser_press_key', 'browser_upload_file',
-  'ui_click', 'ui_type', 'click_at', 'see_and_click', 'cua_click',
+  'ui_click', 'ui_type', 'click_at', 'see_and_click', 'cua_click', 'cua_double_click', 'desktop_click',
   'close_window'
 ];
 

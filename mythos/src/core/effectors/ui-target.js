@@ -189,6 +189,12 @@ function clickVerdict(settleKind, want, x, y) {
   if (settleKind === 'expected') {
     return { verified: true, observed: '"' + want + '" is on screen after the click' };
   }
+  if (settleKind === 'baseline') {
+    // BUG-488 (2026-12-18): the expect was already on screen before the click.
+    return { verified: false, reason:
+      'the click was delivered, but "' + want + '" was already on screen beforehand, so its presence '
+      + 'afterwards cannot prove the click caused it' + expectMissNote(want) };
+  }
   if (settleKind === 'changed') {
     return { verified: false, reason:
       'the click landed and the screen changed, but "' + want + '" did not appear, so the change '
@@ -204,8 +210,21 @@ function clickVerdict(settleKind, want, x, y) {
     + 'the visible part of a scrolling page' + expectMissNote(want) };
 }
 
+// see_and_click's unverified wording, kept here beside clickVerdict so from-pc.js
+// (at its file-size ceiling) gains no lines. BUG-488 adds the baseline case.
+function seeAndClickUnverifiedReason(kind, expect) {
+  if (kind === 'baseline') {
+    return '"' + String(expect) + '" was already on screen beforehand, so its presence afterwards cannot prove the click caused it' + expectMissNote(expect);
+  }
+  if (kind === 'unreadable') {
+    return 'the screen could not be re-read afterwards, so I cannot confirm anything happened' + expectMissNote(expect);
+  }
+  return 'the screen reads exactly the same afterwards, so I cannot tell that anything happened' + expectMissNote(expect);
+}
+
 module.exports.readWindowNote = readWindowNote;
 module.exports.clickVerdict = clickVerdict;
+module.exports.seeAndClickUnverifiedReason = seeAndClickUnverifiedReason;
 // BUG-471: re-exported so from-pc.js's see_and_click can use the same note
 // without a fourth require - that file is at its size ceiling.
 module.exports.expectMissNote = expectMissNote;

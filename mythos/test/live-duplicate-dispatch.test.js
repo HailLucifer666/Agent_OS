@@ -118,6 +118,29 @@ describe('A3 — a repeated {name, args} is suppressed within a turn even after 
     assert.notEqual(second.status, 'duplicate-suppressed');
   });
 
+  test('cua pointer acts are exempt like clicks — repeated scrolls/clicks run, including after an unverified outcome', async () => {
+    const { adapter, dispatched } = harness({
+      outcome: { ok: true, unverified: true, reason: 'driver accepted the request, but nothing here reads back what it did' },
+    });
+    const acts = [
+      ['cua_double_click', { pid: 55, x: 10, y: 20 }],
+      ['cua_right_click', { pid: 55, x: 10, y: 20 }],
+      ['cua_drag', { pid: 55, from_x: 1, from_y: 2, to_x: 3, to_y: 4 }],
+      ['cua_scroll', { pid: 55, direction: 'down' }],
+    ];
+    for (const [name, args] of acts) {
+      await call(adapter, 'call-p1-' + name, name, args);
+      const second = await call(adapter, 'call-p2-' + name, name, args);
+      assert.notEqual(second.status, 'duplicate-suppressed', name + ' repeat must run — it is a pointer act, not a duplicate');
+    }
+    assert.equal(dispatched.length, 8, 'every pointer act dispatched twice');
+    adapter.onLiveTurnComplete({ userText: 'scroll again', assistantText: 'ok', turnId: 1 });
+    const nextTurn = await call(adapter, 'call-p3-scroll', 'cua_scroll', { pid: 55, direction: 'down' });
+    assert.notEqual(nextTurn.status, 'duplicate-suppressed',
+      'an unverified pointer act must not be remembered as a bad signature across turns');
+    assert.equal(dispatched.length, 9);
+  });
+
   test('the carve-out is clicks only — typing the same text twice is still suppressed', async () => {
     const { adapter, dispatched } = harness();
 

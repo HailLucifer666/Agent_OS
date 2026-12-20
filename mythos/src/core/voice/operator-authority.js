@@ -130,6 +130,7 @@ const OPERATION_RES = Object.fromEntries(Object.entries(OPERATION_WORDS)
   .map(([family, words]) => [family, new RegExp('\\b(?:' + words.map(inflected).join('|') + ')\\b', 'i')]));
 const TOOL_OPERATION = Object.freeze({
   browser_click: 'pointer', ui_click: 'pointer', click_at: 'pointer', see_and_click: 'pointer', cua_click: 'pointer',
+  cua_double_click: 'pointer', desktop_click: 'pointer',
   browser_type: 'text', ui_type: 'text', browser_fill_form: 'text',
   browser_press_key: 'key', send_key: 'key',
   browser_select_option: 'option', browser_upload_file: 'upload', close_window: 'window',

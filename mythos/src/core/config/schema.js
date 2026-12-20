@@ -600,9 +600,7 @@ const SCHEMA = {
   // Server rate limiting + WS origin allowlist
   RATE_LIMIT_GLOBAL:           { type: 'number', default: 240, min: 1 },
   RATE_LIMIT_EXPENSIVE:        { type: 'number', default: 8,   min: 1 },
-  // Issue #221: trusted reverse-proxy hops (0 = none, the default). Set 1 behind
-  // Render's proxy so req.ip (rate-limit key) and req.secure (Secure cookie) follow
-  // the proxy chain; with 0, X-Forwarded-For / X-Forwarded-Proto are ignored.
+  // Issue #221: trusted reverse-proxy hops (0 = none; 1 behind Render's proxy so req.ip and req.secure follow the chain; 0 ignores X-Forwarded-*).
   TRUST_PROXY_HOPS:            { type: 'number', default: 0, min: 0, max: 10 },
   ALLOWED_ORIGINS:             { type: 'string', default: '' }, // comma-sep WS/CORS allowlist
 
@@ -849,6 +847,8 @@ const SCHEMA = {
   // token spend climbs far faster than the usefulness.
   LIVE_SCREEN_SHARE_ENABLED:   { type: 'bool',   default: false },
   LIVE_SCREEN_FPS:             { type: 'number', default: 0.5, min: 0.1, max: 4 },
+  LIVE_SCREEN_BURST_FPS:       { type: 'number', default: 2, min: 1, max: 4 }, // Slice 5 burst: desktop-tool dispatch raises the rate for the tool + BURST_TAIL_MS, opt-in only.
+  LIVE_SCREEN_BURST_TAIL_MS:   { type: 'number', default: 3000, min: 0, max: 30000 },
   LIVE_SCREEN_JPEG_QUALITY:    { type: 'number', default: 0.6, min: 0.1, max: 1 },
   // Per-frame size ceiling, enforced in live-session.js's sendVideoFrame. The
   // 2026-08-05 security review found nothing bounded a frame below ws's 100MB

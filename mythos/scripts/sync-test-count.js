@@ -361,6 +361,7 @@ const EFFECTOR_LABELS = {
   'from-app-reply.js': 'App Reply',
   'from-browser.js': 'Browser Automation',
   'from-desktop.js': 'Desktop Task Operator',
+  'from-desktop-pick.js': 'Desktop Controls',
   'from-calendar.js': 'Calendar & Timers',
   'from-code-search.js': 'Code Search',
   'from-computer.js': 'Computer & Files',

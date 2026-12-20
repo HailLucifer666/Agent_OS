@@ -409,6 +409,39 @@ only — no legal conclusions; terms change, so re-verify before any release.
   here, so this is a disclosure obligation (state the free tier's limits where
   the key is configured — see `.env.example`), not a licensing one.
 
+## OpenSky — desktop controls layer + OCR label matcher (ported code, Slices 2-3, 2026-12-17)
+
+- **Project:** https://github.com/saadkamal/opensky
+- **Licence:** MIT — *"Copyright (c) 2026 Saad Kamal and Opensky contributors"*,
+  read from the repository's `LICENSE` on 2026-12-16.
+- **What was adapted, and where.** MYTHOS ported the controls-layer algorithm
+  (not the app, not the overlay): `app/controls/windows.js` became the bounded
+  UIA walk, role allowlist (Button/Hyperlink/TabItem/CheckBox/RadioButton/
+  MenuItem, Button+Toggle -> switch), hashed runtime-id control token,
+  FromPoint hit-test before recording/acting, and strict window+element
+  revalidation in `mythos/adapters/pc-child/ps-automation.ps1`
+  (`controls_snapshot` / `controls_click`); `app/controls/numbers.js` became
+  the 48-cap, 36x32 px collision skip, 20 s lifetime and 1-based numbering in
+  `mythos/src/core/effectors/desktop-pick-model.js` and
+  `desktop-snapshot.js`; the model-facing `desktop_controls` /
+  `desktop_click` tools live in `mythos/src/core/effectors/from-desktop-pick.js`.
+  MYTHOS kept its persistent pc-child daemon, its input-approval gate, its
+  leash tiers and its own `Handle-UiClick` UIA pattern ladder for the invoke
+  instead of OpenSky's spawn-per-request helper and synthetic-input path.
+  The numbered controls are a model-facing list only — no on-screen badge
+  overlay (operator decision 2026-12-16).
+- **Slice 3 (2026-12-17) — `app/pointing.js` matching rules** became
+  `mythos/src/core/effectors/ocr-text-match.js` and
+  `see-and-click-match.js`: lowercase + non-alphanumeric-runs-to-space + trim
+  normalisation, leading "the " stripped, full phrase or phrase minus a trailing
+  button/tab/link word accepted, too-short and non-ASCII targets rejected,
+  exact full OCR-line match tried before prefix/includes, and unique-match
+  ambiguity left for the caller to refuse (MYTHOS keeps its `occurrence`
+  disambiguator instead of OpenSky's null-on-multiple). OpenSky's per-word
+  0.78 confidence gate was **not** ported: Windows.Media.Ocr exposes no
+  per-word confidence, and adding an OCR dependency was ruled out by the
+  parity plan. MYTHOS's own `looksLikeOutcomeDescription` wording is unchanged.
+
 ## Optional external tools reached at runtime (not redistributed)
 
 None of these ship with MYTHOS. Each is installed by the operator on their own
