@@ -78,22 +78,29 @@ branch's audit fixes.
 
 ### Unproven paths (accepted, flagged for follow-up)
 
-- `image-size` 1.x -> 2.4.0 under pptxgenjs is proven at require/constructor
-  and a real .pptx write without images, NOT through `pptxgenjs.addImage`
-  (the actual image-size call path; v2 changed exports). A follow-up test
-  should add an image to a deck or the override should be dropped if v2's API
-  proves incompatible.
+- `image-size` 1.x -> 2.4.0 under pptxgenjs: the require/constructor path, a
+  real .pptx write without images, and (verified manually in the closing
+  review) `pptxgenjs.addImage` with a real 32x24 PNG all work — the deck
+  contained `ppt/media/image-1-1.png`, and `image-size@2.4`'s `imageSize()`
+  returned `{width:32, height:24, type:'png'}`. Still no automated test covers
+  the addImage path; add one if pptxgenjs gains image features.
 - `sharp` 0.35.6 under kokoro-js's transformers 3.8.1 is proven via
   kokoro provider/worker tests and a direct PNG round-trip, not through the
   transformers image pipeline.
 - `tar` 8.1.10 under electron-builder/node-gyp: the packaging run exercised
-  unzipper-based extraction; node-gyp source builds (never used — Electron
-  ships prebuilt) and the tar gzip path were not exercised.
+  the Windows NSIS path and unzipper-based electron zip extraction; the tar
+  gzip/xz paths (macOS/Linux targets, node-gyp source builds) were not
+  exercised, and node-gyp source builds never run here (Electron ships
+  prebuilt).
 - The Docker image itself was never built (no Docker CLI on the authoring
   machine); `--ignore-scripts` rests on reading onnxruntime-node's install
   script (CUDA-only download on linux/x64) and a Windows `npm ci
   --omit=dev --ignore-scripts` simulation. Follow-up: a CI `docker build` +
   linux-musl `require('sharp'|'onnxruntime-node')` smoke.
+- Exact-pinned overrides freeze those packages against automatic bumps: a new
+  advisory on sharp 0.35.6 / tar 8.1.10 / etc. needs a deliberate override bump
+  AND matching floor edit in `test/dependency-audit-floors.test.js` (and its
+  override-literal assertion). Review the override list on every audit run.
 
 ## Result (measured after this branch)
 
@@ -122,6 +129,9 @@ branch's audit fixes.
   exposure.
 
 ## Reproduce
+
+(`npm audit` needs network access; on a machine with a MYTHOS instance running
+use isolated ports/TEMP as the repo README describes.)
 
 ```
 cd mythos && npm audit && cd .. && npm audit

@@ -13,12 +13,14 @@
 // the advisory spans majors.
 //
 // Floors come from the 2026-12-20 audit run (`mythos/docs/DEPENDENCY-AUDIT-2026-12-20.md`).
-// Red-first: written before the override/audit-fix changes landed; the
-// authoritative floors failed on the pre-#207 lock entries (0.34.5 sharp,
+// Red-first: written before the override/audit-fix changes landed; the newly
+// added transitive floors failed on the pre-#207 lock entries (0.34.5 sharp,
 // 7.5.22 tar, 2.3.0 body-parser, 7.0.6 cross-spawn, 1.2.1 image-size, ...).
-// brace-expansion is pinned to the patched line selected by npm audit fix
-// (1.1.22 / 2.1.8; 1.1.21 / 2.1.7 already cleared the advisory but npm took the
-// next patches), and every floor is checked against BOTH the lockfile and any
+// The direct-dependency floors (ws, playwright-core, mediapipe,
+// onnxruntime-web) re-state dependency-security-floors.test.js and were already
+// green before this branch. brace-expansion is pinned to the patched line
+// selected by npm audit fix (1.1.22 / 2.1.8; 1.1.21 / 2.1.7 already cleared
+// the advisory), and every floor is checked against BOTH the lockfile and any
 // installed copy present under node_modules. Probes are recorded in the #207
 // commit, the closing-review commit and the preflight reports.
 
