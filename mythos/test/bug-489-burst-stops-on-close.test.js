@@ -253,7 +253,9 @@ describe('BUG-489 — a Live close during an in-flight desktop tool still stops 
   it('s2s-bridge marks the terminal close so a capture start still awaiting cannot outlive it', () => {
     const src = fs.readFileSync(path.join(MYTHOS_DIR, 'ui', 'public', 'js', 'voice', 's2s-bridge.js'), 'utf8');
     assert.match(src, /if \(nonReopenable\) terminalClosed = true;/);
+    assert.match(src, /if \(active\) return true; terminalClosed = false; \/\/ a fresh operator start clears/);
     assert.match(src, /if \(!screenShare \|\| !screenShare\.enabled \|\| screenCapture \|\| terminalClosed\) return;/);
     assert.match(src, /if \(terminalClosed\) return; \/\/ a disabled\/no-key close landed while the module loaded/);
+    assert.match(src, /if \(!ok \|\| terminalClosed\) \{ try \{ screenCapture\.stop\(\); \} catch \{ \/\* already torn down \*\/ \} screenCapture = null; \}/);
   });
 });
