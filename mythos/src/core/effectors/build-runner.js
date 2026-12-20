@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('crypto'); // issue #222: collision-free entity ids (crypto.randomUUID)
+
 // effectors/build-runner.js — WRAPS app/lib/orchestrator.js as an effector-facing job
 // runner. NOT absorbed into GoalSystem: cognition runs at 1s cadence (MYTHOS_TICK_MS) and
 // must never block on a multi-minute build; build-runner owns its own queue/pump loop,
@@ -146,7 +148,7 @@ function createBuildRunner({ config, brain, bus, vault, verifier, buildEngine, r
       return fail('No spec — card missing description');
     }
     var job = {
-      id: 'job-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      id: 'job-' + crypto.randomUUID(), // issue #222: Date.now()+Math.random collided for same-ms calls
       kind: kind,
       goalId: goalId != null ? goalId : null,
       status: 'queued',

@@ -297,7 +297,7 @@ function createServer(deps) {
   const inflightSpeech = new Map(); // reqId -> AbortController
   function requestCameraFrame() {
     return new Promise(function(resolve) {
-      const id = 'frame-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const id = 'frame-' + crypto.randomUUID(); // issue #222
       const timer = setTimeout(function() { pendingFrames.delete(id); resolve(null); }, 8000);
       pendingFrames.set(id, { resolve: resolve, timer: timer });
       broadcastAll({ type: 'camera-frame-request', frameReqId: id });
@@ -328,7 +328,7 @@ function createServer(deps) {
   const CAMERA_POWER_TIMEOUT_MS = 20000;
   function requestCameraPower() {
     return new Promise(function(resolve) {
-      const id = 'campower-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const id = 'campower-' + crypto.randomUUID(); // issue #222
       const timer = setTimeout(function() { pendingCameraPower.delete(id); resolve(null); }, CAMERA_POWER_TIMEOUT_MS);
       pendingCameraPower.set(id, { resolve: resolve, timer: timer });
       broadcastAll({ type: 'camera-power-request', reqId: id });
@@ -370,7 +370,7 @@ function createServer(deps) {
         catch (_) { /* no parent listening (non-Electron boot) */ }
       }
       if (electronHandles) { resolve(null); return; }
-      const id = 'openweb-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const id = 'openweb-' + crypto.randomUUID(); // issue #222
       const timer = setTimeout(function () { pendingWidgetRender.delete(id); resolve(null); }, 3000);
       pendingWidgetRender.set(id, { resolve: resolve, timer: timer });
       broadcastAll({ type: 'open-web', payload: payload, reqId: id });
@@ -379,7 +379,7 @@ function createServer(deps) {
 
   function requestClosePanel(all) {
     return new Promise(function(resolve) {
-      const id = 'closepanel-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const id = 'closepanel-' + crypto.randomUUID(); // issue #222
       const timer = setTimeout(function() { pendingClosePanel.delete(id); resolve(null); }, 3000);
       pendingClosePanel.set(id, { resolve: resolve, timer: timer });
       broadcastAll({ type: 'close-panel', all: !!all, reqId: id });
