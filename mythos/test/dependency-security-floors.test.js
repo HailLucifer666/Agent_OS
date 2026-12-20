@@ -1,0 +1,91 @@
+'use strict';
+
+// test/dependency-security-floors.test.js — regression floors for the Phase 6
+// dependency security updates. It starts with #195 (ws); each later dependency
+// branch appends its own block, so this header never claims a floor that is
+// not in the file.
+//
+// WHY A VERSION FLOOR TEST. A dependency bump's only behaviour change is the
+// resolved version, so a future lockfile regeneration that silently reverts to
+// the vulnerable release would pass every workflow test — the patched behaviour
+// is usually invisible to them. Each block asserts ALL THREE routes to the
+// version and requires them to agree:
+//   1. the declared range in package.json,
+//   2. the lockfile entry `npm ci` installs from,
+//   3. the installed package.json the tests actually load.
+// A hand-edited lockfile cannot pass while the installed tree is old, and a
+// reverted manifest range cannot hide behind a newer lock.
+//
+// Red-first record for each floor: watched failing against the pre-bump
+// lock/install before its bump landed (exact output and the restored sha256
+// digests are in the issue commit and its preflight report).
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const MYTHOS_ROOT = path.join(__dirname, '..');
+
+function parseSemver(v) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(v || ''));
+  if (!m) throw new Error(`not a semver version: ${v}`);
+  return { nums: m.slice(1, 4).map(Number), pre: m[4] || '' };
+}
+
+function assertAtLeast(actual, floor, label) {
+  const a = parseSemver(actual);
+  const f = parseSemver(floor);
+  for (let i = 0; i < 3; i += 1) {
+    if (a.nums[i] > f.nums[i]) return;
+    if (a.nums[i] < f.nums[i]) assert.fail(`${label}: ${actual} is below the required floor ${floor}`);
+  }
+  // Equal numeric triple: the same release number can still be a prerelease,
+  // which semver orders BELOW the stable release and which a numeric-only
+  // compare would let through (an advisory range < 8.23.0 includes 8.23.0-rc.1).
+  if (a.pre && !f.pre) assert.fail(`${label}: ${actual} is a prerelease below the required stable floor ${floor}`);
+  if (a.pre && f.pre && a.pre < f.pre) assert.fail(`${label}: ${actual} is below the required floor ${floor}`);
+}
+
+// The declared range's minimum version (e.g. "^8.23.2" -> "8.23.2").
+function rangeMinimum(range) {
+  const m = /(?:^|[~^>= ])\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/.exec(String(range || ''));
+  if (!m) throw new Error(`cannot read a minimum version from range: ${range}`);
+  return m[1];
+}
+
+function lockDependency(lockPath, name) {
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  const entry = lock.packages && lock.packages[`node_modules/${name}`];
+  assert.ok(entry && entry.version, `${lockPath}: no resolved install of ${name}`);
+  const declaredInLock = lock.packages && lock.packages[''] && lock.packages[''].dependencies
+    && lock.packages[''].dependencies[name];
+  return { version: entry.version, declaredInLock };
+}
+
+function installedVersion(root, name) {
+  const pkgPath = path.join(root, 'node_modules', ...name.split('/'), 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  return pkg.version;
+}
+
+function assertFloor({ root, name, floor }) {
+  const manifestPath = path.join(root, 'package.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const manifestRange = manifest.dependencies && manifest.dependencies[name];
+  assert.ok(manifestRange, `${manifestPath}: no declared dependency on ${name}`);
+
+  const fromLock = lockDependency(path.join(root, 'package-lock.json'), name);
+  assert.equal(fromLock.declaredInLock, manifestRange,
+    `${name}: package.json declares ${manifestRange} but the lockfile root declares ${fromLock.declaredInLock} — lockfile is stale`);
+  assertAtLeast(rangeMinimum(manifestRange), floor, `${name} (package.json range ${manifestRange})`);
+
+  const fromInstall = installedVersion(root, name);
+  assert.equal(fromInstall, fromLock.version,
+    `${name}: installed ${fromInstall} disagrees with lockfile ${fromLock.version} — run npm ci`);
+  assertAtLeast(fromLock.version, floor, name);
+}
+
+test('#195 ws is at least 8.23.0 (GHSA-37g9-w4hg-h9qr: unbounded automatic pong responses)', () => {
+  assertFloor({ root: MYTHOS_ROOT, name: 'ws', floor: '8.23.0' });
+});
