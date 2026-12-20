@@ -191,7 +191,7 @@ function createLiveToolAdapter(deps) {
   const DEADLINE_EXCEEDED = Symbol('tool-ack-deadline-exceeded');
   // BUG-457: past the deadline the reply is HELD for the rest of this budget, then today's path. A cancellation (the operator spoke) ends the hold early — see held-reply.js.
   const HOLD_BUDGET_MS = Math.max(0, (Number.isFinite(toolResultHoldMaxMs) ? toolResultHoldMaxMs : TOOL_RESULT_HOLD_MAX_MS) - TOOL_ACK_DEADLINE_MS);
-  const heldReplies = createHeldReplies(); if (bus && typeof bus.subscribe === 'function') bus.subscribe('voice.live.toolcancel', (e) => heldReplies.cancel(e && e.payload && e.payload.ids)); const slowRoute = createSlowToolRoute({ holdWindowMs: HOLD_BUDGET_MS > 0 ? TOOL_ACK_DEADLINE_MS + HOLD_BUDGET_MS : 0, now: deps.now || Date.now }); // BUG-457 R2: window = this deadline + this budget; same clock as startedAt
+  const heldReplies = createHeldReplies(); const unsubscribeToolCancel = (bus && typeof bus.subscribe === 'function') ? bus.subscribe('voice.live.toolcancel', (e) => heldReplies.cancel(e && e.payload && e.payload.ids)) : null; const slowRoute = createSlowToolRoute({ holdWindowMs: HOLD_BUDGET_MS > 0 ? TOOL_ACK_DEADLINE_MS + HOLD_BUDGET_MS : 0, now: deps.now || Date.now }); // BUG-457 R2: window = this deadline + this budget; same clock as startedAt
 
   // Settle to {outcome} | {error} | DEADLINE_EXCEEDED. The timer is cleared on
   // the fast path so a resolved dispatch never holds the event loop open for
@@ -1437,6 +1437,7 @@ function createLiveToolAdapter(deps) {
   return {
     handleLiveToolCalls,
     releaseHeldReplies: () => heldReplies.releaseAll(), // BUG-457: server calls this before any typed text goes out
+    destroy: () => { if (typeof unsubscribeToolCancel === 'function') unsubscribeToolCancel(); }, // #209: drop this connection's toolcancel subscription on socket close (idempotent)
     resolveLiveConfirm,
     onLiveTurnComplete, onUnheard: (entry) => authorityGate.onUnheard(entry), // S1/F05: the HUD's cut report un-presents a read-back
     // test-only introspection — never used by production wiring

@@ -3964,6 +3964,8 @@ function createServer(deps) {
       clientLiveRequested = false;
       desktop?.close().catch(error => logger.warn('desktop.disconnect-failed', { error: error.message }));
       if (liveSession) liveSession.close('ws-closed'); screenBursts.detach(connectionId);
+      var closingAdapter = liveAdaptersByConnection.get(connectionId); // #209: release this connection's toolcancel subscription before dropping the entry
+      if (closingAdapter && typeof closingAdapter.destroy === 'function') closingAdapter.destroy();
       liveAdaptersByConnection.delete(connectionId);
       unheardAnswer.forgetUnheard(connectionId);
       // Drop this node's registration — but ONLY if the map still points at THIS
