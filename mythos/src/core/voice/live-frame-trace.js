@@ -52,7 +52,7 @@ function createLiveFrameTrace({ logger, clock = Date.now }) {
     if (sc) {
       const parts = (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) ? sc.modelTurn.parts : [];
       for (const p of parts) {
-        if (p && p.inlineData && p.inlineData.data) turn.audioMs += pcmBase64Ms(p.inlineData.data);
+        if (p && p.inlineData && p.inlineData.data && String(p.inlineData.mimeType || '').startsWith('audio/')) turn.audioMs += pcmBase64Ms(p.inlineData.data);
       }
       if (sc.outputTranscription && typeof sc.outputTranscription.text === 'string') turn.outChars += sc.outputTranscription.text.length;
       if (sc.inputTranscription && typeof sc.inputTranscription.text === 'string') inTxChars = sc.inputTranscription.text.length;
@@ -68,7 +68,10 @@ function createLiveFrameTrace({ logger, clock = Date.now }) {
       inTxChars,
     });
     turn.seq += 1;
-    if (sc && sc.turnComplete) { completed += 1; turn = null; }
+    // An interrupted turn can arrive with modelTurn and NO turnComplete
+    // (live-session.js's own note), so a turnComplete-only reset leaves every
+    // later frame on the stale startedAt/seq/turnId. Both frames end the turn.
+    if (sc && (sc.turnComplete || sc.interrupted)) { completed += 1; turn = null; }
   }
 
   return { observe };

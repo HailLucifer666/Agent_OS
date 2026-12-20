@@ -166,3 +166,24 @@ test('#212: a retry that still fails re-verification fails the job with the reve
   assert.equal(finished.status, 'failed');
   assert.match(finished.error, /build failed verification after retry/);
 });
+
+test('#212: an online retry with no content fails the job instead of shipping the failed artifact', async () => {
+  for (const empty of ['', null, undefined]) {
+    let generations = 0;
+    const engine = {
+      generate: async () => {
+        generations += 1;
+        const content = generations === 1 ? 'bad artifact' : empty;
+        return { content, offline: false };
+      },
+    };
+    const runner = createBuildRunner({ config: {}, vault: fakeVault(), buildEngine: engine, verifier: FAILING_VERIFIER });
+    let ran = false;
+    const job = runner.enqueue({ kind: 'build', prompt: 'Build a page', run: async () => { ran = true; return {}; } });
+    const finished = await waitForFinished(runner, job.id);
+    assert.equal(ran, false, 'empty retry content must never reach run(): ' + JSON.stringify(empty));
+    assert.equal(finished.status, 'failed');
+    assert.match(finished.error, /retry returned no content/);
+    assert.match(finished.error, /missing cta/);
+  }
+});

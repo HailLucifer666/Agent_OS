@@ -151,11 +151,12 @@ describe('live.frame trace (C0): one numbers-only line per turn frame', () => {
 
   test('(g) server/index.js routes the Live socket factory and the text-lane first chunk through this module', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.js'), 'utf8');
-    assert.match(src, /createSocket:\s*require\('\.\.\/src\/core\/voice\/live-frame-trace'\)\.wrapLiveSocket\(createLiveSocket,/);
-    assert.match(src, /voice\.text-lane-latency', require\('\.\.\/src\/core\/voice\/live-frame-trace'\)\.textLaneLatency\(micStoppedAt, Date\.now\(\)\)/);
-    // The line must also be GATED: with the flag check removed it logs on every
-    // reply, and the mere presence of the call (asserted above) would stay green.
-    assert.match(src, /if \(config\.LIVE_FRAME_TRACE === true\) logger\.info\('voice\.text-lane-latency'/);
+    // P2g: a commented-out line satisfies a raw source match, so match code only.
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+    assert.match(code, /createSocket:\s*require\('\.\.\/src\/core\/voice\/live-frame-trace'\)\.wrapLiveSocket\(createLiveSocket,/);
+    // Gated AND sampled: the flag check, the one measurement, and the log only
+    // when it produced a number (an unmeasured turn gives no line, AD-5).
+    assert.match(code, /if \(config\.LIVE_FRAME_TRACE === true\) \{ const latency = require\('\.\.\/src\/core\/voice\/live-frame-trace'\)\.textLaneLatency\(micStoppedAt, Date\.now\(\)\); if \(latency\) logger\.info\('voice\.text-lane-latency', latency\); \}/);
   });
 
   test('(h) LIVE_FRAME_TRACE is a registered, documented flag that defaults off', () => {
@@ -163,5 +164,31 @@ describe('live.frame trace (C0): one numbers-only line per turn frame', () => {
     assert.deepEqual(SCHEMA.LIVE_FRAME_TRACE, { type: 'bool', default: false });
     const example = fs.readFileSync(path.join(__dirname, '..', '.env.example'), 'utf8').replace(/\r\n/g, '\n');
     assert.match(example, /^# LIVE_FRAME_TRACE=false$/m);
+  });
+
+  test('(i) an interrupted frame with no turnComplete still ends the turn (no stale seq/turnId)', async () => {
+    const logger = captureLogger();
+    const { session, socket } = await openTracedSession(logger);
+    // live-session.js notes interrupted can arrive with modelTurn and NO
+    // turnComplete; a turnComplete-only reset would leave every later frame on
+    // the stale startedAt/seq/turnId.
+    socket.serverFrame({ serverContent: { modelTurn: { parts: [] }, interrupted: true } });
+    socket.serverFrame({ serverContent: { outputTranscription: { text: 'next' } } });
+    const f = frames(logger);
+    assert.equal(f.length, 2);
+    assert.deepEqual(f.map((x) => x.turnId), [1, 2], 'the interrupted frame ends turn 1');
+    assert.deepEqual(f.map((x) => x.seq), [0, 0]);
+    session.close();
+  });
+
+  test('(j) only audio inlineData is measured as audio', async () => {
+    const logger = captureLogger();
+    const { session, socket } = await openTracedSession(logger);
+    socket.serverFrame({ serverContent: { modelTurn: { parts: [
+      { inlineData: { mimeType: 'image/png', data: PCM_100MS } },
+      { inlineData: { mimeType: 'audio/pcm;rate=24000', data: PCM_100MS } },
+    ] } } });
+    assert.equal(frames(logger)[0].audioMsSoFar, 100, 'an image part must not inflate the audio measurement');
+    session.close();
   });
 });

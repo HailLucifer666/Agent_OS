@@ -310,16 +310,16 @@ function createBuildRunner({ config, brain, bus, vault, verifier, buildEngine, r
             verification.issues.join('; ') + '.\n' + guidance,
             'build-runner-retry:' + job.id
           );
-          // Issue #212 (2026-12-20): an offline/null/aborted retry used to skip
-          // this whole block and fall through to run() with `raw` still holding
-          // the artifact that had just failed verification. Every retry that
-          // yields no usable artifact must fail the job, naming why.
-          if (!retryResult || retryResult.offline || retryResult.aborted) {
+          // Issue #212 (2026-12-20): an offline/null/aborted/empty retry used to
+          // skip this whole block and fall through to run() with `raw` still
+          // holding the artifact that had just failed verification. Every retry
+          // that yields no usable artifact must fail the job, naming why.
+          if (!retryResult || retryResult.offline || retryResult.aborted || !retryResult.content) {
             var retryWhy = !retryResult
               ? 'retry returned no result'
               : retryResult.offline
                 ? ('retry engine offline' + (retryResult.error ? ': ' + retryResult.error : ''))
-                : 'retry aborted';
+                : retryResult.aborted ? 'retry aborted' : 'retry returned no content';
             throw new Error('build failed verification after retry: ' + retryWhy
               + ' (first-pass issues: ' + verification.issues.join('; ') + ')');
           }

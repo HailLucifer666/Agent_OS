@@ -38,7 +38,9 @@ function pruneProviderDays(days) {
 
 // Attach the vault fs-store so provider-day counters survive a restart. Safe to
 // call with an absent/fake store (returns false; in-memory counting continues).
-// Idempotent for the same store; a load failure is reported and starts empty.
+// Idempotent for the same store. Persisted counts are loaded only while the
+// in-memory counter is empty: attach once at boot, BEFORE calls are recorded; a
+// later attach keeps memory authoritative rather than adding the file twice.
 function attachStore(fs, opts) {
   if (!fs || typeof fs.readJSON !== 'function' || typeof fs.writeJSON !== 'function') return false;
   const relPath = (opts && opts.relPath) || COUNTERS_REL_PATH;
@@ -49,14 +51,18 @@ function attachStore(fs, opts) {
     const raw = typeof fs.readJSONStrict === 'function'
       ? fs.readJSONStrict(relPath, null)
       : fs.readJSON(relPath, null);
-    if (raw && typeof raw === 'object' && raw.byProviderDay && typeof raw.byProviderDay === 'object') loaded = raw.byProviderDay;
+    if (raw && typeof raw === 'object' && raw.byProviderDay
+        && typeof raw.byProviderDay === 'object' && !Array.isArray(raw.byProviderDay)) loaded = raw.byProviderDay;
   } catch (err) {
-    if (bus) {
+    // readJSONStrict already reported json-corrupt on the store's own bus. Only
+    // a read failure it did NOT report (EBUSY/EPERM) needs this layer's anomaly;
+    // repeating the corrupt one would count one incident twice.
+    if (bus && (!err || err.code !== 'EJSONCORRUPT')) {
       try { bus.emit('health.anomaly', { kind: 'quota-counters-load-failed', path: relPath, error: String(err && err.message) }); }
       catch (_) { /* anomaly emit must never break attach */ }
     }
   }
-  if (loaded) {
+  if (loaded && Object.keys(aggregates.byProviderDay).length === 0) {
     const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? v : 0;
     for (const prov of Object.keys(loaded)) {
       const days = loaded[prov];
