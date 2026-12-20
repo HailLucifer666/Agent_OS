@@ -1,9 +1,9 @@
 'use strict';
 
 // test/dependency-security-floors.test.js — regression floors for the Phase 6
-// dependency security updates. It starts with #195 (ws); each later dependency
-// branch appends its own block, so this header never claims a floor that is
-// not in the file.
+// dependency security updates and pinned dependency floors. It starts with #195
+// (ws); each later dependency branch appends its own block, so this header never
+// claims a floor that is not in the file.
 //
 // WHY A VERSION FLOOR TEST. A dependency bump's only behaviour change is the
 // resolved version, so a future lockfile regeneration that silently reverts to
@@ -26,6 +26,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const MYTHOS_ROOT = path.join(__dirname, '..');
+const REPO_ROOT = path.join(MYTHOS_ROOT, '..');
 
 function parseSemver(v) {
   const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(v || ''));
@@ -96,4 +97,8 @@ test('#196 playwright-core is at least 1.66.0 (browser engine roll to Chromium 1
 
 test('#194 @mediapipe/tasks-vision is at least 1.4.0 (gesture runtime bundle served from node_modules, vendor mount keyed on this version)', () => {
   assertFloor({ root: MYTHOS_ROOT, name: '@mediapipe/tasks-vision', floor: '1.4.0' });
+});
+
+test('#177 @ghostery/adblocker-electron is at least 2.20.3 (root Electron dependency; ad-blocker wires into electron/main.js)', () => {
+  assertFloor({ root: REPO_ROOT, name: '@ghostery/adblocker-electron', floor: '2.20.3' });
 });
