@@ -693,11 +693,11 @@ const SCHEMA = {
   // s2s-bridge.js) the primary voice path; voice-agent.js's batch STT path
   // remains the untouched fallback when it is off, no key is present, or a
   // live session fails. Flipping back to false is a total, zero-code rollback
-  // (V2 §16). See .env.example for the full story on each key, including the
-  // voice choice.
+  // (V2 §16). See .env.example for the full story on each key, including the voice choice.
   LIVE_VOICE_HONESTY_ENABLED: { type: 'bool', default: true },
   VOICE_S2S_ENABLED:           { type: 'bool',   default: false },
   VOICE_ECHO_VERDICT_TO_CLIENT: { type: 'bool', default: true }, // BUG-428 kill switch.
+  LIVE_FRAME_TRACE:             { type: 'bool',   default: false }, // validated-speech C0: live.frame + voice.text-lane-latency trace, numbers only (live-frame-trace.js)
   // BUG-251: inject Semantic/user-facts.md into the Live session instruction so
   // the spoken path knows what the vault knows. Default ON — the amnesia it
   // fixes was operator-visible. Setting it false restores the pre-fix frame

@@ -4,6 +4,10 @@
 // Accepts spend.getStats() as parameter instead of reaching into activity-log.
 
 const PROVIDER_QUOTAS = {
+  // resetsTz is the provider's reset zone as asserted in this table (inherited
+  // from NOVA). The code below FOLLOWS it consistently; whether a provider's
+  // real reset boundary matches is a provider fact this checkout cannot measure
+  // (issue #208, gate A) and would need their documentation or a live check.
   groq: { requestsPerDay: 1000, tokensPerDay: 100000, resetsTz: 'UTC', note: '1,000 req/day, 100,000 tokens/day on Llama 3.3 70B Versatile.' },
   mistral: { requestsPerDay: 86400, tokensPerDay: null, resetsTz: 'UTC', note: '~1 req/sec (Experiment mode).' },
   zcode: { requestsPerDay: null, tokensPerDay: null, resetsTz: null, note: 'Z.AI GLM coding plan. Quota not publicly documented.' },
@@ -13,16 +17,51 @@ const PROVIDER_QUOTAS = {
 
 const PROVIDER_IDS = Object.keys(PROVIDER_QUOTAS);
 
-function todayKey() {
-  const d = new Date();
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+// Issue #208 (2026-12-20): a day boundary only means something in a timezone.
+// spend.js used to bucket byDay with the LOCAL day while this file advertised
+// nextResetUTC() for resetsTz:'UTC' providers — two clocks. These helpers derive
+// both the day key and the next reset instant from the provider's own IANA
+// zone (PROVIDER_QUOTAS[id].resetsTz, UTC when unset); spend.js calls
+// dayKeyForProvider(), so the bucket and the advertised reset cannot disagree.
+function partsInTz(ms, tz) {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  const out = {};
+  for (const part of fmt.formatToParts(new Date(ms))) out[part.type] = part.value;
+  return out;
 }
 
-function nextResetUTC() {
-  const d = new Date();
-  const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0));
-  return next.toISOString();
+function tzOffsetMs(ms, tz) {
+  const p = partsInTz(ms, tz);
+  const asUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day),
+    Number(p.hour), Number(p.minute), Number(p.second));
+  return asUtc - Math.floor(ms / 1000) * 1000;
 }
+
+function dayKeyInTz(ms, tz) {
+  const p = partsInTz(ms, tz);
+  return p.year + '-' + p.month + '-' + p.day;
+}
+
+// Local midnight of the next calendar day in `tz`, as an ISO instant. Two
+// passes: a DST transition can move the offset between the first guess
+// (local-midnight-as-UTC) and the real midnight.
+function nextResetInTz(ms, tz) {
+  const cur = partsInTz(ms, tz);
+  const targetLocalAsUtc = Date.UTC(Number(cur.year), Number(cur.month) - 1, Number(cur.day) + 1, 0, 0, 0);
+  let candidate = targetLocalAsUtc - tzOffsetMs(targetLocalAsUtc, tz);
+  candidate = targetLocalAsUtc - tzOffsetMs(candidate, tz);
+  return new Date(candidate).toISOString();
+}
+
+function dayKeyForProvider(providerId, ms) {
+  const q = PROVIDER_QUOTAS[providerId];
+  const ts = typeof ms === 'number' ? ms : Date.now();
+  return dayKeyInTz(ts, (q && q.resetsTz) || 'UTC');
+}
+
 
 // A provider can carry BOTH a requests/day and a tokens/day cap (e.g. groq's
 // llama-3.3-70b-versatile: 1,000 RPD but only 100,000 TPD — at ~2,700
@@ -49,7 +88,6 @@ function capFor(providerId) {
 
 function getQuotaStatus(providerId, stats) {
   stats = stats || {};
-  stats.byProvider = stats.byProvider || {};
   const q = PROVIDER_QUOTAS[providerId];
   if (!q) return null;
 
@@ -57,7 +95,12 @@ function getQuotaStatus(providerId, stats) {
     return { provider: providerId, unlimited: true, used: null, cap: null, unit: 'unlimited', remaining: null, remainingPercent: null, resetsAt: null, isEstimate: false, trial: false, note: q.note };
   }
 
-  const providerAgg = stats.byProvider[providerId] || { calls: 0, tokens: 0 };
+  // Issue #208: daily usage comes only from spend's persisted per-provider day
+  // bucket (stats.byProviderToday) — NEVER from the 200-entry rolling ring
+  // buffer (stats.byProvider), which holds at most 200 calls and carries
+  // previous days' calls until they are evicted. A missing bucket is zero
+  // usage today, not a reason to guess from the buffer.
+  const providerAgg = (stats.byProviderToday && stats.byProviderToday[providerId]) || { calls: 0, tokens: 0 };
   const caps = capsFor(providerId);
 
   // Compute usage against every cap this provider has, then surface the
@@ -81,7 +124,7 @@ function getQuotaStatus(providerId, stats) {
     unit: tightest ? tightest.unit : 'unknown',
     remaining: tightest ? tightest.remaining : null,
     remainingPercent: tightest ? tightest.remainingPercent : null,
-    resetsAt: q.resetsTz ? nextResetUTC() : null,
+    resetsAt: q.resetsTz ? nextResetInTz(Date.now(), q.resetsTz) : null,
     isEstimate: true, trial: Boolean(q.trial), note: q.note,
   };
 }
@@ -90,4 +133,4 @@ function getAllQuotas(stats) {
   return PROVIDER_IDS.map(function(id) { return getQuotaStatus(id, stats); });
 }
 
-module.exports = { PROVIDER_QUOTAS, PROVIDER_IDS, getQuotaStatus, getAllQuotas };
+module.exports = { PROVIDER_QUOTAS, PROVIDER_IDS, getQuotaStatus, getAllQuotas, dayKeyInTz, nextResetInTz, dayKeyForProvider };
