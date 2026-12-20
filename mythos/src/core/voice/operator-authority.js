@@ -88,8 +88,8 @@ const ACTION_VERB = '(?:click|tap|press|hit|select|choose|pick|open|play|watch|s
 // Commas may sit anywhere in it — "do not ever, under any circumstances, click"
 // and "never, ever click" were a way past the first version (attacked 2026-09-25).
 const PROHIBITION_RE = new RegExp('(?<!\\bwhy\\s)\\b(?:don\'?t|do not|never)[\\s,]+(?!ask\\b|forget\\b|wait\\b|worry\\b|hesitate\\b|bother\\b)'
-  + '(?:[a-z\']+[\\s,]+){0,4}?(' + ACTION_VERB + ')\\b'
-  + '|\\bstop ((?:click|typ|press|scroll|open|clos)ing)\\b', 'gi');
+  + '(?:[a-z\']+[\\s,-]+){0,6}?(' + ACTION_VERB + ')\\b'
+  + '|\\bstop ((?:(?:double|right)[- ])?(?:click|typ|press|scroll|open|clos)ing)\\b', 'gi');
 // "Don't do anything", "don't touch it": no verb to narrow by, so they hold all.
 const GENERIC_PROHIBITION_RE = /^(?:touch|do )/i;
 // "What if I asked you to click it?", "suppose you pressed Enter". A request

@@ -27,7 +27,11 @@
 //       -> 1 red here: "cua_drag forwards every coordinate and every optional field".
 //   (c) from-cua-pointer.js sendPointer: return ok(r.result) instead of
 //       evidence.unverified(...)
-//       -> 5 red here: every "res.unverified" assertion on a delivered call.
+//       -> 3 red here on 2026-12-20 (re-run on the merged tree): the exact
+//       reason-wording assertions. The bare `res.unverified === true` assertions
+//       stay green because from-cua.js wraps these tools through cuaActs.wrap,
+//       which turns a bare ok into evidence.unverified with the generic sentence.
+//       (Recorded 2026-12-17 as "5 red" before the wrapper was in the path.)
 //   (d) adapters/cua-driver INPUT_INJECTING_TOOLS: remove 'drag'
 //       -> 2 red: cua-adapter-input-gate "kills the driver for the pointer acts";
 //       cua-tool-surface-expansion "READ_ONLY_TOOLS and INPUT_INJECTING_TOOLS

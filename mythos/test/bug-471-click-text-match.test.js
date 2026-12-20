@@ -12,16 +12,31 @@
 // description: nothing on a screen reads that, so every click reported
 // "unverified" with wording that blamed the screen, not the expectation.
 //
-// Mutation probes, 2026-10-06 (each applied, diffed to confirm it applied, the
-// named tests went red for the stated reason, then restored from a file copy):
-//   (a) normaliser's dash map emptied            -> fails tests marked (a)
-//   (b) normaliser's whitespace collapse removed -> fails tests marked (b)
-//   (c) normaliser's smart-quote map removed     -> fails tests marked (c)
-//   (d) normaliser strips ALL punctuation        -> fails the false-positive
-//       tests marked (d) ("A-B" must not equal "AB", different titles stay apart)
-//   (e) description detector always false        -> fails tests marked (e)
-//   (f) description detector always true         -> fails the adjacent test
-//       marked (f) (real on-screen text keeps the plain wording)
+// Mutation probes — ORIGINAL 2026-10-06 probes (a)-(c) went stale when Slice 3
+// (2026-12-17) replaced the normaliser with OpenSky's clean rule (every
+// non-alphanumeric is a separator): re-run 2026-12-20 on the merged tree:
+//   (a) dash fold removed from foldVisualEquivalents:
+//       `.replace(DASHES, '-')` -> `` -> 6 red, e.g. "(a) hyphen on screen
+//       matches an em-dash query..." (the unfolded em-dash query is refused by
+//       the non-ASCII guard) and "rejects non-ASCII targets, but folds en/em
+//       dashes and smart quotes first". The en-dash-on-screen vs hyphen-query
+//       case still passes: the clean regex maps both to a separator anyway.
+//   (b) the clean rule changed to delete punctuation: `[^a-z0-9]+` -> '' ->
+//       14 red including "(d) normalisation does not merge different strings"
+//       ("AB" would match "A-B"). The separator rule is the load-bearing part.
+//   (c) the smart-quote folds removed -> 2 red: "rejects non-ASCII targets,
+//       but folds en/em dashes and smart quotes first" (target validity). The
+//       (c) match tests pass because curly and straight quotes clean to the
+//       same separator.
+//   (d) analyzeLabelQuery's non-ASCII guard -> `if (false)` -> 6 red: a
+//       non-ASCII target is refused, never stripped into a shorter ASCII key.
+//   (e) looksLikeOutcomeDescription forced false -> 11 red (verb-of-becoming
+//       and modal cues; "(e) ..." tests plus the modal cases).
+//   (f) looksLikeOutcomeDescription forced true -> 10 red ("Will Smith",
+//       "Should work", substring cues — real text keeps the plain wording).
+// Each applied once by exact replacement, the file confirmed changed, both
+// test/bug-471-click-text-match.test.js and test/slice3-strict-ocr-match.test.js
+// run, and the file restored byte-exact (sha256).
 // Adjacent cases that must keep passing: an exact match still wins over a
 // looser one; different titles still do not match; a plain literal `expect`
 // still verifies.

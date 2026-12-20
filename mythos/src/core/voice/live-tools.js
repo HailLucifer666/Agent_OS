@@ -451,6 +451,9 @@ const ACT_TOOL_READ_COUNTERPARTS = {
   cua_right_click: ['cua_list_windows', 'cua_get_window_state'],
   cua_drag: ['cua_list_windows', 'cua_get_window_state'],
   cua_scroll: ['cua_list_windows', 'cua_get_window_state'],
+  cua_set_value: ['cua_list_windows', 'cua_get_window_state'],
+  cua_press_key: ['cua_list_windows', 'cua_get_window_state'],
+  cua_type_text: ['cua_list_windows', 'cua_get_window_state'],
   set_volume: ['get_volume'],
   media_key: ['get_volume'],
   // 2026-08-14: write_file joined the allowlist so "save it as X" is expressible

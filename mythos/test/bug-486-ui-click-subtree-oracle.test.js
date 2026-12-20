@@ -31,9 +31,11 @@
 //   O1 ps-automation.ps1 `$changed += 'uia-subtree'` -> `... 'uia-subtree-x'` ->
 //      1 red: the source-shape "the invoke rung warms and baselines ..." test;
 //      the other 4 stayed green.
-//   O2 ps-automation.ps1 `if ($null -ne $subtreeBefore.limitedBy -or $null -ne
-//      $subtreeAfter.limitedBy) {` -> `if ($false) {` (partial reads compared)
-//      -> 1 red: same source-shape test (the partial guard regex).
+//   O2 (recorded 2026-12-18) named a `-or limitedBy` guard that never existed in
+//      ps-automation.ps1; the real comparison guard is the full-comparison
+//      condition at ps-automation.ps1:2782 (both `.ok`, both `$null -eq
+//      limitedBy`, hash changed), pinned by P-complete below and by the
+//      limitedMark assertions in "the invoke rung warms and baselines ...".
 //   O4 from-pc.js `if (elementOracle.confirmed === true) {` -> `if (false) {`
 //      -> 2 red: this file's "confirmed:true from a subtree change is
 //      verifiedOk" and bug-397's "an invoke that opened a window IS a confirmed
@@ -48,7 +50,6 @@
 // dropped), P-unreadable (, subtree unreadable -> x), P-beforeok/P-afterok
 // (note branches disabled), P-complete (full comparison condition false),
 // P-hops (parent walk bound 40 -> 1).
-// See the block at the bottom of this file for the full transcript.
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');

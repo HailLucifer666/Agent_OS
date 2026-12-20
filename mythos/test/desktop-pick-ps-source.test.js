@@ -243,14 +243,18 @@ function sendOneCommand(cmdObj, timeoutMs) {
 }
 
 describe('real ps-automation.ps1 dispatch for the new commands', () => {
-  it('a controls_click with no snapshot is ok:false and says to call desktop_controls', async () => {
+  it('a controls_click with no snapshot is ok:false and says to call desktop_controls', {
+    skip: process.platform !== 'win32' ? 'windows-only' : false,
+  }, async () => {
     const r = await sendOneCommand({ cmd: 'controls_click', id: 901 });
     assert.equal(r.ok, false, JSON.stringify(r));
     assert.match(String(r.error || ''), /snapshot/i);
     assert.match(String(r.error || ''), /desktop_controls/);
   });
 
-  it('a controls_snapshot for a pid that does not exist is ok:false, not an empty success', async () => {
+  it('a controls_snapshot for a pid that does not exist is ok:false, not an empty success', {
+    skip: process.platform !== 'win32' ? 'windows-only' : false,
+  }, async () => {
     const r = await sendOneCommand({ cmd: 'controls_snapshot', pid: 99999999, id: 902 });
     assert.equal(r.ok, false, JSON.stringify(r));
     assert.match(String(r.error || ''), /controls_snapshot/);

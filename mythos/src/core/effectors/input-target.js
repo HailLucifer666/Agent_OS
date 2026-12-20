@@ -99,6 +99,12 @@ const SHAPES = {
   cua_right_click: cuaWindowOf,
   cua_drag: cuaWindowOf,
   cua_scroll: cuaWindowOf,
+  // Same pid-addressed window for the three semantic acts: without a shape a
+  // command-window target was refused at cua-driver's door forever (no prepare
+  // can mint an approval scope), so the operator's yes had nowhere to go.
+  cua_set_value: cuaWindowOf,
+  cua_press_key: cuaWindowOf,
+  cua_type_text: cuaWindowOf,
   // Slice 2 (2026-12-17): desktop_click addresses its target by a live
   // snapshot id, not by pid. Resolve the snapshot to the window desktop_controls
   // read (the registry is written by the desktop_controls effector); a missing

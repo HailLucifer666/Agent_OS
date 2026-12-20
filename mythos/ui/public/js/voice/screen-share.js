@@ -51,6 +51,7 @@ export function createScreenShare({ onState } = {}) {
   let rate = null;
   let rateHandler = null;
   let stateOff = null;
+  let generation = 0; // bumped by stop(): a start() awaiting a stream or play() must abort, never orphan capture
 
   function setState(s) { if (onState) onState(s); }
 
@@ -114,6 +115,7 @@ export function createScreenShare({ onState } = {}) {
       return false;
     }
 
+    const gen = generation;
     const fps = clampScreenFps(opts.fps, DEFAULT_SCREEN_FPS);
     const burstFps = clampBurstFps(opts.burstFps, DEFAULT_BURST_FPS);
     const burstTailMs = clampBurstTailMs(opts.burstTailMs, DEFAULT_BURST_TAIL_MS);
@@ -131,6 +133,9 @@ export function createScreenShare({ onState } = {}) {
       setState('denied');
       return false;
     }
+    // A stop() (operator stop or terminal Live close) while getDisplayMedia was
+    // pending must win: stop the stream that just arrived, never start capture.
+    if (gen !== generation) { releaseStream(); return false; }
 
     // If the user stops sharing through the OS's own "Stop sharing" affordance,
     // the track ends without anything calling stop() here. Without this the loop
@@ -149,6 +154,7 @@ export function createScreenShare({ onState } = {}) {
       setState('denied');
       return false;
     }
+    if (gen !== generation) { releaseStream(); return false; }
 
     canvas = document.createElement('canvas');
     active = true;
@@ -178,6 +184,7 @@ export function createScreenShare({ onState } = {}) {
   }
 
   function stop() {
+    generation += 1; // wins over a start() still awaiting getDisplayMedia / play()
     if (!active && !stream) return;
     active = false;
     if (timer) { clearInterval(timer); timer = null; }

@@ -59,7 +59,6 @@
 //   Rprior priorReason condition -> `return (false)` -> 2 red: "a failed baseline
 //      read keeps the act's own unverified reason in front" + "an act that
 //      already said unverified keeps that reason in front".
-// See the block at the bottom of this file for the full transcript.
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');

@@ -57,6 +57,19 @@ describe('Wave 4: DEFAULT_ALLOWLIST itself must never carry this gap', () => {
   it('the table itself is not empty — a rule with no entries would pass vacuously', () => {
     assert.ok(Object.keys(ACT_TOOL_READ_COUNTERPARTS).length >= 10);
   });
+
+  it('every cua_* act tool in TIER_TABLE has read counterparts (derived, no hand-typed list)', () => {
+    const { TIER_TABLE } = require('../src/core/leash/tiers');
+    const { READ_ONLY_TOOLS } = require('../adapters/cua-driver');
+    const acts = Object.keys(TIER_TABLE)
+      .filter((n) => n.startsWith('cua_') && !READ_ONLY_TOOLS.has(n.slice(4)) && n !== 'cua_bring_to_front');
+    assert.ok(acts.includes('cua_type_text') && acts.includes('cua_set_value') && acts.includes('cua_press_key'),
+      'derived cua act list: ' + acts.join(', '));
+    const missing = acts.filter((n) => !ACT_TOOL_READ_COUNTERPARTS[n]);
+    assert.deepEqual(missing, [], 'cua act tools without read counterparts: ' + missing.join(', '));
+    assert.deepEqual(findMissingReadCounterparts(new Set(['cua_type_text'])).map((g) => g.tool), ['cua_type_text'],
+      'a custom allowlist enabling cua_type_text without a read must be flagged');
+  });
 });
 
 describe('Wave 4: buildFunctionDeclarations warns when a custom allowlist drops one side of a pair', () => {

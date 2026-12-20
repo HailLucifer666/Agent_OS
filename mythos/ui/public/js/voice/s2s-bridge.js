@@ -71,7 +71,7 @@ export function createS2SBridge({ onState, onCaption, screenShare, sendMessageOv
   let audioCtx = null;
   let captureNode = null;
   let player = null; let waitChime = null; // BUG-456: attached in start(), detached in stop()
-  let screenCapture = null;   // Slice 3 screen share, null unless opted in
+  let screenCapture = null, terminalClosed = false;   // Slice 3 screen share, null unless opted in; terminalClosed: disabled/no-key close stops a pending start
 
   // Client-side barge-in backstop (V2 spine §1002-1005). The server's
   // `live-interrupted` is the primary signal and still does all the work when
@@ -936,7 +936,7 @@ export function createS2SBridge({ onState, onCaption, screenShare, sendMessageOv
   }
 
   async function start() {
-    if (active) return true;
+    if (active) return true; terminalClosed = false; // a fresh operator start clears the previous session's terminal close
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setState('unsupported');
       return false;
@@ -981,7 +981,7 @@ export function createS2SBridge({ onState, onCaption, screenShare, sendMessageOv
       endAudioOutSuppression('server-interrupted');
     };
     onLiveStateMsg = (msg) => {
-      const s = msg && msg.state; const nonReopenable = s === 'closed' && (msg.reason === 'disabled' || msg.reason === 'no-key'); if (nonReopenable) stopScreenShare();
+      const s = msg && msg.state; const nonReopenable = s === 'closed' && (msg.reason === 'disabled' || msg.reason === 'no-key'); if (nonReopenable) stopScreenShare(); if (nonReopenable) terminalClosed = true; // also stops a capture start still awaiting getDisplayMedia
       // BUG-147: the server answered, so the "no answer" fallback must not fire.
       // Includes the BUG-146 already-open ack, which is the whole reason a click
       // on an already-open session now repaints anything.
@@ -1248,14 +1248,14 @@ export function createS2SBridge({ onState, onCaption, screenShare, sendMessageOv
 
   // Lazily imported so a default (opt-out) install never fetches this module.
   async function startScreenShare() {
-    if (!screenShare || !screenShare.enabled || screenCapture) return;
+    if (!screenShare || !screenShare.enabled || screenCapture || terminalClosed) return;
     try {
-      const { createScreenShare } = await import('./screen-share.js');
+      const { createScreenShare } = await import('./screen-share.js'); if (terminalClosed) return; // a disabled/no-key close landed while the module loaded
       // No onState hook: the mic indicator reflects the VOICE session, and
       // letting a capture state write to it would misreport listening state.
       screenCapture = createScreenShare();
       const ok = await screenCapture.start({ fps: screenShare.fps, quality: screenShare.quality, burstFps: screenShare.burstFps, burstTailMs: screenShare.burstTailMs });
-      if (!ok) screenCapture = null;
+      if (!ok || terminalClosed) { try { screenCapture.stop(); } catch { /* already torn down */ } screenCapture = null; }
     } catch (err) {
       console.warn('[s2s] screen share unavailable:', err);
       screenCapture = null;

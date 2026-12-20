@@ -308,6 +308,27 @@ describe('desktop_click: the single-use snapshot act', () => {
     });
   });
 
+  it('an already-selected oracle says unverified, not verified: the click changed nothing observable', async () => {
+    const pc = mockPc({
+      controls_snapshot: snapshotResult(),
+      controls_click: {
+        ok: true,
+        result: {
+          clicked: true, invoked: true, mechanism: 'invoke', snapshot: SNAP_ID, index: 1, name: 'Play', role: 'button',
+          oracle: { name: 'is-selected', before: true, after: true, confirmed: true, alreadySelected: true },
+        },
+      },
+    });
+    await withMockedPcChild(pc.adapter, async (m) => {
+      await toolNamed(m, 'desktop_controls').fn({});
+      const res = await toolNamed(m, 'desktop_click').fn({ snapshot: SNAP_ID, index: 1 });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true, 'an already-selected element is not proof the click changed anything');
+      assert.equal(res.evidence, undefined);
+      assert.match(res.reason, /already selected/);
+    });
+  });
+
   it('no oracle is unverified too — the call accepting the invoke is not proof the world changed', async () => {
     const pc = mockPc({
       controls_snapshot: snapshotResult(),

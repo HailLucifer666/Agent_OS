@@ -624,7 +624,17 @@ describe('forward guards', () => {
   });
 
   test('every desktop input tool the prompt covers maps to a gated command, and is a real tool', () => {
-    const cuaTools = ['cua_click', 'cua_double_click', 'cua_right_click', 'cua_drag', 'cua_scroll'];
+    // Derived from the registered tools, not a hand-typed list: a new cua act
+    // that reaches cua-driver's input gate (everything except reads and
+    // bring_to_front) needs a prepare/approval shape or a command-window target
+    // can never be approved. cua_set_value/cua_press_key/cua_type_text were
+    // missing this list and their SHAPES entries were missing with it.
+    const { TOOLS: CUA_TOOLS } = require('../src/core/effectors/from-cua');
+    const cuaTools = CUA_TOOLS
+      .filter((t) => t.name.startsWith('cua_') && t.read_only !== true && t.name !== 'cua_bring_to_front')
+      .map((t) => t.name);
+    assert.ok(cuaTools.includes('cua_set_value') && cuaTools.includes('cua_press_key') && cuaTools.includes('cua_type_text'),
+      'derived cua act list: ' + cuaTools.join(', '));
     for (const name of ['ui_type', 'ui_click', 'click_at', 'right_click_at', 'scroll_at', 'drag', 'send_key', 'see_and_click', ...cuaTools]) {
       assert.ok(Object.prototype.hasOwnProperty.call(inputTarget.SHAPES, name), name + ' has a prompt shape');
       assert.ok(TIER_TABLE[name] !== undefined, name + ' is a real tool');
@@ -648,6 +658,9 @@ describe('forward guards', () => {
       const shape = inputTarget.SHAPES.desktop_click({ snapshot: 'gate-test-snapshot' });
       assert.ok(GUARDED.includes(shape.cmd), 'desktop_click -> ' + shape.cmd);
       assert.deepEqual(shape, { cmd: 'controls_click', pid: 4242, hwnd: 1234 });
+      snapshots.record({ id: 'gate-test-no-window', window: null, controls: [] });
+      assert.equal(inputTarget.SHAPES.desktop_click({ snapshot: 'gate-test-no-window' }), null,
+        'a snapshot without a window cannot name the target, so the prompt must say it cannot check');
     } finally {
       snapshots.clear();
     }

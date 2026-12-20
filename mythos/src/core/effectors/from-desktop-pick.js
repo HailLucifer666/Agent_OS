@@ -201,13 +201,19 @@ async function desktop_click(params) {
   if (oracle && oracle.name) {
     const moved = 'before ' + JSON.stringify(oracle.before) + ', after ' + JSON.stringify(oracle.after);
     if (oracle.confirmed === true) {
-      const note = oracle.alreadySelected === true
-        ? ' (it was already selected, so this click changed nothing observable)'
-        : '';
+      if (oracle.alreadySelected === true) {
+        // The control was already selected before the click: the click landed
+        // but nothing observable changed. The tool promises verified only when
+        // the element state actually changed (and BUG-488 refused a pre-existing
+        // expect for the same reason), so this is unverified, never verifiedOk.
+        return evidence.unverified(base,
+          'the click was delivered to control ' + p.index + ' ("' + item.name + '"), but it was already selected (' +
+          oracle.name + ' says ' + moved + '), so this click changed nothing observable and is not confirmed.');
+      }
       return evidence.verifiedOk(base, {
         oracle: 'ui-pattern-state',
         expected: oracle.name + ' to change',
-        observed: oracle.name + ': ' + moved + note,
+        observed: oracle.name + ': ' + moved,
       });
     }
     if (oracle.confirmed === false) {

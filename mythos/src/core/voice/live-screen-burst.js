@@ -84,7 +84,11 @@ function createLiveScreenBurst({ config, notify, setTimer, clearTimer } = {}) {
     if (inFlight === 0) return;
     inFlight -= 1;
     if (inFlight > 0) return;
-    if (!active) return;
+    // active is always true here: it only turns false via reset()/dispose()
+    // (which bump the generation, so stale tokens returned above) or after the
+    // tail timer (only armed once inFlight reached 0). The old `if (!active)
+    // return;` guard became unreachable with BUG-491's generation token and was
+    // removed (probe: disabling it left every test green).
     const ms = clampBurstTailMs(cfg.LIVE_SCREEN_BURST_TAIL_MS);
     if (ms <= 0) { setActive(false); return; }
     if (typeof notify === 'function') notify(currentRate()); // tail phase: holding omitted, renderer arms its tail timer

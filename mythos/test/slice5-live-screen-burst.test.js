@@ -468,7 +468,9 @@ describe('Slice 5 — live-session video gate uses burst interval and never arms
   it('burst fps is clamped to 1..4 and base fps to 0.1..4', () => {
     const make = (cfg) => createLiveVideoGate({ config: Object.assign({ LIVE_SCREEN_SHARE_ENABLED: true }, cfg), logger: { warn() {} }, sendRaw: () => true, getState: () => 'open' });
     const highBurst = make({ LIVE_SCREEN_FPS: 0.5, LIVE_SCREEN_BURST_FPS: 99 });
+    assert.equal(highBurst.isBurst(), false, 'burst is off until setBurst(true)');
     highBurst.setBurst(true);
+    assert.equal(highBurst.isBurst(), true);
     assert.equal(highBurst.minVideoFrameIntervalMs(), 125, 'burst fps clamps to 4 → 125ms');
     const lowBurst = make({ LIVE_SCREEN_FPS: 0.5, LIVE_SCREEN_BURST_FPS: 0 });
     lowBurst.setBurst(true);
@@ -493,8 +495,10 @@ describe('Slice 5 — live-session video gate uses burst interval and never arms
   it('live-session exposes setScreenBurst, resets burst on close, and keeps the idle guard', async () => {
     const config = { LIVE_SCREEN_SHARE_ENABLED: true, LIVE_SCREEN_FPS: 0.5, LIVE_SCREEN_BURST_FPS: 2, LIVE_SCREEN_BURST_TAIL_MS: 100 };
     const realNow = Date.now;
+    const origKey = process.env.GOOGLE_API_KEY;
     let t = 1000000;
     Date.now = () => t;
+    process.env.GOOGLE_API_KEY = 'test-key-slice5';
     try {
       const { session, socket, sockets } = await openFakeSession(config);
       assert.equal(typeof session.setScreenBurst, 'function');
@@ -518,6 +522,7 @@ describe('Slice 5 — live-session video gate uses burst interval and never arms
       session.close('test');
     } finally {
       Date.now = realNow;
+      if (origKey === undefined) delete process.env.GOOGLE_API_KEY; else process.env.GOOGLE_API_KEY = origKey;
     }
     const src = readSource(MYTHOS_DIR, 'src', 'core', 'voice', 'live-session.js');
     const fnStart = src.indexOf('function sendVideoFrame');

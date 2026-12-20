@@ -210,6 +210,31 @@ describe('Phase 1 — read-only tools', () => {
     });
   });
 
+  it('cua_list_apps passes a successful inventory through', async () => {
+    const driver = recordingDriver({ list_apps: { ok: true, result: mcpOk({ apps: [{ name: 'Brave', running: true }], processes: [] }) } });
+    await withMockedCuaDriver(driver, async (m) => {
+      const res = await toolNamed(m, 'cua_list_apps').fn({});
+      assert.equal(res.ok, true);
+      assert.equal(res.result.structuredContent.apps[0].name, 'Brave');
+      assert.equal(driver.calls.length, 1);
+      assert.equal(driver.calls[0].tool, 'list_apps');
+    });
+  });
+
+  it('cua_set_value reports unverified, not failure/verified, when the read-back tree read fails', async () => {
+    const driver = recordingDriver({
+      set_value: { ok: true, result: mcpOk({}) },
+      get_window_state: { ok: false, result: mcpError('tree read failed') },
+    });
+    await withMockedCuaDriver(driver, async (m) => {
+      const res = await toolNamed(m, 'cua_set_value').fn({ pid: 55, window_id: 900, element_index: 7, value: 'hello world' });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true);
+      assert.match(res.reason, /read-back failed/);
+      assert.match(res.reason, /tree read failed/);
+    });
+  });
+
   it('all three refuse honestly when the driver is OFFLINE', async () => {
     const driver = { getStatus: () => ({ state: 'OFFLINE', hint: 'binary absent' }), invoke: async () => { throw new Error('must not be called'); } };
     await withMockedCuaDriver(driver, async (m) => {

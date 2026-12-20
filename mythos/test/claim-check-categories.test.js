@@ -73,12 +73,16 @@ test('the clicking category recognises double-, right-click and double-tap claim
     assert.equal(claims.length, 1, sentence + ' must be flagged when no pointer act backed it');
     assert.equal(claims[0].category, 'clicking');
   }
-  // Real delivered pointer rows always carry unverified:true (evidence.unverified).
+  // The real Live wire shape for an unverified delivered act is
+  // { ok:false, unverified:true, dispatchOk:true } (live-tool-adapter's
+  // evaluateOutcome; pinned in bug-441). The earlier ok:true fixture was more
+  // generous than the wire — delivered() accepts dispatchOk too, so this pins
+  // the actual shape.
   assert.deepStrictEqual(
-    detectUnbackedClaims('I double-clicked the file.', [{ tool: 'cua_double_click', ok: true, unverified: true }]), [],
+    detectUnbackedClaims('I double-clicked the file.', [{ tool: 'cua_double_click', ok: false, unverified: true, dispatchOk: true }]), [],
     'a delivered cua_double_click backs the claim');
   assert.deepStrictEqual(
-    detectUnbackedClaims('I right-clicked the desktop.', [{ tool: 'cua_right_click', ok: true, unverified: true }]), [],
+    detectUnbackedClaims('I right-clicked the desktop.', [{ tool: 'cua_right_click', ok: false, unverified: true, dispatchOk: true }]), [],
     'a delivered cua_right_click backs the claim');
   // Accepted residual (pre-existing, category-wide backing): a plain click also
   // backs these phrasings; matching the verb group to the tool is future scope.

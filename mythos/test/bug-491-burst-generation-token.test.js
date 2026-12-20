@@ -208,6 +208,19 @@ describe('BUG-491 — generation token replaces the bare inFlight count', () => 
     assert.equal(c.isActive(), false);
   });
 
+  it('a repeated tokened end() is ignored — a second end cannot re-arm the tail or go negative', () => {
+    const timers = fakeTimers();
+    const { c } = controller(timers);
+    const a = c.begin();
+    c.end(a);
+    assert.equal(timers.pending(), 1);
+    c.end(a); // duplicate end with the same token (inFlight is already 0)
+    assert.equal(timers.pending(), 1, 'the duplicate end must not schedule a second tail');
+    timers.advance(100);
+    assert.equal(c.isActive(), false);
+    assert.equal(timers.pending(), 0);
+  });
+
   it('adjacent: dispose bumps the generation too — a stale end after detach is ignored', () => {
     const timers = fakeTimers();
     const { c } = controller(timers);

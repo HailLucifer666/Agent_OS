@@ -181,4 +181,79 @@ describe('BUG-489 — a Live close during an in-flight desktop tool still stops 
     assert.match(share, /if \(stateOff\) \{ try \{ stateOff\(\); \} catch \{ \/\* ws gone \*\/ \} stateOff = null; \}/,
       'stop() must unsubscribe the ws state listener');
   });
+
+  it('the renderer returns to base fps on a forced stop frame that carries no fps', async () => {
+    const { createScreenRate } = await loadScreenRate();
+    const timers = fakeTimers();
+    const rate = createScreenRate({ baseFps: 0.5, burstFps: 2, burstTailMs: 100, setTimeoutFn: timers.setTimer, clearTimeoutFn: timers.clearTimer });
+    rate.applyMessage({ type: 'live-screen-rate', active: true, fps: 2, tailMs: 100, holding: true });
+    assert.equal(rate.getFps(), 2);
+    rate.applyMessage({ type: 'live-screen-rate', active: false });
+    assert.equal(rate.getFps(), 0.5, 'screen-share\'s dropped-socket stop sends {active:false} with no fps');
+  });
+
+  it('a stop() while getDisplayMedia is pending aborts the start — no orphan capture', async () => {
+    const sharePath = path.join(MYTHOS_DIR, 'ui', 'public', 'js', 'voice', 'screen-share.js');
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    let resolveDm;
+    const stopped = [];
+    const fakeTrack = { stop: () => stopped.push('track'), addEventListener: () => {} };
+    const fakeStream = { getTracks: () => [fakeTrack], getVideoTracks: () => [fakeTrack] };
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { mediaDevices: { getDisplayMedia: () => new Promise((r) => { resolveDm = r; }) } },
+      configurable: true, writable: true,
+    });
+    try {
+      const mod = await import(pathToFileURL(sharePath).href + '?t=' + Date.now());
+      const share = mod.createScreenShare();
+      const pending = share.start({});
+      await new Promise((r) => setImmediate(r));
+      share.stop();
+      resolveDm(fakeStream);
+      assert.equal(await pending, false, 'a start whose capture was stopped mid-picker must not activate');
+      assert.equal(share.isActive(), false);
+      assert.ok(stopped.length >= 1, 'the stream that arrived after stop must have its tracks stopped');
+    } finally {
+      if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav); else delete globalThis.navigator;
+    }
+  });
+
+  it('a stop() while video.play() is pending aborts the start too — the second generation check', async () => {
+    const sharePath = path.join(MYTHOS_DIR, 'ui', 'public', 'js', 'voice', 'screen-share.js');
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    let resolvePlay;
+    const stopped = [];
+    const fakeTrack = { stop: () => stopped.push('track'), addEventListener: () => {} };
+    const fakeStream = { getTracks: () => [fakeTrack], getVideoTracks: () => [fakeTrack] };
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { mediaDevices: { getDisplayMedia: async () => fakeStream } }, configurable: true, writable: true,
+    });
+    Object.defineProperty(globalThis, 'document', {
+      value: { createElement: () => ({ muted: false, srcObject: null, play: () => new Promise((r) => { resolvePlay = r; }), remove: () => {} }) },
+      configurable: true, writable: true,
+    });
+    try {
+      const mod = await import(pathToFileURL(sharePath).href + '?t=' + Date.now());
+      const share = mod.createScreenShare();
+      const pending = share.start({});
+      for (let i = 0; i < 50 && !resolvePlay; i += 1) await new Promise((r) => setImmediate(r));
+      assert.ok(resolvePlay, 'start must reach video.play()');
+      share.stop();
+      resolvePlay();
+      assert.equal(await pending, false, 'a start whose capture was stopped during video.play must not activate');
+      assert.equal(share.isActive(), false);
+      assert.ok(stopped.length >= 1, 'its stream tracks must be stopped');
+    } finally {
+      if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav); else delete globalThis.navigator;
+      if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc); else delete globalThis.document;
+    }
+  });
+
+  it('s2s-bridge marks the terminal close so a capture start still awaiting cannot outlive it', () => {
+    const src = fs.readFileSync(path.join(MYTHOS_DIR, 'ui', 'public', 'js', 'voice', 's2s-bridge.js'), 'utf8');
+    assert.match(src, /if \(nonReopenable\) terminalClosed = true;/);
+    assert.match(src, /if \(!screenShare \|\| !screenShare\.enabled \|\| screenCapture \|\| terminalClosed\) return;/);
+    assert.match(src, /if \(terminalClosed\) return; \/\/ a disabled\/no-key close landed while the module loaded/);
+  });
 });

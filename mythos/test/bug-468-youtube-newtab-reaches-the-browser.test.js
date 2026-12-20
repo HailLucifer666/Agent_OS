@@ -26,10 +26,10 @@
 //   (b) `if (!handoff.opened)` -> `if (false)`              -> reds "a refusing opener is a FAILURE ..."
 //   (c) fallback call site back to openWebResult(newtab)   -> reds "the no-embeddable fallback ..."
 //   (d) always take the external route (drop the no-opener guard) -> reds the ADJACENT "NO opener keeps the renderer path"
-//   (e) drop the call-site `await` on openYoutubeNewtab    -> reds "a THROWING opener ..." (a thrown opener escaped open_web's try/catch)
+//   (e) drop the call-site `await` on openNewtab (was named openYoutubeNewtab before the helper was renamed) -> reds "a THROWING opener ..." (a thrown opener escaped open_web's try/catch)
 //   (f) drop the `await` on handToBrowser in the browser:true branch -> reds bug-272-open-external's "a thrown opener ..."
 //   (g) NO_EMBED web call site back to openWebResult(newtab) (2026-10-06 gate B) -> reds both "NO_EMBED web newtab" opener tests
-//   SURVIVOR (gate F): an `await` on handToBrowser INSIDE openYoutubeNewtab is redundant once the call
+//   SURVIVOR (gate F): an `await` on handToBrowser INSIDE openNewtab is redundant once the call
 //   site awaits the async function, so it was removed rather than kept as dead defence.
 //   Each applied once, diffed, restored from a copy and hash-verified.
 //

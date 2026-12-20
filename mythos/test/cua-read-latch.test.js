@@ -161,7 +161,7 @@ describe('BUG-439 — a cua act waits for an in-flight read before it is dispatc
     });
   });
 
-  it('every cua act is gated: set_value, press_key, type_text and the four pointer acts', async () => {
+  it('every cua act is gated: bring_to_front, set_value, press_key, type_text and the four pointer acts', async () => {
     const order = [];
     const gate = deferred();
     let readStarted = false;
@@ -180,6 +180,7 @@ describe('BUG-439 — a cua act waits for an in-flight read before it is dispatc
     };
     await withMockedCuaDriver(driver, async (mod) => {
       const acts = [
+        ['cua_bring_to_front', { pid: 4242 }],
         ['cua_set_value', { pid: 4242, value: 'x' }],
         ['cua_press_key', { pid: 4242, key: 'escape' }],
         ['cua_type_text', { pid: 4242, text: 'hi' }],
@@ -198,7 +199,7 @@ describe('BUG-439 — a cua act waits for an in-flight read before it is dispatc
       assert.deepEqual(order[0], 'list_windows');
       // set_value with no element_index does not read back; the others may do one
       // get_window_state each — but every act's own driver tool must come after the read.
-      const firstActIdx = order.findIndex((t) => ['set_value', 'press_key', 'type_text', 'double_click', 'right_click', 'drag', 'scroll'].includes(t));
+      const firstActIdx = order.findIndex((t) => ['bring_to_front', 'set_value', 'press_key', 'type_text', 'double_click', 'right_click', 'drag', 'scroll'].includes(t));
       assert.ok(firstActIdx > 0, 'acts ran: ' + JSON.stringify(order));
       assert.equal(order.length > firstActIdx, true);
       assert.equal(order.includes('click'), false, 'cua_click was not part of this batch');
