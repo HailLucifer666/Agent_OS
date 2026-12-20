@@ -4,6 +4,10 @@
 // Accepts spend.getStats() as parameter instead of reaching into activity-log.
 
 const PROVIDER_QUOTAS = {
+  // resetsTz is the provider's reset zone as asserted in this table (inherited
+  // from NOVA). The code below FOLLOWS it consistently; whether a provider's
+  // real reset boundary matches is a provider fact this checkout cannot measure
+  // (issue #208, gate A) and would need their documentation or a live check.
   groq: { requestsPerDay: 1000, tokensPerDay: 100000, resetsTz: 'UTC', note: '1,000 req/day, 100,000 tokens/day on Llama 3.3 70B Versatile.' },
   mistral: { requestsPerDay: 86400, tokensPerDay: null, resetsTz: 'UTC', note: '~1 req/sec (Experiment mode).' },
   zcode: { requestsPerDay: null, tokensPerDay: null, resetsTz: null, note: 'Z.AI GLM coding plan. Quota not publicly documented.' },

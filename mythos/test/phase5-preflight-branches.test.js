@@ -177,3 +177,43 @@ test('a failing trace warns once, not once per frame', () => {
   socket.emit('message', Buffer.from(JSON.stringify({ serverContent: { turnComplete: true } })));
   assert.equal(warnings, 1, 'one warning per traced socket, not one per frame');
 });
+
+test('an unreadable counter store is reported and stays in-memory (not mistaken for empty)', () => {
+  const bus = createBus({ historySize: 50 });
+  const busyStore = {
+    readJSON() { return null; },
+    readJSONStrict() { const err = new Error('file is locked'); err.code = 'EBUSY'; throw err; },
+    writeJSON() {},
+  };
+  spend._reset();
+  try {
+    assert.equal(spend.attachStore(busyStore, { bus }), true);
+    const reported = bus.history((e) => e.type === 'health.anomaly' && e.payload.kind === 'quota-counters-load-failed');
+    assert.equal(reported.length, 1);
+    assert.match(reported[0].payload.error, /locked/);
+  } finally { spend._reset(); }
+});
+
+test('a second store instance over the same vault does not add the file twice', () => {
+  const dir = tempVaultDir();
+  try {
+    const fsA = createFsStore(() => dir, null);
+    spend._reset();
+    spend.attachStore(fsA);
+    withNow(T, () => spend.recordCall({ provider: 'groq', ok: true, inputTokens: 1, outputTokens: 1 }));
+    const fsB = createFsStore(() => dir, null); // distinct instance, same vault file
+    spend.attachStore(fsB);
+    withNow(T, () => assert.equal(spend.getStats().byProviderToday.groq.calls, 1, 'memory is authoritative once counters exist'));
+  } finally { spend._reset(); cleanupVaultDir(dir); }
+});
+
+test('an array-shaped byProviderDay is rejected, not loaded as providers', () => {
+  const dir = tempVaultDir();
+  try {
+    const fs = createFsStore(() => dir, null);
+    fs.writeJSON(spend.COUNTERS_REL_PATH, { byProviderDay: [{ '2026-12-20': { calls: 9, tokensIn: 0, tokensOut: 0, failures: 0 } }] });
+    spend._reset();
+    spend.attachStore(fs);
+    withNow(T, () => assert.deepEqual(spend.getStats().byProviderToday, {}, 'an array is not a provider map'));
+  } finally { spend._reset(); cleanupVaultDir(dir); }
+});

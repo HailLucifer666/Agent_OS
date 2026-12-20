@@ -3090,7 +3090,7 @@ function createServer(deps) {
             if (ctrl.signal.aborted) break;
             if (audioB64 && typeof micStoppedAt === 'number' && !latencyRecorded) {
               voiceLatencyTracker.record(Date.now() - micStoppedAt);
-              if (config.LIVE_FRAME_TRACE === true) logger.info('voice.text-lane-latency', require('../src/core/voice/live-frame-trace').textLaneLatency(micStoppedAt, Date.now()));
+              if (config.LIVE_FRAME_TRACE === true) { const latency = require('../src/core/voice/live-frame-trace').textLaneLatency(micStoppedAt, Date.now()); if (latency) logger.info('voice.text-lane-latency', latency); }
               latencyRecorded = true;
             }
             sendSpeechChunk(send, speechTarget, { type: 'speech-chunk', reqId, index: i, total: chunks.length, audioB64, mime: chunkMime, text: chunks[i] }, ws);

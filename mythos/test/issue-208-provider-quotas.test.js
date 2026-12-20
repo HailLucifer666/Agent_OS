@@ -167,16 +167,18 @@ test('#208: getQuotaStatus reads only byProviderToday, never the rolling byProvi
   assert.equal(missing.used, 0, 'without a daily bucket, usage is zero — never inferred from the ring buffer');
 });
 
-test('#208: corrupt persisted counters emit an anomaly instead of throwing, and recording recovers', () => {
+test('#208: corrupt persisted counters are reported once by the store and recording recovers', () => {
   const dir = tempVaultDir();
   try {
-    const fs = createFsStore(() => dir, null);
-    fs.writeText(spend.COUNTERS_REL_PATH, '{"byProviderDay": broken');
     const bus = createBus({ historySize: 50 });
+    const fs = createFsStore(() => dir, bus);
+    fs.writeText(spend.COUNTERS_REL_PATH, '{"byProviderDay": broken');
     spend._reset();
     assert.equal(spend.attachStore(fs, { bus }), true);
-    const anomalies = bus.history((e) => e.type === 'health.anomaly' && e.payload.kind === 'quota-counters-load-failed');
-    assert.equal(anomalies.length, 1, 'corrupt counters must be reported, not silently mistaken for empty');
+    const corrupt = bus.history((e) => e.type === 'health.anomaly' && e.payload.kind === 'json-corrupt');
+    assert.equal(corrupt.length, 1, 'the store reports the corruption it found, not silently empty');
+    const second = bus.history((e) => e.type === 'health.anomaly' && e.payload.kind === 'quota-counters-load-failed');
+    assert.equal(second.length, 0, 'the same incident must not be reported twice');
     const T = Date.parse('2026-12-20T10:00:00Z');
     withNow(T, () => {
       spend.recordCall({ provider: 'groq', ok: true, inputTokens: 1, outputTokens: 1 });
