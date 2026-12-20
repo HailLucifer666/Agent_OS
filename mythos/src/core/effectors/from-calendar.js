@@ -18,6 +18,7 @@
 // SAME refresh token, so a dead grant breaks both at once — one classifier and
 // one remedy, not two, and not one-plus-a-gap.
 var { googleAuthFailure } = require('./google-auth-failure');
+var crypto = require('crypto'); // issue #222: collision-free entity ids (crypto.randomUUID, like forge/orchestrator)
 
 var FILE = 'Calendar/reminders.json';
 var READ_FAILED = 'Could not read the reminder store (it may be locked by another process) — refusing to overwrite it. Try again in a moment.';
@@ -61,7 +62,7 @@ function createCalendarEffector({ fs, bus, goals }) {
   }
 
   function nextId() {
-    return 'rem-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+    return 'rem-' + crypto.randomUUID(); // issue #222: Date.now()+Math.random collided for same-ms calls
   }
 
   // ---- tools ----

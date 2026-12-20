@@ -12,6 +12,7 @@
 // fs.unlinkSync directly — see Phase 7 Do-Not #6 (no raw fs.unlinkSync in this phase).
 
 var path = require('path');
+var crypto = require('crypto'); // issue #222: collision-free entity ids (crypto.randomUUID)
 
 var STAGES = ['capture', 'human-gate', 'execute', 'shipped'];
 
@@ -38,7 +39,7 @@ function createPipelineEffector({ fs, classifier }) {
 
   function capture(text, origin) {
     origin = origin || 'dashboard';
-    var id = 'pipe-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+    var id = 'pipe-' + crypto.randomUUID(); // issue #222: Date.now()+Math.random collided for same-ms calls
     var card = {
       id: id,
       text: String(text).trim(),
