@@ -99,13 +99,15 @@ test('a failing counter write is reported once and never breaks recording', () =
 });
 
 test('a throwing anomaly bus cannot escape attachStore', () => {
-  const dir = tempVaultDir();
+  const busyStore = {
+    readJSON() { return null; },
+    readJSONStrict() { const err = new Error('file is locked'); err.code = 'EBUSY'; throw err; },
+    writeJSON() {},
+  };
+  spend._reset();
   try {
-    const fs = createFsStore(() => dir, null);
-    fs.writeText(spend.COUNTERS_REL_PATH, '{"byProviderDay": broken');
-    spend._reset();
-    assert.equal(spend.attachStore(fs, { bus: { emit() { throw new Error('bus down'); } } }), true);
-  } finally { spend._reset(); cleanupVaultDir(dir); }
+    assert.equal(spend.attachStore(busyStore, { bus: { emit() { throw new Error('bus down'); } } }), true);
+  } finally { spend._reset(); }
 });
 
 test('byProviderToday carries failures, not only calls and tokens', () => {

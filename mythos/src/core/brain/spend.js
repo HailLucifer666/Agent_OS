@@ -38,14 +38,13 @@ function pruneProviderDays(days) {
 
 // Attach the vault fs-store so provider-day counters survive a restart. Safe to
 // call with an absent/fake store (returns false; in-memory counting continues).
-// Idempotent for the same store. Persisted counts are loaded only while the
-// in-memory counter is empty: attach once at boot, BEFORE calls are recorded; a
-// later attach keeps memory authoritative rather than adding the file twice.
+// Idempotent BY EFFECT (the load guard below): attach once at boot, BEFORE calls
+// are recorded; a later attach keeps memory authoritative rather than adding the
+// file twice.
 function attachStore(fs, opts) {
   if (!fs || typeof fs.readJSON !== 'function' || typeof fs.writeJSON !== 'function') return false;
   const relPath = (opts && opts.relPath) || COUNTERS_REL_PATH;
   const bus = opts && opts.bus ? opts.bus : null;
-  if (store && store.fs === fs && store.relPath === relPath) return true;
   let loaded = null;
   try {
     const raw = typeof fs.readJSONStrict === 'function'
