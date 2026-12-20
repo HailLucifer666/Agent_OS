@@ -34,7 +34,10 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 
 COPY --chown=node:node . .
 
-# Render injects PORT; MYTHOS_PORT in .env is the local fallback.
+# Render injects PORT; MYTHOS_PORT in .env is the app's local fallback. NOTE:
+# the HEALTHCHECK below is a separate `node -e` process and reads only the
+# container environment (MYTHOS_PORT/PORT) — it does not load .env, so set
+# MYTHOS_PORT as a container env var if you change the server's port.
 ENV PORT=4478
 ENV MYTHOS_BIND=0.0.0.0
 

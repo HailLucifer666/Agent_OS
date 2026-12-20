@@ -75,7 +75,8 @@ signature check is **skipped, not failed**. What still protects an in-app
 update is the sha512 digest in `latest.yml`, fetched from this repository's
 GitHub Releases over HTTPS for the default feed — setting `MYTHOS_UPDATE_URL`
 repoints the updater at another host, which then supplies both the installer
-and its hash: a tampered download fails the hash check. What it
+and its hash: the sha512 proves the download matches that host's `latest.yml`,
+not who published it, so only point it at a feed you trust. What it
 does not protect against is anyone able to publish a release here — that
 account can serve a validly-hashed installer. The risk is accepted until a
 Windows code-signing certificate is budgeted (see `CONTRIBUTING.md`,
