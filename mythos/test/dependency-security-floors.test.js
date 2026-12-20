@@ -102,3 +102,7 @@ test('#194 @mediapipe/tasks-vision is at least 1.4.0 (gesture runtime bundle ser
 test('#177 @ghostery/adblocker-electron is at least 2.20.3 (root Electron dependency; ad-blocker wires into electron/main.js)', () => {
   assertFloor({ root: REPO_ROOT, name: '@ghostery/adblocker-electron', floor: '2.20.3' });
 });
+
+test('#176 onnxruntime-web is at least 1.31.1 (wake-word/silero WASM runtime served from node_modules via /vendor/onnxruntime)', () => {
+  assertFloor({ root: MYTHOS_ROOT, name: 'onnxruntime-web', floor: '1.31.1' });
+});
