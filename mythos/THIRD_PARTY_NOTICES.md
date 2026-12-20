@@ -67,19 +67,6 @@ product is a lawyer's call, not a session's.
 Reached via `exceljs` and `pptxgenjs`. Recorded because an election left unstated is
 indistinguishable from nobody having noticed the GPL half.
 
-### `buffers@0.1.1` — **no licence declared at all**
-
-- **Project:** http://github.com/substack/node-buffers
-- **Licence:** none. No `license` field in `package.json`, no `LICENSE`/`COPYING`
-  file, and no licence line in its `README.markdown` — read in the installed package
-  on 2026-08-19.
-
-**An absent grant is not a permissive grant**, which makes this stricter than the
-copyleft entries above rather than looser. It is reached only as
-`exceljs` → `unzipper` → `binary` → `buffers`, and `exceljs` has exactly one
-first-party consumer (`src/core/effectors/from-docs.js`), so removing it is a bounded
-option if the grant cannot be established upstream.
-
 ### `@ghostery/*` and `@remusao/*` (12 packages) — MPL-2.0
 
 - **Projects:** https://github.com/ghostery/adblocker (and its `@remusao/*` helpers)

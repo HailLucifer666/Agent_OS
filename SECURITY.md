@@ -66,6 +66,25 @@ us anyway if the defaults are unsafe.
   patterns in tool arguments are scanned and blocked before any T3/T4
   effector runs.
 
+## Update integrity (unsigned Windows builds — accepted risk)
+
+Windows builds are not code-signed today: `build.win.forceCodeSigning` is
+`false` and the packaged `app-update.yml` carries no `publisherName`, so
+`electron-updater`'s `NsisUpdater.verifySignature()` returns `null` — the
+signature check is **skipped, not failed**. What still protects an in-app
+update is the sha512 digest in `latest.yml`, fetched from this repository's
+GitHub Releases over HTTPS for the default feed — setting `MYTHOS_UPDATE_URL`
+repoints the updater at another host, which then supplies both the installer
+and its hash: the sha512 proves the download matches that host's `latest.yml`,
+not who published it, so only point it at a feed you trust. What it
+does not protect against is anyone able to publish a release here — that
+account can serve a validly-hashed installer. The risk is accepted until a
+Windows code-signing certificate is budgeted (see `CONTRIBUTING.md`,
+"Building the desktop installer"); signing is the control that closes it.
+`autoUpdater.autoDownload` is `true` (operator decision 2026-08-11), an update
+never installs on quit (`autoInstallOnAppQuit = false`) or without the
+operator's click, and `MYTHOS_AUTO_UPDATE=off` disables update checks.
+
 ## Supported versions
 
 This project does not yet cut numbered releases; security fixes land on

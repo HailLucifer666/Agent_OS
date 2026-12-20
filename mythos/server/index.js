@@ -828,8 +828,8 @@ function createServer(deps) {
   // mount below used to be { etag: false, maxAge: 0, lastModified: false } with
   // no compression anywhere, so a browser re-downloaded EVERY byte, uncompressed,
   // on every single load:
-  //   node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm   13.5 MB
-  //     (the .jsep variant is 26.8 MB, ort.all.mjs another 5.9 MB)
+  //   node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm   14.8 MB
+  //     (.jsep 29.5 MB, ort.all.mjs 6.0 MB, ort.min.mjs 372 KB — sizes measured at 1.31.1)
   //   ui/public/models/wakeword/*.onnx                                 3.6 MB
   //   ui/public/js + css                                             489 KB -> 129 KB gzipped (73% off)
   // Two fixes, both standard and neither touching app logic:
@@ -849,9 +849,9 @@ function createServer(deps) {
   //    HUNG every request — static had already set Content-Length to the RAW
   //    size, so the browser sat waiting for bytes that the shorter gzipped body
   //    never delivered. Precompressing sidesteps stream interception entirely.
-  //    No `compression` dep: this repo gates its dependency count (7, and
+  //    No `compression` dep: this repo gates its dependency count (9, and
   //    ROADMAP tracks growth as a regression).
-  //    WASM/ONNX are deliberately NOT compressed here — they are 13.5 MB and
+  //    WASM/ONNX are deliberately NOT compressed here — they are 14.8 MB and
   //    3.6 MB, so holding gzipped copies in memory is a poor trade when the
   //    immutable caching above already removes them from every load after the
   //    first.
@@ -859,13 +859,12 @@ function createServer(deps) {
   const { TEXT_ASSET_TYPES, TEXT_ASSET_RE } = require('./text-asset-types'); // NOT express.static.mime — gone in Express 5; see that file
   const UI_PUBLIC_DIR = deps.uiPublicDir || path.join(__dirname, '..', 'ui', 'public'); // injectable like routes/config.js's wakewordModelsDir — the SPA fallback below is untestable without it. BUG-360, test/spa-fallback-dot-path.test.js
   const NODE_MODULES_DIR = path.join(__dirname, '..', 'node_modules');
-  // URL prefix -> directory, longest prefix first. The vendor roots are included
-  // because onnxruntime's ort.all.mjs alone is 5.8 MB of plain JavaScript, and
-  // first-load time is the actual complaint; .wasm stays out of TEXT_ASSET_RE, so
-  // the 13.5 MB binaries are handled by immutable caching rather than by holding
-  // compressed copies in memory.
+  // URL prefix -> directory, longest prefix first. The version-keyed vendor
+  // roots (installed below by vendor-mounts.js) are spliced in here because the
+  // ORT bundle is plain JavaScript and first-load time is the actual complaint;
+  // .wasm stays out of TEXT_ASSET_RE, so the 14.8 MB binaries are handled by
+  // immutable caching rather than by holding compressed copies in memory.
   const GZIP_ROOTS = [
-    { prefix: '/vendor/onnxruntime', dir: path.join(NODE_MODULES_DIR, 'onnxruntime-web', 'dist'), immutable: true },
     { prefix: '', dir: UI_PUBLIC_DIR, immutable: false },
   ];
   // F7 (go-live proof plan, 2026-08-08): gzipCache is bounded BY CONSTRUCTION
@@ -997,21 +996,14 @@ function createServer(deps) {
     setHeaders: require('../src/core/server/preview-isolation').setPreviewHeaders,
   }));
 
-  // MediaPipe tasks-vision runtime assets (gesture recognition runs fully
-  // client-side; these are the WASM runtime + ESM bundle served from
-  // node_modules so the app never loads from a CDN). VERSION-KEYED mount +
-  // /vendor-versions endpoint (PR #165 audit, 2026-10-29) live in the
-  // installer: the version in the path invalidates bundle + wasm atomically
-  // on every dep bump, camera.js is never on an unversioned immutable URL.
+  // MediaPipe tasks-vision and onnxruntime-web runtime assets (gesture
+  // recognition and wake-word/Silero-VAD run fully client-side; served from
+  // node_modules so the app never loads from a CDN). VERSION-KEYED mounts +
+  // /vendor-versions endpoint live in vendor-mounts.js: the version in the path
+  // invalidates each fileset atomically on every dep bump, and no UI module is
+  // ever on an unversioned immutable URL (#176 retired the old onnxruntime
+  // prefix the same way #165 did for mediapipe).
   require('../src/core/server/vendor-mounts.js').installVendorMounts(app, { express, nodeModulesDir: NODE_MODULES_DIR, gzipRoots: GZIP_ROOTS, immutableMaxAge: IMMUTABLE_MAX_AGE, immutableHeaders });
-
-  // onnxruntime-web WASM runtime + ESM bundle (wake-word detection runs fully
-  // client-side; served from node_modules so the app never loads from a CDN —
-  // same convention as the mediapipe mount above). This is the single heaviest
-  // thing the HUD loads; caching it is the largest load-time win available.
-  app.use('/vendor/onnxruntime', express.static(path.join(__dirname, '..', 'node_modules', 'onnxruntime-web', 'dist'), {
-    etag: true, lastModified: true, maxAge: IMMUTABLE_MAX_AGE, immutable: true, setHeaders: immutableHeaders,
-  }));
 
   // Deliberately public, and deliberately carries authRequired: the HUD needs a
   // definitive answer to "must I ask the operator for a token?" before it can
