@@ -308,16 +308,27 @@ function createBuildRunner({ config, brain, bus, vault, verifier, buildEngine, r
             verification.issues.join('; ') + '.\n' + guidance,
             'build-runner-retry:' + job.id
           );
-          if (retryResult && !retryResult.offline) {
-            raw = retryResult.content; job.laneFallback = !!retryResult.laneFallback;
-            // Re-verify the retry — only rule-based issues block shipment.
-            var reverify = await verifier.verify(raw, job.spec || prompt);
-            if (reverify.warnings && reverify.warnings.length) {
-              job._verifyWarnings = reverify.warnings;
-            }
-            if (!reverify.pass) {
-              throw new Error('build failed verification after retry: ' + reverify.issues.join('; '));
-            }
+          // Issue #212 (2026-12-20): an offline/null/aborted retry used to skip
+          // this whole block and fall through to run() with `raw` still holding
+          // the artifact that had just failed verification. Every retry that
+          // yields no usable artifact must fail the job, naming why.
+          if (!retryResult || retryResult.offline || retryResult.aborted) {
+            var retryWhy = !retryResult
+              ? 'retry returned no result'
+              : retryResult.offline
+                ? ('retry engine offline' + (retryResult.error ? ': ' + retryResult.error : ''))
+                : 'retry aborted';
+            throw new Error('build failed verification after retry: ' + retryWhy
+              + ' (first-pass issues: ' + verification.issues.join('; ') + ')');
+          }
+          raw = retryResult.content; job.laneFallback = !!retryResult.laneFallback;
+          // Re-verify the retry — only rule-based issues block shipment.
+          var reverify = await verifier.verify(raw, job.spec || prompt);
+          if (reverify.warnings && reverify.warnings.length) {
+            job._verifyWarnings = reverify.warnings;
+          }
+          if (!reverify.pass) {
+            throw new Error('build failed verification after retry: ' + reverify.issues.join('; '));
           }
         } else if (!verification.pass) {
           // Already retried or retry didn't help — block shipment (rule-based issues only)
