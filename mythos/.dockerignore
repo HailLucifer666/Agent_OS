@@ -1,6 +1,6 @@
 # Docker build context exclusions — Docker does NOT read .gitignore, so this
 # mirrors it for local `docker build`s (Render builds from a git clone and is
-# already protected). Without it, COPY . . (Dockerfile:18) would bake
+# already protected). Without it, the Dockerfile's COPY . . would bake
 # mythos/.env (live secrets), vault/ (personal data) and the host's
 # node_modules (shadowing the fresh `npm ci` layer) into the image. The
 # Dockerfile's "NOT baked into the image" promise for MYTHOS_AUTH_TOKEN is

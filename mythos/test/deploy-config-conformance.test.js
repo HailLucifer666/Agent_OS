@@ -404,16 +404,19 @@ describe('F5 · Dockerfile is hardened (#224)', () => {
 
   test('runtime runs as the unprivileged node user, after chowning the app and vault dirs', () => {
     const lines = dockerLines();
-    const userIdx = lines.findIndex((l) => /^\s*USER\s+node\s*$/.test(l));
+    const codeLines = lines.map((l) => l.replace(/#.*$/, ''));
+    const userIdx = codeLines.findIndex((l) => /^\s*USER\s+node\s*$/.test(l));
     assert.ok(userIdx > 0, 'Dockerfile must switch to USER node');
-    assert.equal(lines.slice(userIdx + 1).filter((l) => /^\s*USER\s+/.test(l)).length, 0,
+    assert.equal(codeLines.slice(userIdx + 1).filter((l) => /^\s*USER\s+/.test(l)).length, 0,
       'no USER instruction may follow USER node (it must stay non-root through CMD)');
-    const before = lines.slice(0, userIdx).join('\n');
-    assert.match(before, /chown\s+node:node\s+\/app/,
-      'app dirs must be owned by node before dropping privileges');
-    assert.match(before, /\/data\/vault/,
+    const beforeCode = codeLines.slice(0, userIdx).join('\n');
+    assert.match(beforeCode, /\/data\/vault/,
       '/data/vault must be created/chowned for the node user (Render disk mount path)');
-    assert.match(before, /COPY\s+--chown=node:node\s+\.\s+\./,
+    assert.match(beforeCode, /chown\s+node:node\s+[^\n]*\/app\b[^\n]*\/app\/vault\b[^\n]*\/data\b[^\n]*\/data\/vault\b/,
+      'the chown RUN line itself must own /app, /app/vault, /data and /data/vault by node (comments do not count)');
+    assert.match(beforeCode, /mkdir\s+-p\s+[^\n]*\/data\/vault/,
+      'the /data/vault directory must be created before chown');
+    assert.match(beforeCode, /COPY\s+--chown=node:node\s+\.\s+\./,
       'the app copy must be --chown=node:node so runtime code is owned by the runtime user');
   });
 
@@ -435,7 +438,60 @@ describe('F5 · Dockerfile is hardened (#224)', () => {
     assert.ok(idx > 0, 'Dockerfile must define a HEALTHCHECK');
     const block = lines.slice(idx, idx + 3).join('\n');
     assert.match(block, /\/health/, 'HEALTHCHECK must hit /health (the auth-free route)');
-    assert.match(block, /process\.env\.PORT/, 'HEALTHCHECK must use the injected PORT');
+    assert.match(block, /process\.env\.MYTHOS_PORT/, 'HEALTHCHECK must honour MYTHOS_PORT first (src/main.js precedence)');
+    assert.match(block, /process\.env\.PORT/, 'HEALTHCHECK must fall back to the injected PORT');
+    assert.ok(block.indexOf('MYTHOS_PORT') < block.indexOf('process.env.PORT'),
+      'MYTHOS_PORT must be checked BEFORE PORT, mirroring src/main.js (PORT is promoted only when MYTHOS_PORT is unset)');
     assert.match(block, /process\.exit\(/, 'HEALTHCHECK must set its exit code from the response');
+  });
+
+  test('the HEALTHCHECK command itself exits 0 only for {ok:true} and honours MYTHOS_PORT over PORT', async () => {
+    // Extract the real command from the Dockerfile and execute it against a
+    // local stub: the string-shape assertions above cannot see a shell-quote
+    // or response-contract drift, this can.
+    const lines = dockerLines();
+    const idx = lines.findIndex((l) => /^\s*HEALTHCHECK\s/.test(l));
+    const block = lines.slice(idx, idx + 3).join('\n');
+    const m = /CMD\s+node\s+-e\s+"([^"]+)"/.exec(block);
+    assert.ok(m, 'HEALTHCHECK must be `CMD node -e "<code>"`');
+    const code = m[1];
+    assert.match(code, /\/health/);
+
+    let mode = 'ok';
+    const server = http.createServer((req, res) => {
+      if (req.url !== '/health') { res.writeHead(404); res.end('{}'); return; }
+      if (mode === 'ok') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, uptime: 1, authRequired: false })); return; }
+      if (mode === 'notok') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false })); return; }
+      res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    // Async spawn, not spawnSync: the stub server runs in THIS process, so a
+    // blocking spawn would stop the event loop that has to answer the probe.
+    const run = (env) => new Promise((resolve) => {
+      const child = spawn(process.execPath, ['-e', code], {
+        env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      child.stderr.on('data', (d) => { stderr += d.toString(); });
+      const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch (_) { /* gone */ } }, 15000);
+      child.on('close', (status) => { clearTimeout(timer); resolve({ status, stderr }); });
+    });
+    try {
+      // MYTHOS_PORT wins over PORT (server promotes PORT only when MYTHOS_PORT is unset)
+      let r = await run({ MYTHOS_PORT: String(port), PORT: '1' });
+      assert.equal(r.status, 0, `HEALTHCHECK must exit 0 for {ok:true} on MYTHOS_PORT (got ${r.status}: ${r.stderr})`);
+      // PORT alone works too (Render injects PORT)
+      r = await run({ MYTHOS_PORT: '', PORT: String(port) });
+      assert.equal(r.status, 0, 'HEALTHCHECK must exit 0 for {ok:true} on PORT');
+      mode = 'notok';
+      r = await run({ MYTHOS_PORT: String(port), PORT: '1' });
+      assert.equal(r.status, 1, 'HEALTHCHECK must exit 1 for a 200 body that is not {ok:true}');
+      mode = '500';
+      r = await run({ MYTHOS_PORT: String(port), PORT: '1' });
+      assert.equal(r.status, 1, 'HEALTHCHECK must exit 1 for HTTP 500');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

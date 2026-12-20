@@ -45,16 +45,19 @@ ENV MYTHOS_BIND=0.0.0.0
 # See mythos/.env.example for the token's full contract (Bearer header,
 # mythos_token cookie, or WS ?token=).
 
-# Non-root runtime user (NEW-01): the server never runs as root. /data/vault is
-# the Render disk mount path — the platform must make it writable by uid 1000
-# (see docs/OPERATIONS-BACKUP-AND-MONITORING.md); ownership of a bare mounted
-# volume is a platform property the image cannot set.
+# Non-root runtime user (NEW-01): the server never runs as root. On Render the
+# persistent disk mount at /data holds BOTH the vault (/data/vault) and the
+# settings file written beside it (/data/config.json from
+# src/core/config/settings-store.js) — the platform must make that mount
+# writable by uid 1000 (see docs/OPERATIONS-BACKUP-AND-MONITORING.md); ownership
+# of a bare mounted volume is a platform property the image cannot set.
 USER node
 
 EXPOSE ${PORT}
 
 # Real liveness probe against the auth-free /health route (outside /api).
+# Port precedence mirrors src/main.js: MYTHOS_PORT wins over an injected PORT.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4478) + '/health').then(r => r.json()).then(j => process.exit(j && j.ok === true ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.MYTHOS_PORT || process.env.PORT || 4478) + '/health').then(r => r.json()).then(j => process.exit(j && j.ok === true ? 0 : 1)).catch(() => process.exit(1))"
 
 CMD ["node", "src/main.js"]
