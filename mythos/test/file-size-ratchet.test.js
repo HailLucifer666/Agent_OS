@@ -89,7 +89,7 @@ const BASELINE = {
   'mythos/src/main.js': 1373,
   'mythos/ui/public/js/voice/s2s-bridge.js': 1315,
   'mythos/test/immune.test.js': 1270,
-  'mythos/src/core/voice/live-session.js': 1204,
+  'mythos/src/core/voice/live-session.js': 1004, // 1204 -> 1004 (2026-12-21, #218): reasoning-lead stripping moved to live-reasoning-strip.js
   'mythos/ui/public/js/app.js': 1175,
   'mythos/test/brain.test.js': 1097,
   'mythos/ui/public/js/voice/voice-loop.js': 1075,
