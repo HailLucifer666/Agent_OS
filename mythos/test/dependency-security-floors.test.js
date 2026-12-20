@@ -59,8 +59,9 @@ function lockDependency(lockPath, name) {
   const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
   const entry = lock.packages && lock.packages[`node_modules/${name}`];
   assert.ok(entry && entry.version, `${lockPath}: no resolved install of ${name}`);
-  const declaredInLock = lock.packages && lock.packages[''] && lock.packages[''].dependencies
-    && lock.packages[''].dependencies[name];
+  const rootPkg = lock.packages && lock.packages[''];
+  const declaredInLock = rootPkg && ((rootPkg.dependencies && rootPkg.dependencies[name])
+    || (rootPkg.devDependencies && rootPkg.devDependencies[name]));
   return { version: entry.version, declaredInLock };
 }
 
@@ -73,7 +74,8 @@ function installedVersion(root, name) {
 function assertFloor({ root, name, floor }) {
   const manifestPath = path.join(root, 'package.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const manifestRange = manifest.dependencies && manifest.dependencies[name];
+  const manifestRange = (manifest.dependencies && manifest.dependencies[name])
+    || (manifest.devDependencies && manifest.devDependencies[name]);
   assert.ok(manifestRange, `${manifestPath}: no declared dependency on ${name}`);
 
   const fromLock = lockDependency(path.join(root, 'package-lock.json'), name);
@@ -101,6 +103,10 @@ test('#194 @mediapipe/tasks-vision is at least 1.4.0 (gesture runtime bundle ser
 
 test('#177 @ghostery/adblocker-electron is at least 2.20.3 (root Electron dependency; ad-blocker wires into electron/main.js)', () => {
   assertFloor({ root: REPO_ROOT, name: '@ghostery/adblocker-electron', floor: '2.20.3' });
+});
+
+test('#197 electron is at least 45.7.0 (root desktop shell runtime; Electron 45.7 backports Chromium/V8/WebRTC fixes)', () => {
+  assertFloor({ root: REPO_ROOT, name: 'electron', floor: '45.7.0' });
 });
 
 test('#176 onnxruntime-web is at least 1.31.1 (wake-word/silero WASM runtime served from node_modules via /vendor/onnxruntime)', () => {
