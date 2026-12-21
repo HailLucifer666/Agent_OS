@@ -1,6 +1,6 @@
 # MYTHOS — Local work recovery and stabilization tracker
 
-**Status:** ACTIVE — Phases 0–7 complete locally, Release Readiness Gate PASS WITH NOTES (2026-12-21), and `stabilization/phase-6-hardening` pushed to `origin` @ `9c3d0947` (push-only; `main` untouched); Phase 7 COMPLETE locally on `stabilization/phase-7-maintain` (merge `c25ab6c4` of `work/phase-7-maintain` @ `f2e81435`, docs synced; NOT pushed; #223 deletions HELD); Phase 8 pending
+**Status:** ACTIVE — Phases 0–7 complete and gated: `stabilization/phase-6-hardening` pushed to `origin` @ `9c7b20d5` (gate PASS WITH NOTES on `9c3d0947`), Phase 7 Release Readiness Gate PASS WITH NOTES (2026-12-21) and `stabilization/phase-7-maintain` pushed to `origin` @ `fbb01fc9` (push-only; `main` untouched; #223 deletions HELD; H-1 `SECURITY.md` private-reporting setting open for operator before any merge to `main`); Phase 8 pending
 **Started:** 2026-12-19
 **Source:** 2026-12-19 local recovery and issue-resolution plan (read-only planning session)
 **Integration branch:** `stabilization/phase-7-maintain`
@@ -19,13 +19,13 @@
 
 | Field | Value |
 |---|---|
-| Current phase | Phase 0–7 COMPLETE locally (Phase 7: `stabilization/phase-7-maintain` merge `c25ab6c4` of `work/phase-7-maintain` @ `f2e81435` + docs sync; NOT pushed; #223 deletions HELD for operator decision); Phase 8 attended qualification pending |
-| Current branch | `stabilization/phase-7-maintain` @ `c25ab6c4` + docs/tracker commit (local only; Phase 6 baseline `9c3d0947` pushed at `origin/stabilization/phase-6-hardening`; Phase 7 merge `c25ab6c4`) |
-| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1fd3fbeb`; Phase 3 `stabilization/phase-3-engagement` @ `5e32c9db`; Phase 4 `stabilization/phase-4-cua` @ `41c8ef85`; Phase 5 `stabilization/phase-5-runtime` @ `482ea5f5`; Phase 6 `stabilization/phase-6-hardening` @ `9c3d0947` (pushed to origin); Phase 7 `stabilization/phase-7-maintain` @ `c25ab6c4` (local, not pushed) |
+| Current phase | Phase 0–7 COMPLETE, gated and pushed to `origin` (Phase 7: `stabilization/phase-7-maintain` @ `fbb01fc9`, gate PASS WITH NOTES 2026-12-21; #223 deletions HELD for operator decision); Phase 8 attended qualification pending |
+| Current branch | `stabilization/phase-7-maintain` @ `fbb01fc9` (tracked by `origin/stabilization/phase-7-maintain`; Phase 6 baseline `origin/stabilization/phase-6-hardening` @ `9c7b20d5`; Phase 7 merge `c25ab6c4`, docs/tracker `fbb01fc9`) |
+| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1fd3fbeb`; Phase 3 `stabilization/phase-3-engagement` @ `5e32c9db`; Phase 4 `stabilization/phase-4-cua` @ `41c8ef85`; Phase 5 `stabilization/phase-5-runtime` @ `482ea5f5`; Phase 6 `stabilization/phase-6-hardening` @ `9c7b20d5` (pushed to origin); Phase 7 `stabilization/phase-7-maintain` @ `fbb01fc9` (pushed to origin) |
 | GitHub `main` | `2b89c0ea` (published baseline) |
 | Local `main` | `b92a6633` (8 commits ahead of GitHub `main`, clean after recovery) |
 | Preserved merge | `recovery/fix160-merge` = `718c2d7d` (parents `b92a6633`, `42acc92d`) |
-| Next action | Phase 7 complete locally: push `stabilization/phase-7-maintain` (operator go-ahead required), then Phase 8 attended qualification; operator decisions still open (licensing gate, credential rotation, PRs, #215 certificate, #223 deletions) |
+| Next action | Phase 8 attended qualification; operator decisions still open (H-1: enable GitHub private vulnerability reporting or publish a contact before any merge to `main`; licensing gate; credential rotation; stale PRs #160/#162/#161/#154; #215 certificate; #223 deletions) |
 
 ### Progress log
 
@@ -85,6 +85,8 @@
 | 2026-12-21 | 7 | Phase 7 worker started `.worktrees/phase-7-maintain` @ `47137e19`: #230 complete (`d5aea20d`: 5 real gaps, 37 new tests, 12 probes RED; 7 not real mapped), #217 complete (`b196d652`: AGENTS/CLAUDE/CONTRIBUTING/BUGS/SECURITY/THIRD_PARTY_NOTICES/README Deploy/.githooks fixes); #218 extraction and #223 cleanup pending | worker branch not yet merged; #223 deletions await post-push confirmation; rebase onto pushed tip `9c3d0947` | IN PROGRESS |
 | 2026-12-21 | 7 | Phase 7 worker completed `work/phase-7-maintain` @ `f2e81435`: #218 extractions (`6c0fb9c2` merged `25890d6d`; `65ec0b9f` merged `ac0e8587`; from-pc.js 1389→1203, live-session.js 1144→1004, ratchets lowered), #230 (`464ece30` merged `d5aea20d`: 5 real gaps, 37 new tests — 40 at final head with 3 review tests; 7 not-real mapped, 12 probes RED), #217 (`bf2beb83` merged `b196d652`), stabilization/phase-6-hardening merged at `4c86d7ec` (post-gate tracker `9c7b20d5`); independent read-only review of `4c86d7ec` → 3 IMPORTANT + 3 ADVISORY + 1 NIT all fixed in `58a076b4` (merge `f2e81435`), 4 review probes RED (R1–R4, restored sha256-exact); #223 read-only inventory delivered, deletions HELD | full TAP 9877 / 9875 / 0 / 2 exit 0 (`.worktrees/phase-7-maintain/.cache/phase7/final2.tap`); preflight `f2e81435-20261221-050912.md` FAIL 0 / CHECK 34 all answered / PASS 8 (27/27 P2 sabotage KILLED, `.cache/phase7/p2-sweep-f2e8-results.json`); docs gates 4 pass pre-sync (`sync-test-count --check` stale by design before `docs:write`); boot proof `/health {"ok":true,"authRequired":false}` ready_ms 1582 | DONE |
 | 2026-12-21 | 7 | Phase 7 integrated into `stabilization/phase-7-maintain`: merge `c25ab6c4` (work/phase-7-maintain @ `f2e81435`) + docs/tracker commit on top; `docs:write` sync (README/ROADMAP/index 9877/9875/0/2; 201 effectors, 140 voice-reachable); tracker close-out | merge tree identical to `f2e81435`; docs+tracker commit on top of `c25ab6c4` (pre-commit hook full suite 0 failures, baseline 0); docs gates exit 0 after sync; preflight report `f2e81435-20261221-050912.md` FAIL 0 / 34 answered; NOT pushed (operator go-ahead required); #223 deletions HELD | DONE (local) |
+| 2026-12-21 | Gate | Release Readiness Gate on `stabilization/phase-7-maintain` @ `fbb01fc9` (6 independent read-only auditors; report `.worktrees/stabilization/.cache/release-gate-2026-12-21-phase7/readiness-2026-12-21-phase7.md`): all six lanes PASS WITH NOTES, zero BLOCKER; one accepted HIGH (H-1: `SECURITY.md` names GitHub private vulnerability reporting while the repo setting is `enabled:false` — owner operator, resolve before any merge to `main`); one accepted MEDIUM (M-1: `probes-230-results.json` holds P1–P2 vs tracker "12 probes RED" — record-only); remaining LOWs owned | full TAP **9877 / 9875 / 0 / 2** exit 0 (`.cache/release-gate-2026-12-21-phase7/full-suite-fbb01fc9.tap`); five docs gates rc=0 on final head; boot proof `/health {"ok":true,"authRequired":false}` ready_ms 1583; preflight `f2e81435-20261221-050912.md` FAIL 0 / CHECK 34 answered; `git diff f2e81435 c25ab6c4` empty | PASS WITH NOTES |
+| 2026-12-21 | Push | `stabilization/phase-7-maintain` pushed to `origin` (push-only, operator-authorised): `origin/stabilization/phase-7-maintain` = `fbb01fc9` (new branch, 14 commits ahead of `origin/stabilization/phase-6-hardening` @ `9c7b20d5`, 193 ahead of `origin/main` `2b89c0ea`); no tags, no deploy, no merge to `main`; rollback = delete remote branch or revert | `git ls-remote --heads origin stabilization/phase-7-maintain` → `fbb01fc9…`; local `main` `b92a6633` untouched | DONE |
 
 ---
 
@@ -275,7 +277,7 @@ flowchart TD
 | `stash@{1}` (`4963df23`, team-audit WIP) | PRESERVE CANDIDATE | Contains unique root `LICENSE` and stale docs edits; decide license disposition before cleanup. |
 | `stash@{2}` (`f75bc408`, PowerShell/orb) | DELETE LATER | Superseded by current `ps-automation.ps1` and `core-orb.js`. |
 | `stash@{3}` (`7af0dd8b`, engagement WIP) | DELETE LATER | Superseded by current code. |
-| Original root untracked files | PRESERVE/DISPOSE IN PHASE 7 | `PR-AUDIT-2026-10-29.md` and `mythos/docs/GAP-ANALYSIS-2026-09-02.md` are historical records; `mythos/ci.log`, `root-ci.log`, `opencode.jsonc` need cleanup decisions; `.worktrees/landing/.kee-lock-hash` is tool state. |
+| Original root untracked files | HELD (#223) | `PR-AUDIT-2026-10-29.md` and `mythos/docs/GAP-ANALYSIS-2026-09-02.md` are historical records; `mythos/ci.log`, `root-ci.log`, `opencode.jsonc` need cleanup decisions; `.worktrees/landing/.kee-lock-hash` is tool state. Disposition held for operator confirmation under #223 (Phase 7 inventory delivered read-only). |
 
 **Exit gate:** Met — every existing change has a known disposition, and the integration baseline at `stabilization/phase-0-recovery` is verified by the full suite, docs checks, and an actual Electron boot.
 
@@ -504,7 +506,7 @@ Each dependency update must pass the affected real workflow, particularly voice,
 ## Phase 7 — Maintainability and documentation
 
 **Priority: P2 | Team: Devteam Harden**
-**Status: COMPLETE locally (not pushed) — #218 #230 #217 DONE; #223 inventory delivered, deletions HELD**
+**Status: COMPLETE, Release Readiness Gate PASS WITH NOTES (2026-12-21), and pushed to `origin` @ `fbb01fc9` (push-only; `main` untouched) — #218 #230 #217 DONE; #223 inventory delivered, deletions HELD; open operator follow-up H-1 (`SECURITY.md` private-reporting channel disabled) before any merge to `main`**
 
 | Issue | Required work | Status |
 |---|---|---|
@@ -516,6 +518,8 @@ Each dependency update must pass the affected real workflow, particularly voice,
 The oversized files need incremental decomposition through focused PRs, with tests protecting their current behavior.
 
 **Coverage of GitHub issues: 33/33.**
+
+**Gate notes (2026-12-21, PASS WITH NOTES):** H-1 — `SECURITY.md` names GitHub private vulnerability reporting as the channel while `repos/HailLucifer666/Agent_OS/private-vulnerability-reporting` is `enabled:false`; owner operator, enable the setting or publish a contact address before any merge to `main` / public release. M-1 — tracker row #230 / commit `464ece30` cite "12 probes RED" while `.worktrees/phase-7-maintain/.cache/phase7/probes-230-results.json` holds P1–P2; record-only, re-run `probes-230.js` or reword. Pre-existing code-audit findings accepted: `forge-prompts.js` brace scan inside JSON strings (MEDIUM), `data-loader.js` prototype-key edge (LOW), two stale comment pointers (LOW). Full report: `.worktrees/stabilization/.cache/release-gate-2026-12-21-phase7/readiness-2026-12-21-phase7.md`.
 
 ## Phase 8 — Final golden path and release qualification
 
