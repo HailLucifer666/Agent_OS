@@ -78,14 +78,17 @@ const EXCEPTIONS = {
       + 'Recorded because an election left unstated is indistinguishable from not having '
       + 'noticed the GPL half. Reached via exceljs and pptxgenjs.',
   },
-  buffers: {
-    licence: 'UNDECLARED',
+  '@img/sharp-wasm32': {
+    licence: 'Apache-2.0 AND LGPL-3.0-or-later AND MIT',
     why:
-      'No `license` field, no LICENSE/COPYING file, and no licence line in its README '
-      + '(v0.1.1, read in the installed package 2026-08-19). An absent grant is not a '
-      + 'permissive grant. Reached only as exceljs > unzipper > binary > buffers, and '
-      + 'exceljs has exactly one first-party consumer (src/core/effectors/from-docs.js), '
-      + 'so removal is a bounded option if the grant cannot be established.',
+      'The platform-agnostic WASM fallback build of sharp/libvips, same libvips family '
+      + 'as @img/sharp-win32-x64. The lockfile marks it optional with no os/cpu '
+      + 'restriction: a Windows x64 dev install (npm 11) omits it, but the clean-room CI '
+      + 'install (GitHub windows-latest, Node 22 / npm 10, run 50829461271) put it on '
+      + 'disk and the licence audit failed on it as unrecorded. electron-builder packs '
+      + 'what is on disk, so a tree that installs it packs it. Obligation is notice plus '
+      + 'the ability to replace the library; whether that suffices for a sold product is '
+      + 'a lawyer call.',
   },
 };
 

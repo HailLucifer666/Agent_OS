@@ -53,6 +53,7 @@ const { createPiperChild } = require('./core/effectors/piper-child');
 const { createWebSearchChild } = require('./core/effectors/websearch-child');
 const { registerFromComputer, allowedRoots, setOpenPathProvider } = require('./core/effectors/from-computer');
 const { registerFromPc, KNOWN_DESKTOP_APPS } = require('./core/effectors/from-pc');
+const { registerFromDesktopPick } = require('./core/effectors/from-desktop-pick');
 const { registerFromCua } = require('./core/effectors/from-cua');
 const { registerFromAndroid } = require('./core/effectors/from-android');
 const { registerFromBrowser, browser_launch_debug } = require('./core/effectors/from-browser');
@@ -128,6 +129,8 @@ async function main() {
     process.exit(1);
   }
   const config = configResult.config;
+  // BUG-467 closure: the validated per-job model choices, read by route-policy.js.
+  require('./core/brain/model-choice').install(configResult.modelChoices);
 
   // Boot cinematic (TTY-only cosmetic — no-op on pipes and under tests)
   await require('./core/boot-banner').print({ name: config.MYTHOS_NAME, port: config.MYTHOS_PORT });
@@ -517,11 +520,15 @@ async function main() {
       // is load-bearing: without it think_deeply registers but can only decline.
       // Same wiring gap that left camera_look's brain null for weeks, so
       // test/think-deeply.test.js asserts this call keeps passing it.
-      registerFromComputer(hub, { brain: brain, config: config, logger: logger });
+      registerFromComputer(hub, { brain: brain, config: config, logger: logger, identity: identity }); // B2d: allowed_dirs
       // config + logger are for screen_look's vision call (effectors/vision-call.js):
       // VISION_CALL_TIMEOUT_MS bounds it, and the logger is what emits the
       // `vision.call` provider/model/ms line that did not exist before 2026-08-10.
       pcToolsWiring = registerFromPc(hub, { brain: brain, fs: memory.fs, config: config, logger: logger });
+      // Slice 2 (2026-12-17): the OpenSky-derived numbered controls pair —
+      // desktop_controls (T0 read) and desktop_click (T3 act) over pc-child's
+      // bounded controls_snapshot / controls_click.
+      registerFromDesktopPick(hub);
       // CUA driver tools (cua_list_windows / cua_bring_to_front / cua_get_window_state
       // / cua_click) — the Chromium-capable click path that complements pc-child's
       // ui_click (which fails on apps exposing no named UIA leaf: Spotify, YouTube
@@ -763,8 +770,8 @@ async function main() {
       if (!pipelineEffector) throw new Error("server boot: effectors.get('pipeline-effector') missing — P7 must register it before P9 can serve /api/pipeline");
 
       // P4 Jarvis upgrade: the learning loop — extracts operator preferences +
-      // speaking style from conversation episodics every ~15 turns and at
-      // graceful shutdown. Best-effort: constructor deps all exist by now.
+      // speaking style from conversation episodics every ~15 turns (no pass at
+      // quit since 2026-10-06, BUG-437). Best-effort: deps all exist by now.
       reflection = createReflection({ brain: brain, memory: memory, identity: identity, config: config, logger: logger, bus: bus });
 
       // Learning loop (Layer 4): reflectOnActions was previously bound to the
@@ -1326,13 +1333,13 @@ async function main() {
 
   // D-07: full graceful shutdown sequence — server-close (step 0, registered
   // separately via registerStopServer above) -> stop-loops -> episodic-flush
-  // -> checkpoint-write -> audit-flush -> reflection-final-pass LAST, all
-  // under one deadline with SHUTDOWN_MS as the hard-exit(1) backstop. BUG-437
-  // (2026-09-23): the order, and why reflection moved from second to last, is in
-  // src/core/lifecycle/shutdown-steps.js. `memory` and `reflection` are read
-  // late through getters: both are populated by boot steps that run after this.
+  // -> checkpoint-write -> audit-flush, all under one deadline with
+  // SHUTDOWN_MS as the hard-exit(1) backstop. BUG-437: the order, and why there
+  // is no reflection pass at quit (2026-10-06), is in
+  // src/core/lifecycle/shutdown-steps.js. `memory` is read late through a
+  // getter: it is populated by a boot step that runs after this.
   require('./core/lifecycle/shutdown-steps').registerCoreShutdownSteps(lifecycle, {
-    stopRunningLoops, getMemory: () => memory, getReflection: () => reflection,
+    stopRunningLoops, getMemory: () => memory,
   });
 
   // Register signal handlers — the ONE path that drives shutdown on SIGINT/SIGTERM

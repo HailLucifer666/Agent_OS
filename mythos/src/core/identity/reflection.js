@@ -1,9 +1,8 @@
 'use strict';
 
 // identity/reflection.js — the learning loop (P4 Jarvis upgrade). Every N
-// conversation turns (REFLECTION_EVERY_TURNS, default 15) and once at
-// graceful shutdown, one cheap brain call reads the recent conversation
-// episodics and extracts:
+// conversation turns (REFLECTION_EVERY_TURNS, default 15) one cheap brain
+// call reads the recent conversation episodics and extracts:
 //   - 0-3 NEW durable operator preferences (written via identity.learn(),
 //     which persona() folds into every subsequent brain call), and
 //   - a one-line operator speaking-style note (identity.setOperatorStyle()).
@@ -13,7 +12,10 @@
 // pass; the next one tries again. One LLM call per ~15 turns on the free
 // simple lane keeps this affordable.
 
-function createReflection({ brain, memory, identity, config, logger, bus }) {
+var autoOperatorFactsOn = require('../memory/auto-operator-facts').autoOperatorFactsOn;
+
+// `env`: optional, for tests (memory/auto-operator-facts.js); production reads process.env.
+function createReflection({ brain, memory, identity, config, logger, bus, env }) {
   if (!brain || !memory || !identity) {
     throw new Error('createReflection requires brain, memory, identity');
   }
@@ -49,14 +51,32 @@ function createReflection({ brain, memory, identity, config, logger, bus }) {
     });
   }
 
-  // BUG-437 (2026-09-23): at shutdown this runs LAST, under the step's deadline.
-  // `opts.signal` is that deadline. It is handed to the brain, and checked
-  // before EVERY write: a pass whose answer arrives after the deadline writes
-  // nothing, because by then the process is exiting and a half-applied profile
-  // rewrite (a preference written, the profile not) is worse than none. The
-  // cadence path passes no signal and is unchanged.
+  // BUG-437 (2026-09-23): `opts.signal` is a caller's deadline. It is handed to
+  // the brain, and checked before EVERY write: a pass whose answer arrives after
+  // the deadline writes nothing, because by then the process may be exiting and a
+  // half-applied profile rewrite (a preference written, the profile not) is worse
+  // than none. NO PRODUCTION CALLER passes a signal since 2026-10-06: the quit
+  // step that used to be that caller was removed (BUG-437 closure,
+  // lifecycle/shutdown-steps.js). The cadence path passes none, so the fence is
+  // kept as a unit-tested backstop for a future bounded caller.
   async function runNow(reason, opts) {
     if (running) return { skipped: 'already-running' };
+    // BUG-464 widened, operator decision 2026-10-06: nothing goes into permanent
+    // memory unless the operator asked for it or approved the exact text read
+    // back. This pass writes learned preferences, the speaking style and the
+    // whole operator profile — all folded into every prompt by persona() — from
+    // conversation nobody asked it to mine. Attended run 2026-09-25: it rewrote
+    // the profile at 02:16:27 and 02:20:46 and learned 3 preferences, unasked.
+    // There is no operator turn here to read anything back in, so it follows
+    // BUG-463's precedent: off unless MEMORY_AUTO_USER_FACTS is exactly "true".
+    // Checked before the episodic read and the brain call, so off means the
+    // conversation is not even sent to a model. What is already in the profile
+    // stays; nothing is deleted or migrated. The action-outcome pass below is
+    // not about the operator and is not gated.
+    if (!autoOperatorFactsOn(env)) {
+      log.info('reflection.skip', { reason: 'auto-operator-facts-off' });
+      return { skipped: 'auto-operator-facts-off' };
+    }
     running = true;
     var signal = opts && opts.signal;
     var fenced = function() { return !!(signal && signal.aborted); };

@@ -68,12 +68,12 @@ const { spawnSync } = require('node:child_process');
 const MYTHOS_ROOT = path.join(__dirname, '..');
 const HOOK_PATH = path.join(MYTHOS_ROOT, '..', '.githooks', 'pre-commit');
 const CI_PATH = path.join(MYTHOS_ROOT, '..', '.github', 'workflows', 'ci.yml');
-const { readTapVerdict, readSummary, parseRunnerExit } = require('../scripts/tap-verdict');
+const { readTapVerdict, readSummary, parseRunnerExit, parseMaxSkipped } = require('../scripts/tap-verdict');
 const { parseCounts } = require('../scripts/sync-test-count');
 
-const summaryLines = ({ tests, pass, fail = 0, cancelled = 0, todo = 0 }) => [
+const summaryLines = ({ tests, pass, fail = 0, cancelled = 0, skipped = 0, todo = 0 }) => [
   `# tests ${tests}`, '# suites 1', `# pass ${pass}`, `# fail ${fail}`,
-  `# cancelled ${cancelled}`, '# skipped 0', `# todo ${todo}`, '# duration_ms 107.1',
+  `# cancelled ${cancelled}`, `# skipped ${skipped}`, `# todo ${todo}`, '# duration_ms 107.1',
 ];
 const okFine = (n) => [`# Subtest: fine`, `ok ${n} - fine`, '  ---', "  type: 'test'", '  ...'];
 
@@ -200,6 +200,57 @@ describe('BUG-453 — the rule every gate now shares (scripts/tap-verdict.js)', 
     const res = spawnSync(process.execPath, ['scripts/tap-verdict.js', '--runner-exit', 'x'],
       { cwd: MYTHOS_ROOT, input: CLEAN, encoding: 'utf8' });
     assert.strictEqual(res.status, 2, res.stderr);
+  });
+
+  test('skips are bounded: at the default bound clean, above it not clean', () => {
+    const tap = (skipped) => ['TAP version 13',
+      'ok 1 - kept', 'ok 2 - skipped guard # SKIP environment',
+      '1..2', ...summaryLines({ tests: 1 + skipped, pass: 1, skipped })].join('\n');
+    assert.strictEqual(readTapVerdict(tap(1)).isClean, true, '1 skip is within the bound');
+    const over = readTapVerdict(tap(3));
+    assert.strictEqual(over.isClean, false);
+    assert.match(over.reasons.join('; '), /3 skipped test\(s\), above the allowed maximum of 2/);
+    assert.deepStrictEqual(over.skips, ['skipped guard']);
+    assert.strictEqual(readTapVerdict(tap(3), { maxSkipped: 3 }).isClean, true, 'an explicit bound can allow it');
+  });
+
+  test('an incomplete summary is not clean even when fail is 0', () => {
+    const noSkipped = CLEAN.replace('\n# skipped 0', '');
+    const v = readTapVerdict(noSkipped);
+    assert.strictEqual(v.isClean, false);
+    assert.match(v.reasons.join('; '), /incomplete TAP summary: missing # skipped/);
+    assert.strictEqual(readTapVerdict(CLEAN.replace('# tests 1', '# tests 9')).isClean, false,
+      'tests must equal pass+fail+cancelled+skipped+todo');
+  });
+
+  test('parseMaxSkipped reads --max-skipped, the env fallback and refuses nonsense', () => {
+    const realEnv = process.env.MYTHOS_MAX_SKIPPED;
+    try {
+      delete process.env.MYTHOS_MAX_SKIPPED;
+      assert.strictEqual(parseMaxSkipped([]), 2);
+      assert.strictEqual(parseMaxSkipped(['--max-skipped', '0']), 0);
+      assert.throws(() => parseMaxSkipped(['--max-skipped', 'many']), /non-negative integer/);
+      process.env.MYTHOS_MAX_SKIPPED = '4';
+      assert.strictEqual(parseMaxSkipped([]), 4);
+      process.env.MYTHOS_MAX_SKIPPED = 'oops';
+      assert.throws(() => parseMaxSkipped([]), /non-negative integer/);
+    } finally {
+      if (realEnv === undefined) delete process.env.MYTHOS_MAX_SKIPPED;
+      else process.env.MYTHOS_MAX_SKIPPED = realEnv;
+    }
+  });
+
+  test('the CLI fails over the skip bound and names skipped tests', () => {
+    const tap = ['TAP version 13', 'ok 1 - kept', 'ok 2 - skipped guard # SKIP environment',
+      '1..2', ...summaryLines({ tests: 2, pass: 1, skipped: 1 })].join('\n');    const res = spawnSync(process.execPath, ['scripts/tap-verdict.js', '--runner-exit', '0', '--max-skipped', '0'],
+      { cwd: MYTHOS_ROOT, input: tap, encoding: 'utf8' });
+    assert.strictEqual(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stdout, /1 skipped test\(s\), above the allowed maximum of 0/);
+    assert.match(res.stdout, /skipped - skipped guard/);
+    const cleanRes = spawnSync(process.execPath, ['scripts/tap-verdict.js', '--runner-exit', '0'],
+      { cwd: MYTHOS_ROOT, input: CLEAN, encoding: 'utf8' });
+    assert.strictEqual(cleanRes.status, 0, cleanRes.stdout + cleanRes.stderr);
+    assert.match(cleanRes.stdout, /skipped=0/);
   });
 });
 

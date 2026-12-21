@@ -217,7 +217,16 @@ describe('BUG-456 — the server and the bridge are wired to it', () => {
       onToolWait: (e) => waits.push(e),
     });
     const sent = [];
-    await adapter.handleLiveToolCalls([{ id: 'call-1', name: 'web_search', args: { query: 'q' } }], { sendToolResponse: (r) => sent.push(r) });
+    // BUG-259 class: the adapter's ack-deadline timer is unref'd by design, so on
+    // Node 22's test runner this await was the only pending work and the process
+    // exited mid-test ("Promise resolution is still pending but the event loop has
+    // already resolved", CI run 50829461271). Hold a ref'd timer across the await.
+    const keepAlive = setTimeout(() => {}, 2000);
+    try {
+      await adapter.handleLiveToolCalls([{ id: 'call-1', name: 'web_search', args: { query: 'q' } }], { sendToolResponse: (r) => sent.push(r) });
+    } finally {
+      clearTimeout(keepAlive);
+    }
     assert.deepEqual(waits, [{ callId: 'call-1', pending: true }], 'the deadline path answered "started", so a wait begins');
     finish({ ok: true, result: { text: 'r' } });
     await new Promise((res) => setImmediate(res));
@@ -227,7 +236,10 @@ describe('BUG-456 — the server and the bridge are wired to it', () => {
 
   it('(k2) the slow-tool path signals too', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src', 'core', 'voice', 'live-tool-adapter.js'), 'utf8');
-    const slow = src.slice(src.indexOf('if (SLOW_TOOLS[call.name]) {'), src.indexOf('continue;', src.indexOf('if (SLOW_TOOLS[call.name]) {')));
+    // Anchor re-pointed 2026-10-06: BUG-457 R2 added `&& slowRoute.acksAtOnce(..)` to this condition. A missing anchor now fails by name.
+    const at = src.indexOf('if (SLOW_TOOLS[call.name] && slowRoute.acksAtOnce(call.name)) {');
+    assert.ok(at > 0, 'the slow-tool branch must still exist');
+    const slow = src.slice(at, src.indexOf('continue;', at));
     assert.match(slow, /toolWait\(call\.id, true\)/);
     const late = src.slice(src.indexOf('function reportLateOutcome('), src.indexOf('function reportLateOutcome(') + 200);
     assert.match(late, /toolWait\(traceId, false\)/, 'settled first, whatever the outcome');

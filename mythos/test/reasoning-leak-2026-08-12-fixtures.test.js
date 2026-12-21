@@ -4,7 +4,7 @@
 // 2026-08-14. BUGS.md's deferred-fixture item: the operator's own vault
 // (gitignored, both the batch mythos/vault AND the Electron app's
 // %APPDATA%\agent-os\vault) still holds the raw incident session that
-// motivated the 2026-08-12 stripReasoningLead fix (see live-session.js's own
+// motivated the 2026-08-12 stripReasoningLead fix (see live-reasoning-strip.js's own
 // "2026-08-12" comments and test/live-reasoning-strip.test.js's simplified
 // paraphrase of the same incident). These are the ACTUAL texts, verbatim,
 // pulled from Episodic/2026-08-11.jsonl and Episodic/2026-08-12.jsonl

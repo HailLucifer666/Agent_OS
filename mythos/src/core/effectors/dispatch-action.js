@@ -42,6 +42,7 @@ function humanizeArgs(args) {
 // the same fallback ad hoc.
 const { reasonText } = require('../util/reason-text');
 const executionGate = require('../goals/execution-gate');
+const { preparedOf } = require('../leash/prepared');
 
 // REVIEW-of-a0c82fe (2026-08-24): hub.invoke now ENFORCES the caller signal
 // (GAP-ANALYSIS-2026-08-24 H1), so this dispatcher's default ACTION_TIMEOUT_MS
@@ -59,6 +60,22 @@ const SELF_TIMED_TOOLS = new Set([
   // orchestration — each stage dispatches its own bounded actions
   'run_mission', 'pipeline_execute',
 ]);
+
+function isSelfTimedTool(tool) { return SELF_TIMED_TOOLS.has(tool); }
+
+// Wave 1.5A / issue #210 (2026-12-20): the ONE place a dispatch's deadline is
+// composed with the session's cancellation signal. Before this, cortex/act()
+// passed `AbortSignal.timeout(ACTION_TIMEOUT_MS)` on EVERY autonomous dispatch,
+// and an explicit caller signal defeats the SELF_TIMED_TOOLS exemption below —
+// so a 10-minute build was abandoned at 30 s while the engine kept running.
+// A self-timed tool gets NO dispatcher deadline (its own budget governs); an
+// ordinary tool gets the deadline; both get the cancellation signal, which
+// fires separately (cortex.stop()). `cancelSignal` absent -> deadline alone.
+function operationSignal(tool, budgetMs, cancelSignal) {
+  const deadline = (!isSelfTimedTool(tool) && budgetMs > 0) ? AbortSignal.timeout(budgetMs) : null;
+  if (deadline && cancelSignal) return AbortSignal.any([deadline, cancelSignal]);
+  return deadline || cancelSignal || undefined;
+}
 
 async function dispatchAction(decision, ctx) {
   const { effectors, bus, goals, memory, config } = ctx;
@@ -79,8 +96,14 @@ async function dispatchAction(decision, ctx) {
   // 1. Breaker check
   if (effectors.breakers && typeof effectors.breakers.allow === 'function') {
     if (!effectors.breakers.allow(decision.tool)) {
-      bus.emit('action.blocked', Object.assign({}, decision, { reason: 'circuit-open' }));
-      return { ok: false, result: 'circuit-open' };
+      bus.emit('action.blocked', Object.assign({}, decision, { reason: 'circuit-open', traceId: ctx.traceId || null }));
+      // Wave 1C (2026-12-05): a refusal here is proof the effector was NEVER
+      // invoked — nothing was dispatched. Without that provenance an engagement
+      // action receipt would classify a permanently-open breaker as `uncertain`
+      // and park an action that certainly did not run. `notExecuted` is the
+      // evidence contract's existing marker; it travels beside ok/result and is
+      // never folded into either.
+      return { ok: false, result: 'circuit-open', notExecuted: true };
     }
   }
 
@@ -90,7 +113,7 @@ async function dispatchAction(decision, ctx) {
   // goals/execution-gate.js. Non-autonomous callers pass straight through.
   const gate = executionGate.admit(decision, ctx, goals);
   if (!gate.admitted) {
-    bus.emit('action.blocked', Object.assign({}, decision, { reason: gate.reason, goalId: goalId, detail: gate.detail }));
+    bus.emit('action.blocked', Object.assign({}, decision, { reason: gate.reason, goalId: goalId, detail: gate.detail, traceId: ctx.traceId || null }));
     if (memory && memory.audit && typeof memory.audit.write === 'function') {
       try {
         memory.audit.write({ tool: decision.tool, tier: tier, decision: 'blocked', outcome: 'fail',
@@ -99,6 +122,34 @@ async function dispatchAction(decision, ctx) {
       } catch (_) { /* the refusal stands whether or not its record could be written */ }
     }
     return { ok: false, result: gate.message, notExecuted: true, reason: gate.reason };
+  }
+
+  // 1.6 Wave 1.5A: durable goal-level operation identity (goals/goal-operations).
+  // For an autonomous goal dispatch, the logical operation receipt is written
+  // BEFORE invoke, and a still-uncertain same action is refused here, at the
+  // execution boundary — a later tick or replan must not re-dispatch an effect
+  // that may already have landed. The settle after invoke classifies the
+  // outcome with the goal-path evidence table; 'uncertain' pauses the goal.
+  // Fail closed: if the receipt check itself throws (e.g. non-serializable
+  // args) the guard cannot be consulted, so nothing is invoked (review finding
+  // 5, 2026-12-20); the refusal is audited like the execution-gate one.
+  let goalOperation = null;
+  if (goalId && executionGate.isAutonomous(ctx) && goals && typeof goals.beginGoalOperation === 'function') {
+    let opBlock = null;
+    try { goalOperation = goals.beginGoalOperation(goalId, decision); }
+    catch (err) { goalOperation = null; opBlock = 'goal-operation-check-failed'; }
+    if (!opBlock && goalOperation && goalOperation.blocked) opBlock = 'goal-operation-uncertain';
+    if (opBlock) {
+      gate.release(); // the reservation was taken above; nothing will be invoked
+      bus.emit('action.blocked', Object.assign({}, decision, { reason: opBlock, goalId, traceId: ctx.traceId || null }));
+      if (memory && memory.audit && typeof memory.audit.write === 'function') {
+        try {
+          memory.audit.write({ tool: decision.tool, tier: tier, decision: 'blocked', outcome: 'fail',
+            reason: opBlock, goalId: goalId, actor: ctx.channel || 'cortex', traceId: ctx.traceId || null });
+        } catch (_) { /* the refusal stands whether or not its record could be written */ }
+      }
+      return { ok: false, result: opBlock, notExecuted: true, reason: opBlock };
+    }
   }
 
   // 2. Dispatch
@@ -110,8 +161,24 @@ async function dispatchAction(decision, ctx) {
   try {
     result = await effectors.invoke(decision.tool, decision.args,
       { signal: signal, bus: bus, goalId: goalId, channel: ctx.channel || null, connectionId: ctx.connectionId || null, requestId: ctx.requestId ?? undefined,
-        consent: ctx.consent || null }); // BUG-464: server-minted, never from the model's args (leash/consent.js)
+        // Wave 1C (2026-12-05): the persisted operation identity for a re-entered
+        // engagement action (engagements/receipts.js). A producer that declares
+        // `dedupesOperation` MUST dedupe on this key and return its recorded
+        // result for a duplicate, which is what makes resuming an uncertain
+        // action safe. Absent for every non-engagement caller — including the
+        // engagement's own checks-only `run_command`, which 1C does not receipt.
+        operationId: ctx.operationId || null,
+        consent: ctx.consent || null, // BUG-464: server-minted, never from the model's args (leash/consent.js)
+        prepared: (preparedOf(decision) || {}).target || null, // B2a: the target leash.prepare() resolved and the operator approved
+        // BUG-476: lets an effector that outlives a timed-out call log its late
+        // outcome under the same id as this call's Audit row (send-fence.js).
+        traceId: ctx.traceId || null });
   } catch (err) {
+    // A throw proves nothing about the world: settle the goal operation as
+    // uncertain (1C's classify) before the reservation is released.
+    if (goalOperation && goalOperation.operationId && goals && typeof goals.settleGoalOperation === 'function') {
+      try { goals.settleGoalOperation(goalId, goalOperation.operationId, { ok: false, error: (err && err.message) || String(err) }); } catch (_) {}
+    }
     // Work that started is charged once, and its reservation is released, so a
     // throw can neither leak capacity nor run free.
     if (gate.reserved && goalId && goals && typeof goals.debitBudget === 'function') {
@@ -121,11 +188,43 @@ async function dispatchAction(decision, ctx) {
     throw err;
   }
 
+  // Wave 1.5A: settle the goal-level operation receipt from the dispatch
+  // evidence (goal-operations.classifyForGoal): confirmed, proven-not-applied,
+  // unverified and proven failures resolve it; only an aborted-in-flight
+  // dispatch is `uncertain`, pausing the goal with reason 'operation-uncertain'
+  // so the operator can resume (= retry).
+  if (goalOperation && goalOperation.operationId && goals && typeof goals.settleGoalOperation === 'function') {
+    try { goals.settleGoalOperation(goalId, goalOperation.operationId, result); } catch (_) {}
+  }
+
   // REMEDIATION P2-12: the one per-turn correlation id already threaded
   // through by callers (the voice WS message's reqId, a confirm's confirmId,
   // cortex's tick counter) so origin AND turn can both be reconstructed later
   // — audit/episodic previously recorded neither, only ever the tool+outcome.
   const traceId = ctx.traceId || null;
+
+  // Wave 1.5A (2026-12-05): the FOURTH world-state, and it is computed HERE
+  // rather than with `actionOk`/`actionUnverified` below because the episodic
+  // write is the first consumer. Declaring it later put the episodic write in
+  // the temporal dead zone; the surrounding `catch (_)` swallowed the
+  // ReferenceError and the record vanished with no symptom at all — found by
+  // this slice's own red-first test, which is the only reason the ordering is
+  // now stated instead of implied.
+  //
+  // `hub.raceSignal` stops WAITING for an effector; it does not cancel it, and
+  // on that path the hub returns
+  // `{ ok:false, result:'tool-timeout', effectMayHaveLanded:true }`. That is
+  // neither success nor failure — the effect may already have landed — and
+  // reading only `ok`/`unverified` flattened it into a proven failure on every
+  // surface that learns from a dispatch.
+  //
+  // DELIBERATELY NOT `unverified`. BUG-398's header spells out why: the claim is
+  // the same ("no proof either way") but the permitted next MOVE is not — an
+  // unverified launch_app is safe to retry, an aborted whatsapp_send is not.
+  // Reusing the unverified lane here would erase that distinction. Wave 1C's
+  // receipts.classify already classifies this input as 'uncertain' for
+  // engagements; this is the goal path's equivalent, kept as its own name.
+  const actionAbortedInFlight = !!(result && result.effectMayHaveLanded === true);
 
   // 3. Record outcome in episodic memory — unless this channel is plumbing
   // (see INTERNAL_CHANNELS above; the audit write below is unconditional).
@@ -137,6 +236,9 @@ async function dispatchAction(decision, ctx) {
         summary: decision.tool + '(' + JSON.stringify(decision.args || {}).slice(0, 80) + ')',
         detail: result,
         outcome: result && result.ok ? 'ok' : 'fail',
+        // Wave 1.5A: the record reflection and the lesson loop read must not
+        // present a deadline that fired after delivery as a proven failure.
+        abortedInFlight: actionAbortedInFlight || undefined,
         tier: tier, tokensSpent: spentTokens,
         // V2 (Phase 4): carry skillRef so V9 reflection can correlate outcomes
         // back to the procedural skill that produced them.
@@ -172,6 +274,9 @@ async function dispatchAction(decision, ctx) {
   // existing outcome:'ok'|'fail' audit vocabulary (asserted by the AD-4 tests)
   // keeps its meaning.
   const actionUnverified = actionOk && !!(result && result.unverified);
+  // `actionAbortedInFlight` (the fourth world-state) is computed up beside
+  // `traceId`, because the episodic write is its first consumer — see the note
+  // there, including why it is deliberately not folded into `unverified`.
   const unverifiedReason = actionUnverified
     ? String((result && result.reason) || 'not confirmed').slice(0, 300)
     : undefined;
@@ -214,7 +319,7 @@ async function dispatchAction(decision, ctx) {
     } catch (_) { /* memory bookkeeping must never affect an action's result */ }
   }
 
-  if (decision.skillRef && !actionUnverified && memory && memory.skills && typeof memory.skills.recordUse === 'function') {
+  if (decision.skillRef && !actionUnverified && !actionAbortedInFlight && memory && memory.skills && typeof memory.skills.recordUse === 'function') {
     try {
       // FIX-2: recordUse is async and was previously fire-and-forget with no
       // .catch — a rejection (e.g. a transient Windows EBUSY/EPERM reading a
@@ -242,7 +347,7 @@ async function dispatchAction(decision, ctx) {
     // ui_click) repeats forever — strictly worse than the mis-scoring it was
     // meant to fix. recordUse above is genuinely skipped instead, because an
     // EMA has no "unknown" slot to record into.
-    try { goals.markPlanStepDone(goalId, actionOk, actionUnverified); }
+    try { goals.markPlanStepDone(goalId, actionOk, actionUnverified, actionAbortedInFlight); }
     catch (_) { /* plan-queue advance is best-effort */ }
   }
 
@@ -250,6 +355,12 @@ async function dispatchAction(decision, ctx) {
   bus.emit('action.completed', {
     tool: decision.tool, ok: actionOk, goalId: goalId,
     unverified: actionUnverified, reason: unverifiedReason,
+    // Correlation id: the voice turn's reqId, the confirm id, or the cortex
+    // tick. Golden-path uses it to credit only actions from its own turn.
+    traceId: traceId,
+    // Wave 1.5A: present only when true, so every existing consumer of this
+    // event keeps the shape it already asserts.
+    abortedInFlight: actionAbortedInFlight || undefined,
   });
 
   // B4: Audit-log the action outcome for traceability.
@@ -267,6 +378,11 @@ async function dispatchAction(decision, ctx) {
         // stays readable. This is the field that makes "MYTHOS said it typed the
         // text" auditable after the fact.
         unverified: actionUnverified || undefined,
+        // Wave 1.5A: the fourth state, alongside `unverified` rather than folded
+        // into it. Present only when true. `outcome` stays 'fail' — the
+        // reliability truth does not change and the ok|fail vocabulary is a
+        // contract the AD-4 tests assert.
+        abortedInFlight: actionAbortedInFlight || undefined,
         goalId: goalId,
         // REMEDIATION P2-12: this call never passed `actor`, so audit-writer's
         // own default (`entry.actor = 'cortex'`) silently applied to EVERY
@@ -319,4 +435,4 @@ async function dispatchAction(decision, ctx) {
   return result;
 }
 
-module.exports = { dispatchAction: dispatchAction, humanizeArgs: humanizeArgs };
+module.exports = { dispatchAction: dispatchAction, humanizeArgs: humanizeArgs, isSelfTimedTool: isSelfTimedTool, operationSignal: operationSignal };

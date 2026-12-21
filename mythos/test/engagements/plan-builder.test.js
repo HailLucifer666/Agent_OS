@@ -39,6 +39,12 @@ describe('engagements/plan-builder', () => {
       assert.ok(stage.prompt);
       assert.ok(stage.verification);
     });
+
+    it('marks only the canned empty research check optional', async () => {
+      const plan = await planBuilder.build({ markdown: '# Research', recommendations: [{ type: 'research' }] });
+      const checks = plan.stages.map(stage => [stage.verification.type, stage.verification.required]);
+      assert.deepEqual(checks, [['file', true], ['research', false], ['command', true], ['command', true]]);
+    });
   });
 
   describe('createStage', () => {
@@ -48,7 +54,7 @@ describe('engagements/plan-builder', () => {
       assert.equal(stage.name, 'Test Stage');
       assert.equal(stage.type, 'build');
       assert.equal(stage.prompt, 'Do something');
-      assert.deepEqual(stage.verification, { type: 'file' });
+      assert.deepEqual(stage.verification, { type: 'file', required: true });
     });
   });
 
@@ -64,5 +70,34 @@ describe('engagements/plan-builder', () => {
       var gated = planBuilder.addApprovalGate(stage, false);
       assert.equal(gated.requiresApproval, false);
     });
+  });
+});
+
+describe('engagements/plan-builder verification normalisation', () => {
+  it('a brain stage with no verification becomes a required research check', async () => {
+    const planBuilder = createPlanBuilder({ config: {} });
+    const engine = {
+      generate: async () => ({
+        content: JSON.stringify([
+          { id: 's1', name: 'no verification', kind: 'build', prompt: 'do it' }
+        ])
+      })
+    };
+    const plan = await planBuilder.build({ markdown: '# x' }, { buildEngine: engine });
+    assert.deepEqual(plan.stages[0].verification, { type: 'research', claims: [], required: true },
+      'a model stage that states no verification cannot become a silently optional one');
+  });
+
+  it('an explicit optional flag survives brain normalisation', async () => {
+    const planBuilder = createPlanBuilder({ config: {} });
+    const engine = {
+      generate: async () => ({
+        content: JSON.stringify([
+          { id: 's1', name: 'optional', kind: 'build', prompt: 'x', verification: { type: 'command', cmd: 'node --version', required: false } }
+        ])
+      })
+    };
+    const plan = await planBuilder.build({ markdown: '# x' }, { buildEngine: engine });
+    assert.equal(plan.stages[0].verification.required, false);
   });
 });

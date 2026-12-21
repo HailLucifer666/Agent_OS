@@ -159,7 +159,15 @@ describe('BUG-457 — the adapter holds the reply', () => {
     assert.equal(fast.responses.length, 1);
     assert.deepEqual(fast.waits, [], 'no wait, no chime');
     const slow = rig({ dispatch: () => new Promise(() => {}) });
-    await slow.call('spotify_play');
+    // BUG-259 class: the ack-deadline and hold timers are unref'd by design, so on
+    // Node 22's test runner the await was the only pending work and the process
+    // exited mid-test (CI run 50829461271). Hold a ref'd timer across the await.
+    const keepAlive = setTimeout(() => {}, 3000);
+    try {
+      await slow.call('spotify_play');
+    } finally {
+      clearTimeout(keepAlive);
+    }
     assert.deepEqual(statusOf(slow.responses), ['started'], 'SLOW_TOOLS are not held: their durations run past any hold');
   });
 });

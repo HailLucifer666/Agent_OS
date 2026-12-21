@@ -29,32 +29,34 @@ const FIXTURE_DIR = path.join(REPO_ROOT, 'test', 'fixtures', 'w6-spike');
 
 // Same order the spike uses, and for the same reason: mythos/.env is what the
 // app reads, the repo-root .env.local is where this machine's real keys live.
-for (const rel of [path.join(REPO_ROOT, '.env'), path.join(REPO_ROOT, '..', '.env.local')]) {
-  try { process.loadEnvFile(rel); } catch (_) { /* optional */ }
+function loadEnvFiles() {
+  for (const rel of [path.join(REPO_ROOT, '.env'), path.join(REPO_ROOT, '..', '.env.local')]) {
+    try { process.loadEnvFile(rel); } catch (_) { /* optional */ }
+  }
 }
 
-// AD-1 again: the prompts are read from the spike that generated the fixtures,
-// never retyped here. A local copy would drift and the re-score would then
-// measure a spec the artifact was never asked for.
+// The prompts used to be parsed out of spike-dsh-build.js, which 82e53099
+// deleted. They now live in w6-spike-prompts.js so the committed fixtures can
+// still be re-scored against the exact spec they were built for.
 function loadPromptTexts() {
-  const src = fs.readFileSync(path.join(__dirname, 'spike-dsh-build.js'), 'utf8');
-  const block = src.match(/const PROMPTS = \[([\s\S]*?)\n\];/);
-  if (!block) {
-    throw new Error('rescore: could not find PROMPTS in spike-dsh-build.js. Do not paste a copy '
-      + 'here — fix the reader, or the re-score scores a spec the artifacts never saw.');
+  let prompts;
+  try {
+    ({ PROMPTS: prompts } = require('./w6-spike-prompts'));
+  } catch (err) {
+    throw new Error('rescore: could not load w6-spike-prompts.js: ' + String((err && err.message) || err));
+  }
+  if (!Array.isArray(prompts) || !prompts.length) {
+    throw new Error('rescore: w6-spike-prompts.js exports no PROMPTS — fix the reader, or the re-score '
+      + 'scores a spec the artifacts never saw.');
   }
   const texts = new Map();
-  const entryRe = /id:\s*'([^']+)',\s*\n\s*text:\s*([\s\S]*?)(?=\n\s*\},)/g;
-  let m;
-  while ((m = entryRe.exec(block[1])) !== null) {
-    // The text is a JS string expression, possibly concatenated across lines.
-    const literal = m[2].trim().replace(/\n\s*\+\s*/g, '');
-    const parts = literal.match(/'((?:[^'\\]|\\.)*)'/g) || [];
-    const text = parts.map((p) => p.slice(1, -1).replace(/\\'/g, "'")).join('');
-    if (!text) throw new Error('rescore: failed to read the text of prompt ' + m[1]);
-    texts.set(m[1], text);
+  for (const prompt of prompts) {
+    if (!prompt || typeof prompt.id !== 'string' || typeof prompt.text !== 'string' || !prompt.text.trim()) {
+      throw new Error('rescore: malformed prompt entry in w6-spike-prompts.js: ' + JSON.stringify(prompt));
+    }
+    texts.set(prompt.id, prompt.text);
   }
-  if (!texts.size) throw new Error('rescore: parsed zero prompts out of spike-dsh-build.js');
+  if (!texts.size) throw new Error('rescore: parsed zero prompts out of w6-spike-prompts.js');
   return texts;
 }
 
@@ -77,6 +79,7 @@ async function makeVerifier() {
 }
 
 async function main() {
+  loadEnvFiles();
   const argv = process.argv.slice(2);
   let engineFilter = null;
   for (let i = 0; i < argv.length; i++) {
@@ -108,7 +111,7 @@ async function main() {
       // A fixture whose prompt no longer exists cannot be scored against the
       // spec it was built for. Say so rather than scoring it against something
       // else and reporting a number.
-      console.warn('SKIPPED ' + file + ': no prompt named "' + promptId + '" in the spike anymore, '
+      console.warn('SKIPPED ' + file + ': no prompt named "' + promptId + '" in the preserved prompt set, '
         + 'so there is no spec to score it against.');
       continue;
     }
@@ -160,7 +163,11 @@ async function main() {
   console.log('');
 }
 
-main().catch((err) => {
-  console.error('rescore failed: ' + String((err && err.stack) || err));
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('rescore failed: ' + String((err && err.stack) || err));
+    process.exit(1);
+  });
+}
+
+module.exports = { loadPromptTexts };

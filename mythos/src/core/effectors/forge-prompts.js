@@ -14,6 +14,8 @@ function stripThinkBlocks(raw) {
 }
 
 // 3-tier: direct JSON.parse → fenced ```json block → brace-scan depth-match.
+// The brace scan skips quoted-string bodies, so a raw brace inside a JSON
+// string does not end the object early (Phase 7 gate note, 2026-12-21).
 // Operates on already-think-stripped text. Never throws; returns null on failure.
 function extractJsonObject(raw) {
   const text = stripThinkBlocks(raw);
@@ -33,9 +35,17 @@ function extractJsonObject(raw) {
   const open = text[start];
   const close = open === '{' ? '}' : ']';
   let depth = 0;
+  let inString = false;
   for (let i = start; i < text.length; i++) {
-    if (text[i] === open) depth++;
-    else if (text[i] === close) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === '\\') i++;            // skip the escaped character
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === open) depth++;
+    else if (ch === close) {
       depth--;
       if (depth === 0) { try { return JSON.parse(text.slice(start, i + 1)); } catch (_) { return null; } }
     }

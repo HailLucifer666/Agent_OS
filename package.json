@@ -5,18 +5,18 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron electron/main.js",
-    "dist": "electron-builder --win",
+    "dist": "electron-builder --win --publish never && node mythos/scripts/verify-package-contents.js --dist dist --receipt dist/package-scan.json",
     "parity-check": "node mythos/scripts/parity-check.js",
     "release": "node scripts/release.js"
   },
   "dependencies": {
-    "@ghostery/adblocker-electron": "^2.18.2",
+    "@ghostery/adblocker-electron": "^2.20.3",
     "cross-fetch": "^4.0.0",
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.12"
   },
   "devDependencies": {
-    "electron": "^43.4.1",
-    "electron-builder": "^26.15.3"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.mythos.assistant",
@@ -37,6 +37,7 @@
       "!mythos/vault{,/**/*}",
       "!mythos/.venv{,/**/*}",
       "!mythos/.env",
+      "!mythos/**/*.env",
       "!mythos/services/edge-tts-server.py",
       "!mythos/ui/public/models{,/**/*}",
       "mythos/ui/public/models/gesture_recognizer.task",
@@ -59,7 +60,18 @@
       "!**/onnxruntime-node/bin/napi-v*/darwin{,/**/*}",
       "!**/onnxruntime-node/bin/napi-v*/linux{,/**/*}",
       "!**/onnxruntime-web/lib{,/**/*}",
-      "!**/@huggingface/transformers/src{,/**/*}"
+      "!**/@huggingface/transformers/src{,/**/*}",
+      "!**/*.[eE][nN][vV]*{,/**/*}",
+      "!**/*.[pP][fF][xX]{,/**/*}",
+      "!**/*.[pP]12{,/**/*}",
+      "!mythos/[cC][oO][nN][fF][iI][gG]*.[jJ][sS][oO][nN]*{,/**/*}",
+      "!mythos/[kK][eE][yY][sS]*.[jJ][sS][oO][nN]*{,/**/*}",
+      "!mythos/[aA][uU][tT][hH]-[sS][eE][sS][sS][iI][oO][nN][sS]*.[jJ][sS][oO][nN]*{,/**/*}",
+      "!mythos/[mM][yY][tT][hH][oO][sS]-[sS][eE][tT][tT][iI][nN][gG][sS]*.[jJ][sS][oO][nN]*{,/**/*}",
+      "!mythos/.[bB][rR][oO][wW][sS][eE][rR]-[aA][gG][eE][nN][tT].[pP][iI][dD]{,/**/*}",
+      "!mythos/[vV][aA][uU][lL][tT]{,/**/*}",
+      "!mythos/[vV][aA][uU][lL][tT]_[tT][eE][sS][tT]_[aA][uU][dD][iI][tT]_*{,/**/*}",
+      "!mythos/.[tT][mM][pP]-*{,/**/*}"
     ],
     "win": {
       "extraResources": [
@@ -86,5 +98,14 @@
         "releaseType": "release"
       }
     ]
+  },
+  "overrides": {
+    "tar": "8.1.10",
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    },
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
   }
 }

@@ -55,6 +55,28 @@ const { EventEmitter } = require('node:events');
 const ADAPTER_PATH = path.resolve(__dirname, '../adapters/cua-driver/index.js');
 const FROM_CUA_PATH = path.resolve(__dirname, '../src/core/effectors/from-cua.js');
 
+// B2e (2026-09-30): cua-driver's door asks pc-child which window a click reaches
+// before it sends one (adapters/cua-driver/index.js, inputGate). These tests are
+// about the driver's timeouts, so pc-child answers that pid 1 is an ordinary
+// window; the door itself is tested in input-gate.test.js.
+const { before: beforeAll, after: afterAll } = require('node:test');
+const pcChildForDoor = require('../adapters/pc-child');
+beforeAll(async () => {
+  await pcChildForDoor.startPcChild({ spawnImpl: () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    child.stdin = { write: (s) => {
+      const c = JSON.parse(s);
+      const result = c.cmd === 'input_target' ? { windows: [{ role: 'the target window', kind: 'ordinary', why: '', hwnd: 1, pid: 1, start: '1', process: 'spotify', title: 'Spotify' }] } : {};
+      queueMicrotask(() => child.stdout.emit('data', Buffer.from(JSON.stringify({ id: c.id, ok: true, result }) + '\n')));
+    } };
+    return child;
+  } });
+});
+afterAll(() => pcChildForDoor.shutdownPcChild());
+
 // A cua-driver that answers the MCP handshake and then goes deaf. Every
 // tools/call is swallowed, which is exactly the wedged-driver shape the timeout
 // exists for.
@@ -72,10 +94,15 @@ function makeFakeChild(opts) {
       let msg;
       try { msg = JSON.parse(line); } catch (_) { return true; }
       // Answer only the handshake, so the adapter reaches ONLINE and every
-      // subsequent tools/call is left to time out.
+      // subsequent tools/call is left to time out. Emitted SYNCHRONOUSLY from
+      // inside stdin.write: the adapter has already registered handleStdoutChunk
+      // and set commandInFlight before writing. A setImmediate reply raced the
+      // 30 ms commandTimeoutMs the tests pass (the handshake shares it), and
+      // under full-suite load the timer won — "did not reach ONLINE" (hook
+      // failures 2026-12-20). The fake handshake must not be a timing test.
       if (msg.method === 'initialize') {
-        setImmediate(() => proc.stdout.emit('data', Buffer.from(
-          JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05' } }) + '\n')));
+        proc.stdout.emit('data', Buffer.from(
+          JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05' } }) + '\n'));
       }
       if (o.onWrite) o.onWrite(msg, proc);
       return true;

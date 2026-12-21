@@ -587,7 +587,7 @@ const SCHEMA = {
   // saying "yes" to something else a minute later must not fire it.
   VOICE_SPOKEN_CONFIRM_TTL_MS: { type: 'number', default: 60000, min: 1, max: 600000 },
   VOICE_EMAIL_MODE:            { type: 'string', default: 'gmail', enum: ['gmail', 'mailto'] },
-  VOICE_ALLOWED_DIRS:          { type: 'string', default: '%USERPROFILE%' },    // semicolon-separated list_folder whitelist
+  VOICE_ALLOWED_DIRS:          { type: 'string', default: '' },                 // extra file-tool roots; mythos/ is always one (B2d: no longer the whole profile)
 
   // Identity / reflection / immune speech
   BOOT_GREETING:               { type: 'string', default: '' },    // '' = on; 'false' = off
@@ -600,6 +600,8 @@ const SCHEMA = {
   // Server rate limiting + WS origin allowlist
   RATE_LIMIT_GLOBAL:           { type: 'number', default: 240, min: 1 },
   RATE_LIMIT_EXPENSIVE:        { type: 'number', default: 8,   min: 1 },
+  // Issue #221: trusted reverse-proxy hops (0 = none; 1 behind Render's proxy so req.ip and req.secure follow the chain; 0 ignores X-Forwarded-*).
+  TRUST_PROXY_HOPS:            { type: 'number', default: 0, min: 0, max: 10 },
   ALLOWED_ORIGINS:             { type: 'string', default: '' }, // comma-sep WS/CORS allowlist
 
   // Cortex drain cap per tick (the 50-per-tick perception cap, §11.1)
@@ -618,13 +620,13 @@ const SCHEMA = {
   MISTRAL_EMBED_MODEL:         { type: 'string', default: 'mistral-embed' },
   GROQ_STT_MODEL:              { type: 'string', default: 'whisper-large-v3-turbo' },
 
-  // Wave 0c (2026-09-24) — which model routes MYTHOS may call, by what they
-  // cost. '' / 'any' = every configured route (BYO premium included, today's
-  // behaviour). 'free-only' = only routes src/core/brain/route-policy.js
-  // classifies as free or local; paid and unclassified routes are refused by
-  // name. An unknown value fails boot here; the policy module also fails CLOSED
-  // on one, so a typo can never quietly re-enable paid routes.
-  MODEL_BILLING_POLICY:        { type: 'string', default: '', enum: ['', 'any', 'free-only'] },
+  // RETIRED 2026-10-06 (BUG-467). Was Wave 0c's switch; now every job uses free
+  // models only until a model is chosen for it in <vault>/Config/model-choice.json
+  // (src/core/brain/model-choice.js) and nothing that routes reads this key. Kept
+  // in the schema so a config still setting it is checked rather than dropped as
+  // unknown: '' and 'free-only' boot; anything else ('any' included) fails boot
+  // with model-choice.js retiredPolicyError — the single authority (no enum here).
+  MODEL_BILLING_POLICY:        { type: 'string', default: '' },
 
   // Provider URL overrides (default to the official endpoints)
   NIM_API_URL:                { type: 'string', default: 'https://integrate.api.nvidia.com/v1' },
@@ -635,9 +637,9 @@ const SCHEMA = {
   // Phase 3 (V7) — run_command effector (allow-listed shell commands for build
   // verification). v1 is allowlist + timeout, NOT a full sandbox. Empty
   // allowlist → fail-closed ('run_command disabled — set RUN_COMMAND_ALLOWLIST').
-  // Format: 'cmd:flag,flag;cmd2:flag;cmd3' (semicolons between commands, colon
-  // precedes a command's allowed flags, commas between flags). Keep minimal;
-  // never allow sh/bash/cmd/powershell.
+  // Format: 'cmd:arg,arg;cmd2:arg;cmd3' (semicolons between commands, colon
+  // precedes a command's allowed arguments — EVERY argument, flag or positional,
+  // must be listed; a bare entry accepts no arguments). Keep minimal; never allow sh/bash/cmd/powershell.
   RUN_COMMAND_ALLOWLIST:       { type: 'string', default: '' },
   RUN_COMMAND_TIMEOUT_MS:      { type: 'number', default: 60000, min: 1000 },
 
@@ -691,11 +693,11 @@ const SCHEMA = {
   // s2s-bridge.js) the primary voice path; voice-agent.js's batch STT path
   // remains the untouched fallback when it is off, no key is present, or a
   // live session fails. Flipping back to false is a total, zero-code rollback
-  // (V2 §16). See .env.example for the full story on each key, including the
-  // voice choice.
+  // (V2 §16). See .env.example for the full story on each key, including the voice choice.
   LIVE_VOICE_HONESTY_ENABLED: { type: 'bool', default: true },
   VOICE_S2S_ENABLED:           { type: 'bool',   default: false },
   VOICE_ECHO_VERDICT_TO_CLIENT: { type: 'bool', default: true }, // BUG-428 kill switch.
+  LIVE_FRAME_TRACE:             { type: 'bool',   default: false }, // validated-speech C0: live.frame + voice.text-lane-latency trace, numbers only (live-frame-trace.js)
   // BUG-251: inject Semantic/user-facts.md into the Live session instruction so
   // the spoken path knows what the vault knows. Default ON — the amnesia it
   // fixes was operator-visible. Setting it false restores the pre-fix frame
@@ -845,6 +847,8 @@ const SCHEMA = {
   // token spend climbs far faster than the usefulness.
   LIVE_SCREEN_SHARE_ENABLED:   { type: 'bool',   default: false },
   LIVE_SCREEN_FPS:             { type: 'number', default: 0.5, min: 0.1, max: 4 },
+  LIVE_SCREEN_BURST_FPS:       { type: 'number', default: 2, min: 1, max: 4 }, // Slice 5 burst: desktop-tool dispatch raises the rate for the tool + BURST_TAIL_MS, opt-in only.
+  LIVE_SCREEN_BURST_TAIL_MS:   { type: 'number', default: 3000, min: 0, max: 30000 },
   LIVE_SCREEN_JPEG_QUALITY:    { type: 'number', default: 0.6, min: 0.1, max: 1 },
   // Per-frame size ceiling, enforced in live-session.js's sendVideoFrame. The
   // 2026-08-05 security review found nothing bounded a frame below ws's 100MB

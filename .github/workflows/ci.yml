@@ -1,18 +1,17 @@
 name: ci
-# MANUAL ONLY, on the operator's instruction 2026-09-02: this is a personal
-# account with a 2,000-minute free Actions allowance, and CI is to be run
-# deliberately at the end of a batch of work rather than on every push and PR.
+# AUTOMATIC PR GATE + manual dispatch, revised 2026-12-19 (#214). The
+# 2026-09-02 manual-only policy left PR merges and the Render auto-deploy
+# without an automated clean-room test gate. Per the stabilization plan,
+# `pull_request` to main is restored so each PR is billed once (not also on
+# `push: main`); `workflow_dispatch` stays available for intentional runs.
 #
-# THE ARITHMETIC THAT PROMPTED IT, measured from `gh run list` durations rather
-# than estimated. This job is `runs-on: windows-latest`, and **Windows minutes
-# bill at 2x** the Linux rate, so a green run of ~14 minutes wall-clock costs
-# ~28 minutes of the allowance. The 200 most recent runs (the API's page cap, so
-# this is a FLOOR and not the total) came to ~484 wall-clock minutes — about
-# **969 of the 2,000 already spent**, leaving roughly 36 full runs.
-#
-# Worse, the two triggers this replaced billed a merged PR TWICE: once for
-# `pull_request` and again for `push: main` on the merge commit — the same
-# commits, ~56 billed minutes per PR, ~18 PRs of headroom.
+# THE COST ARITHMETIC THAT PROMPTED THE OLD POLICY is kept here because it
+# still governs how often to run the workflow: this job is `runs-on:
+# windows-latest`, and **Windows minutes bill at 2x** the Linux rate, so a
+# green run of ~14 minutes wall-clock costs ~28 minutes of the allowance. The
+# 200 most recent runs at the time of that measurement came to ~484 wall-clock
+# minutes (~969 of the 2,000 allowance). Do not also enable `push: main` — that
+# bills a merged PR twice.
 #
 # WHAT STILL GATES A COMMIT. `.githooks/pre-commit` runs the full recursive suite
 # on every commit and blocks on any failure — that is where this repo's real gate
@@ -24,13 +23,15 @@ name: ci
 # no gitignored fixtures or local vault. That difference is real and has caught
 # three defects before — see BUG-399 — so run this before any release.
 #
-# HOW TO RUN IT: Actions -> ci -> "Run workflow", or `gh workflow run ci.yml`.
-# TO RESTORE the automatic triggers, uncomment the two lines below. Prefer
-# restoring `pull_request` ALONE — `push: main` is the duplicate half.
+# HOW TO RUN IT: Actions -> ci -> "Run workflow", `gh workflow run ci.yml`, or
+# open a pull request targeting main. Prefer `pull_request` alone — `push: main`
+# is the duplicate half.
 on:
   workflow_dispatch:
+  pull_request: { branches: [main] }
   # push: { branches: [main] }
-  # pull_request: { branches: [main] }
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: windows-latest
@@ -40,10 +41,35 @@ jobs:
       # runs collectCommitLog() against this repo's REAL git history, and a
       # fetch-depth:1 checkout makes those tests fail on CI while passing on
       # every dev machine (found 2026-08-16 via the annotation channel).
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22 }
+      # GitHub's windows-latest runner exposes TEMP/TMP in Windows 8.3 short
+      # form (a short profile segment), which trips the libuv vault-watcher
+      # abort. Rejecting it failed every CI run (measured 2026-12-21, run
+      # 50823766026) — pin a canonical long-form dir instead and export it to
+      # later steps. It must live at the repo root, NOT the job cwd: the test
+      # job runs in mythos/, and a temp under the app dir made tmpdir-created
+      # vaults read as in-app (vault-ephemeral F4, run 50829461271).
+      - name: Pin TEMP/TMP to long-form paths (Windows 8.3 short paths break libuv watchers)
+        shell: pwsh
+        run: |
+          $dir = node -e "const fs=require('fs'),path=require('path');const base=process.env.GITHUB_WORKSPACE||process.cwd();const d=path.resolve(base,'.cache','ci-temp');fs.mkdirSync(d,{recursive:true});process.stdout.write(fs.realpathSync.native(d))"
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($dir)) {
+            Write-Host '::error:: could not create a canonical temp directory'
+            exit 1
+          }
+          if ($dir -match '~') {
+            Write-Host "::error:: resolved temp path still uses an 8.3 short path ($dir)"
+            exit 1
+          }
+          Write-Host "TEMP=$dir"
+          Write-Host "TMP=$dir"
+          "TEMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       # Root deps too, not just mythos/: test/electron-builder-files-allowlist
       # requires app-builder-lib, a ROOT devDependency (electron-builder) —
       # with only mythos/node_modules present every build.files test fails on
@@ -109,9 +135,34 @@ jobs:
   e2e:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22 }
+      # GitHub's windows-latest runner exposes TEMP/TMP in Windows 8.3 short
+      # form (a short profile segment), which trips the libuv vault-watcher
+      # abort. Rejecting it failed every CI run (measured 2026-12-21, run
+      # 50823766026) — pin a canonical long-form dir instead and export it to
+      # later steps. It must live at the repo root, NOT the job cwd: the test
+      # job runs in mythos/, and a temp under the app dir made tmpdir-created
+      # vaults read as in-app (vault-ephemeral F4, run 50829461271).
+      - name: Pin TEMP/TMP to long-form paths (Windows 8.3 short paths break libuv watchers)
+        shell: pwsh
+        run: |
+          $dir = node -e "const fs=require('fs'),path=require('path');const base=process.env.GITHUB_WORKSPACE||process.cwd();const d=path.resolve(base,'.cache','ci-temp');fs.mkdirSync(d,{recursive:true});process.stdout.write(fs.realpathSync.native(d))"
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($dir)) {
+            Write-Host '::error:: could not create a canonical temp directory'
+            exit 1
+          }
+          if ($dir -match '~') {
+            Write-Host "::error:: resolved temp path still uses an 8.3 short path ($dir)"
+            exit 1
+          }
+          Write-Host "TEMP=$dir"
+          Write-Host "TMP=$dir"
+          "TEMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       # Root deps provide electron for the shell phase; mythos deps provide the server.
       - run: npm ci
       - run: npm ci
@@ -126,7 +177,7 @@ jobs:
         # If one phase turns out to be flaky here, add --skip-ui or --skip-electron
         # (an explicitly requested skip stays a skip) — never drop --strict.
         run: npm run e2e -- --strict
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: e2e-artifacts

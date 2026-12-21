@@ -31,6 +31,7 @@ const { createFsStore } = require('../src/core/memory/fs-store');
 
 const { registerFromComputer } = require('../src/core/effectors/from-computer');
 const { registerFromPc } = require('../src/core/effectors/from-pc');
+const { registerFromDesktopPick } = require('../src/core/effectors/from-desktop-pick');
 const { registerFromBrowser } = require('../src/core/effectors/from-browser');
 const { registerFromDashboard } = require('../src/core/effectors/from-dashboard');
 const { registerFromProject } = require('../src/core/effectors/from-project');
@@ -80,6 +81,7 @@ describe('BUG-017: voice catalog derived from real hub registrations', () => {
 
     registerFromComputer(hub);
     registerFromPc(hub);
+    registerFromDesktopPick(hub);
     registerFromBrowser(hub);
     registerFromDashboard(hub, built.ctx);
     registerFromProject(hub, built.ctx);

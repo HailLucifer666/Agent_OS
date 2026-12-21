@@ -93,7 +93,7 @@ describe('BUG-422 — Kokoro runs in its own process, so its native death is not
     assert.equal(status, 0);
     assert.equal(out.first.ok, false);
     assert.match(out.first.error, /timed out/);
-    assert.equal(out.second.ok, true);
+    assert.equal(out.second.ok, true, 'replacement synthesis failed: ' + (out.second && out.second.error));
   });
 
   test('(w) CONTROL: the same abort inside a worker THREAD takes the host down — why a thread cannot contain it', () => {

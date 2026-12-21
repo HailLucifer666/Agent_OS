@@ -3,6 +3,11 @@
 // JSON Schema validation for engagement records
 // ENGAGEMENT-SPEC section 2.1 defines the schema
 
+// One source of truth for receipt states: receipts.js owns the enum, this file
+// validates membership from it. receipts.js requires only util/reason-text, so
+// there is no cycle.
+const { RECEIPT_STATES } = require('./receipts');
+
 var ENGAGEMENT_STATES = [
   'DRAFT',
   'INTERVIEWING',
@@ -149,6 +154,38 @@ function validateEngagement(record) {
       }
       if (typeof record.execution.repairBudget.max !== 'number') {
         errors.push('execution.repairBudget.max must be a number');
+      }
+    }
+    // Wave 1C (2026-12-05): append-only action receipts. An empty/absent array
+    // is ordinary (legacy records, and every engagement before its first
+    // action dispatch). A PRESENT array is validated so a corrupt receipt
+    // cannot be silently treated as a clean history.
+    if (record.execution.actionReceipts !== undefined) {
+      if (!Array.isArray(record.execution.actionReceipts)) {
+        errors.push('execution.actionReceipts must be an array');
+      } else {
+        record.execution.actionReceipts.forEach(function(r, i) {
+          var label = 'execution.actionReceipts[' + i + ']';
+          if (!r || typeof r.operationId !== 'string' || !r.operationId) {
+            errors.push(label + '.operationId is required');
+          }
+          if (!r || RECEIPT_STATES.indexOf(r.state) === -1) {
+            errors.push(label + '.state must be one of: ' + RECEIPT_STATES.join(', '));
+          }
+          // A receipt's history is its evidence. An absent/non-array `attempts`
+          // makes the record unauditable, and a terminal state with no settled
+          // attempt of the same state is a claim with nothing behind it.
+          if (!r || !Array.isArray(r.attempts)) {
+            errors.push(label + '.attempts must be an array');
+          } else if (r.state === 'confirmed' || r.state === 'proven-not-applied') {
+            var settled = r.attempts.some(function(a) {
+              return a && a.settledAt != null && a.state === r.state;
+            });
+            if (!settled) {
+              errors.push(label + '.state ' + r.state + ' requires a settled attempt with the same state');
+            }
+          }
+        });
       }
     }
   }
@@ -433,6 +470,10 @@ function createEngagementRecord({ initialIntent, goalId, config }) {
     execution: {
       stageResults: [],
       currentStageId: null,
+      // Wave 1C: append-only receipts for action dispatches, keyed by the
+      // operation identity (plan revision + stage + action). Never pruned, so
+      // attempts from an older plan revision stay reviewable.
+      actionReceipts: [],
       repairBudget: {
         used: 0,
         max: (config && config.ENGAGEMENT_MAX_REPAIRS) || 3

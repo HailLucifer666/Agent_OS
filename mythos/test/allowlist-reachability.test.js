@@ -40,6 +40,7 @@ const { DEFAULT_ALLOWLIST, VOICE_ALLOWLIST_EXEMPT } = require('../src/core/voice
 
 const { registerFromComputer } = require('../src/core/effectors/from-computer');
 const { registerFromPc } = require('../src/core/effectors/from-pc');
+const { registerFromDesktopPick } = require('../src/core/effectors/from-desktop-pick');
 const { registerFromCua } = require('../src/core/effectors/from-cua');
 const { registerFromAndroid } = require('../src/core/effectors/from-android');
 const { registerFromSpotify } = require('../src/core/effectors/from-spotify');
@@ -103,6 +104,7 @@ describe('every auto-allow (T0/T1/T2) hub effector is voice-reachable or explici
 
     registerFromComputer(hub);
     registerFromPc(hub, { brain, fs: vault });
+    registerFromDesktopPick(hub);
     registerFromCua(hub);
     registerFromAndroid(hub);
     registerFromSpotify(hub, { effectors: hub, bus, memory: {}, goals: {}, config });

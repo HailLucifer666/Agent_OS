@@ -92,8 +92,7 @@ exercised live: web_search, recall_memory, crash containment, and every bundle-A
 
 ## Where the detail lives
 
-Archive: `MYTHOS-IRIS-Synthesis-Plan.md` (roadmap, and the campaign section at its end),
-`-V2-spine.md` (source-level), `MYTHOS-Post-Parity-Plan.md` (post-step-7). Defect
+Archive: `MYTHOS-IRIS-Synthesis-Plan.md` (roadmap, and the campaign section at its end), `-V2-spine.md` (source-level), `MYTHOS-Post-Parity-Plan.md` (post-step-7); slice plan for the desktop/CUA parity build: `mythos/docs/PLAN-2026-12-16-desktop-cua-parity.md`. Defect
 evidence: `BUGS.md`. Attended runs: `.cache/windows-operator/attended-2026-09-23/`, `-24/`
 and `-25/` (gitignored, this machine only). The 09-25 mic-gate recorder windows are in
 the rev4-28 worktree's `.cache/voice-gate-recorder/`.

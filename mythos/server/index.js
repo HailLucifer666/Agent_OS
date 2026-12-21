@@ -20,17 +20,19 @@ const sttChain = require('../providers/stt');
 const { splitSentences, createSentenceStreamer, truncateAtSentenceBoundary } = require('../src/core/effectors/voice');
 const { sanitizeSpoken } = require('../src/core/voice/spoken-text');
 const { createVoiceAgent, RULES } = require('../src/core/voice/voice-agent');
+const { approvalConsentFor, consentForClickedConfirm } = require('../src/core/voice/authority-gate'); // B2a: the click-accept mints through the one minter; #162 adds the clicked-confirm consent for consent-gated saves
 const { createConversationAnnouncer } = require('../src/core/conversation/announcer');
 const { buildBriefingFacts, GREETING_FACT_DISCIPLINE, greetingRelationshipClause, startupInstructionsClause } = require('../src/core/conversation/briefing');
 const { isStartupOnlyFact, startupOnlyFacts } = require('../src/core/memory/startup-facts'); // BUG-463
+const { provenanceOf, labelText } = require('../src/core/memory/provenance'); // BUG-451
 const { TOOL_RESPONSE_DISCIPLINE } = require('../src/core/voice/narration-claims');
 const { snapshotSystemMetrics } = require('./routes/system');
 const spend = require('../src/core/brain/spend');
 const { dispatchAction: sharedDispatch } = require('../src/core/effectors/dispatch-action');
 const { reasonText } = require('../src/core/util/reason-text');
-// A2: reuse credential-scanner's curated pattern list (single source of truth)
-// to scrub secret-shaped values out of the client-bound log copy.
-const { _PATTERNS: LOG_SECRET_PATTERNS } = require('../src/core/effectors/credential-scanner');
+// Issue #225: redaction (moved out of this file) now runs inside logger.emit
+// before ANY write as well as on the relay copy — see src/core/log-redact.js.
+const { redactLogEntry } = require('../src/core/log-redact');
 // S2S (V2 §6-§10, merged-order step 4, Phase 5 wiring): Gemini Live transport,
 // hub->functionDeclarations conversion, and the tool-adapter safety seam.
 const { createLiveSession } = require('../src/core/voice/live-session');
@@ -130,80 +132,23 @@ function recallWithTimeout(promise, ms) {
   ]);
 }
 
-// A2 — logger redaction at the WS relay choke point. The onLog relay below is
-// the ONE seam feeding both broadcastAll({type:'log'}) and pushReplay('log'),
-// so scrubbing here covers every live client AND the replay buffer in a single
-// place. stdout/container logging is untouched: logger.js writes its own line
-// to stdout before notifying listeners, and redactLogEntry returns a NEW object
-// (never mutates the entry), so the operator still sees the full record.
-//
-// Key-name list duplicated from src/core/memory/audit-writer.js's REDACT_KEYS
-// (closure-scoped there, not exported; hoisting it would be a refactor the task
-// brief explicitly discourages). Keep the two lists in sync. Value patterns are
-// NOT duplicated — they reuse credential-scanner's exported _PATTERNS so there
-// is one source of truth. Over-matching (e.g. a benign 'token' substring) is
-// acceptable: redaction errs safe.
-//
-// PINNED DISPOSITION (2026-08-17 review): the substring semantics STAY, and the
-// list is deliberately NOT narrowed. Reviewed because 'session' and 'token' are
-// the kind of words that appear in ordinary diagnostic field names, so the
-// over-match risked the failure mode that matters most here — a fix that hides
-// the evidence trail (rules/core.md §11.2). Three things settled it:
-//   * Measured, not assumed: a sweep of every real logger/anomaly payload key in
-//     src/ + server/ found exactly ONE collateral key, `sessionsClosed`, a
-//     counter that nothing read programmatically. It is now `closedCount`.
-//   * audit-writer.js's REDACT_KEYS is byte-identical AND matches by substring
-//     too. Narrowing one list would leave two redaction rules with different
-//     semantics, which is strictly worse than one over-broad rule — the comment
-//     above already asks for them to be kept in sync.
-//   * The blast radius is one frame type. redactLogEntry is applied only to the
-//     logger.onLog relay, not to /api responses or any other WS frame.
-// So the enforcement is a gate, not a narrower list:
-// test/log-redaction-collateral.test.js sweeps the real emitters and fails when a
-// NEW payload key would be swallowed — the drift becomes a red commit instead of
-// something noticed by eye months later. If a future key legitimately collides,
-// rename the key; do not narrow this list without also narrowing audit-writer's.
-const LOG_REDACT_KEYS = ['apiKey', 'api_key', 'token', 'authorization', 'password', 'secret', 'cookie', 'credential', 'session'];
-
-function redactLogValue(str) {
-  for (let i = 0; i < LOG_SECRET_PATTERNS.length; i++) {
-    const re = LOG_SECRET_PATTERNS[i].re;
-    re.lastIndex = 0; // patterns carry the global flag; reset before each use
-    str = str.replace(re, '[REDACTED]');
-  }
-  return str;
-}
-
-// Recursive copy-and-redact. Bounded by credential-scanner's depth cap (5) so a
-// pathological/circular object cannot stall the hot log path.
-function redactLogEntry(obj, depth) {
-  depth = depth || 0;
-  if (depth > 5) return obj;
-  if (typeof obj === 'string') return redactLogValue(obj);
-  if (Array.isArray(obj)) return obj.map((item) => redactLogEntry(item, depth + 1));
-  if (!obj || typeof obj !== 'object') return obj;
-  const copy = {};
-  const keys = Object.keys(obj);
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i];
-    if (LOG_REDACT_KEYS.some((r) => k.toLowerCase().includes(r.toLowerCase()))) {
-      copy[k] = '[REDACTED]';
-    } else {
-      copy[k] = redactLogEntry(obj[k], depth + 1);
-    }
-  }
-  return copy;
-}
+// A2 (2026-08-17) / issue #225 (2026-12-19): redaction now lives in
+// src/core/log-redact.js and runs inside logger.emit before any write
+// (stdout/container logs included); the relay below still calls the same
+// redactLogEntry on the client-bound copy (idempotent once redacted).
 
 function createServer(deps) {
   const bus = deps.bus;
   const config = deps.config;
   const logger = deps.logger;
   const memory = deps.memory;
+  // Issue #208: persist daily provider-quota counters in the vault (an absent/fake store stays in-memory).
+  spend.attachStore(memory && memory.fs, { bus });
   const goalsEffector = deps.goalsEffector;     // P7 effectors/goals.js — Goals.md surface
   const kanbanEffector = deps.kanbanEffector;    // P7 effectors/kanban.js
   const pipelineEffector = deps.pipelineEffector; // P7 effectors/pipeline.js
   const effectors = deps.effectors;              // hub — .invoke, .breakers, .effectors
+  const screenBursts = require('../src/core/voice/live-screen-burst').createLiveScreenBursts({ effectors: effectors, config: config });
   const geminiLiveBreakers = require('../src/core/voice/live-breakers.js').ensureGeminiLiveBreakerWired({ bus: bus, config: config, effectors }); // BUG-340: wiring lives in voice/live-breakers.js
   const leash = deps.leash;                      // P5 — .check, .confirm.{create,accept,reject}
   const goals = deps.goals;                       // cognitive GoalSystem — .debitBudget
@@ -354,7 +299,7 @@ function createServer(deps) {
   const inflightSpeech = new Map(); // reqId -> AbortController
   function requestCameraFrame() {
     return new Promise(function(resolve) {
-      const id = 'frame-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const id = 'frame-' + crypto.randomUUID(); // issue #222
       const timer = setTimeout(function() { pendingFrames.delete(id); resolve(null); }, 8000);
       pendingFrames.set(id, { resolve: resolve, timer: timer });
       broadcastAll({ type: 'camera-frame-request', frameReqId: id });
@@ -385,7 +330,7 @@ function createServer(deps) {
   const CAMERA_POWER_TIMEOUT_MS = 20000;
   function requestCameraPower() {
     return new Promise(function(resolve) {
-      const id = 'campower-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const id = 'campower-' + crypto.randomUUID(); // issue #222
       const timer = setTimeout(function() { pendingCameraPower.delete(id); resolve(null); }, CAMERA_POWER_TIMEOUT_MS);
       pendingCameraPower.set(id, { resolve: resolve, timer: timer });
       broadcastAll({ type: 'camera-power-request', reqId: id });
@@ -427,7 +372,7 @@ function createServer(deps) {
         catch (_) { /* no parent listening (non-Electron boot) */ }
       }
       if (electronHandles) { resolve(null); return; }
-      const id = 'openweb-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const id = 'openweb-' + crypto.randomUUID(); // issue #222
       const timer = setTimeout(function () { pendingWidgetRender.delete(id); resolve(null); }, 3000);
       pendingWidgetRender.set(id, { resolve: resolve, timer: timer });
       broadcastAll({ type: 'open-web', payload: payload, reqId: id });
@@ -436,7 +381,7 @@ function createServer(deps) {
 
   function requestClosePanel(all) {
     return new Promise(function(resolve) {
-      const id = 'closepanel-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const id = 'closepanel-' + crypto.randomUUID(); // issue #222
       const timer = setTimeout(function() { pendingClosePanel.delete(id); resolve(null); }, 3000);
       pendingClosePanel.set(id, { resolve: resolve, timer: timer });
       broadcastAll({ type: 'close-panel', all: !!all, reqId: id });
@@ -718,68 +663,32 @@ function createServer(deps) {
   // routes can share it — as a closure here it was reachable only from the WS
   // result path, and routes/*.js answered failures with a raw err.message.
   // The function bodies are unchanged; see that file for the two policies.
-  const { sanitizeErrorForClient } = require('./sanitize-error');
+  const { sanitizeErrorForClient, sanitizeRestError } = require('./sanitize-error');
 
-  const app = express();
+  const app = express(); if (config.TRUST_PROXY_HOPS > 0) app.set('trust proxy', config.TRUST_PROXY_HOPS); // issue #221: req.ip (rate-limit key) + req.secure follow the trusted proxy hops
   app.use((req, res, next) => { req.id = crypto.randomUUID(); next(); });
 
-  // H7 (security audit, 2026-08-08) — no Content-Security-Policy anywhere in
-  // the response pipeline. Not independently exploitable today (no
-  // reflected-XSS route was found), but it is the layer that would have
-  // contained a B2-style key-theft chain — an attacker-influenced string
-  // (open_web/model output) becoming script instead of just being displayed.
-  //
-  // Two headers, split deliberately after grepping ui/public/js for every
-  // pattern that would make a strict policy break the HUD:
-  //
-  // 1. ENFORCING now, narrow, and verified safe: no <base>/<object>/<embed>
-  //    exists anywhere in the HUD, and nothing legitimately frames it from
-  //    another origin. These three directives cost the app nothing.
-  // 2. REPORT-ONLY, broader, for everything that CANNOT be safely turned on
-  //    yet without breaking a real, documented feature:
-  //      - style-src needs 'unsafe-inline': views/conversation.js sets
-  //        element.style.cssText directly, which CSP treats as inline style
-  //        with no nonce mechanism for JS-set style attributes.
-  //      - frame-src has to stay wide open (https:/http:): views/web-panel.js
-  //        embeds ARBITRARY URLs from the open_web tool (YouTube videos and
-  //        general web pages) — that is the feature, not a bug, and no scoped
-  //        allowlist can express "any URL the operator asked to open."
-  //      - connect-src needs the two geo-IP fallback hosts
-  //        widgets/kinds/weather.js calls directly from the browser
-  //        (ipapi.co, ip-api.com).
-  //    script-src itself DID come back clean — no eval()/new Function() and
-  //    no inline <script>/on*= handlers exist anywhere in ui/public/js or
-  //    index.html — so it rides along in the report-only line as 'self'
-  //    'wasm-unsafe-eval' (the latter only for onnxruntime-web's WASM
-  //    compile step, ui/public/js/voice/{wakeword,silero-vad}.js) to observe
-  //    whether anything trips it before it is ever made enforcing for real.
-  //
-  // UNVERIFIED, left alone rather than guessed at: no COOP/COEP headers are
-  // set here (deliberately — they would break web-panel's third-party iframe
-  // embeds by requiring every framed origin to opt in), so onnxruntime-web's
-  // cross-origin-isolation-gated threaded WASM variant should never be
-  // selected — matching today's un-isolated behaviour either way, but not
-  // independently re-verified by this change.
+  // H7 (2026-08-08) / issue #219 (2026-12-19): ONE enforcing policy. It used to
+  // be split into a narrow enforcing header plus a broad REPORT-ONLY one while
+  // directives were unverified. Each was audited before promotion (grep of
+  // ui/public + index.html):
+  //   - script-src 'self' 'wasm-unsafe-eval': no eval/new Function, no inline
+  //     <script>, no on*= handlers exist; the wasm grant is onnxruntime-web's
+  //     WASM compile (voice wakeword/vad).
+  //   - style-src keeps 'unsafe-inline': views/conversation.js sets cssText.
+  //   - frame-src stays https: http:: views/web-panel.js embeds open_web URLs.
+  //   - connect-src adds the weather widgets' hosts: api.bigdatacloud.net,
+  //     api.open-meteo.com (alongside the geo-IP hosts).
+  //   - media-src adds data:: voice-loop/voice-picker play new Audio('data:').
   function setCspHeaders(req, res, next) {
-    res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
-    res.setHeader(
-      'Content-Security-Policy-Report-Only',
-      "default-src 'self'; " +
-      "script-src 'self' 'wasm-unsafe-eval'; " +
-      "style-src 'self' 'unsafe-inline'; " +
-      "img-src 'self' data: blob: https: http:; " +
-      "media-src 'self' blob:; " +
-      "font-src 'self'; " +
-      "worker-src 'self' blob:; " +
-      "connect-src 'self' ws: wss: https://ipapi.co https://ip-api.com http://ip-api.com; " +
-      "frame-src https: http:; " +
-      "object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
-    );
+    // Single-line literal on purpose: preview-isolation.test.js reads this
+    // policy with a source regex to compare the global CSP to the preview CSP.
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' blob: data:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' ws: wss: https://ipapi.co https://ip-api.com http://ip-api.com https://api.bigdatacloud.net https://api.open-meteo.com; frame-src https: http:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
     next();
   }
   app.use(setCspHeaders);
 
-  app.use(express.json({ limit: '1mb' }));
+  const jsonBody = express.json({ limit: '1mb' }); // issue #203: body parsing moved AFTER the /api origin + rate-limit + auth guards (below)
 
   // BUG-337: DNS-rebinding guard — implementation in boot-guards.js; loopback binds only (behind a proxy Host IS foreign and tokens are mandatory anyway).
   const { createLoopbackHostGuard } = require('../src/core/server/boot-guards.js');
@@ -816,8 +725,17 @@ function createServer(deps) {
       if (now >= bucket.resetAt) wsUpgradeBuckets.delete(k);
     });
   }
+  // Issue #221 review: the WS-upgrade limiter follows the same trusted-proxy
+  // hop rule as req.ip — the right-most X-Forwarded-For entry the proxy added.
+  function wsUpgradeClientIp(req) {
+    if (config.TRUST_PROXY_HOPS > 0) {
+      const xff = String((req.headers && req.headers['x-forwarded-for']) || '').split(',').map((s) => s.trim()).filter(Boolean);
+      if (xff.length) return xff[xff.length - 1];
+    }
+    return (req.socket && req.socket.remoteAddress) || 'unknown';
+  }
   function wsUpgradeRateLimited(req) {
-    const ip = (req.socket && req.socket.remoteAddress) || 'unknown';
+    const ip = wsUpgradeClientIp(req);
     const now = Date.now();
     wsUpgradeEvictExpired(now);
     let bucket = wsUpgradeBuckets.get(ip);
@@ -889,11 +807,20 @@ function createServer(deps) {
   app.use('/api', clearLegacyCookies);
   app.use('/api', (req, res, next) => {
     if (AUTH_EXEMPT_PATHS.has(req.path)) return next();
-    return requireToken(req, res, next);
+    return requireToken(req, res, () => jsonBody(req, res, next)); // issue #203: body is parsed only after auth passes
   });
   // BUG-317: a signed artifact link substitutes for the bearer token.
   app.use('/vault/builds', crossOriginGuard);
   app.use('/vault/builds', require('../src/core/effectors/artifact-token').createArtifactAccess({ secret: AUTH_TOKEN, requireToken }));
+  // B3c (2026-09-29 audit): an allowed NAVIGATION to a build is redirected once
+  // into /vault/p/<capability>/, where the sandboxed page's own files load
+  // through the path (src/core/server/preview-isolation.js).
+  const previewIsolation = require('../src/core/server/preview-isolation');
+  const previewCaps = previewIsolation.createPreviewCapabilities({ ttlMs: AUTH_TOKEN ? previewIsolation.PREVIEW_TTL_TOKEN_MS : previewIsolation.PREVIEW_TTL_MS });
+  const previewRoutes = previewIsolation.createPreviewRoutes({ buildsDir: memory.fs.vaultPath('builds'), caps: previewCaps });
+  app.use('/vault/builds', previewRoutes.refuseProtected); // a build's credential-named files are never served (2026-10-05)
+  app.use('/vault/builds', previewRoutes.redirectNavigation);
+  app.use('/vault/p', previewRoutes.serve);
 
   // ---- static asset delivery: compression + caching -----------------------
   //
@@ -901,8 +828,8 @@ function createServer(deps) {
   // mount below used to be { etag: false, maxAge: 0, lastModified: false } with
   // no compression anywhere, so a browser re-downloaded EVERY byte, uncompressed,
   // on every single load:
-  //   node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm   13.5 MB
-  //     (the .jsep variant is 26.8 MB, ort.all.mjs another 5.9 MB)
+  //   node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm   14.8 MB
+  //     (.jsep 29.5 MB, ort.all.mjs 6.0 MB, ort.min.mjs 372 KB — sizes measured at 1.31.1)
   //   ui/public/models/wakeword/*.onnx                                 3.6 MB
   //   ui/public/js + css                                             489 KB -> 129 KB gzipped (73% off)
   // Two fixes, both standard and neither touching app logic:
@@ -922,9 +849,9 @@ function createServer(deps) {
   //    HUNG every request — static had already set Content-Length to the RAW
   //    size, so the browser sat waiting for bytes that the shorter gzipped body
   //    never delivered. Precompressing sidesteps stream interception entirely.
-  //    No `compression` dep: this repo gates its dependency count (7, and
+  //    No `compression` dep: this repo gates its dependency count (9, and
   //    ROADMAP tracks growth as a regression).
-  //    WASM/ONNX are deliberately NOT compressed here — they are 13.5 MB and
+  //    WASM/ONNX are deliberately NOT compressed here — they are 14.8 MB and
   //    3.6 MB, so holding gzipped copies in memory is a poor trade when the
   //    immutable caching above already removes them from every load after the
   //    first.
@@ -932,14 +859,12 @@ function createServer(deps) {
   const { TEXT_ASSET_TYPES, TEXT_ASSET_RE } = require('./text-asset-types'); // NOT express.static.mime — gone in Express 5; see that file
   const UI_PUBLIC_DIR = deps.uiPublicDir || path.join(__dirname, '..', 'ui', 'public'); // injectable like routes/config.js's wakewordModelsDir — the SPA fallback below is untestable without it. BUG-360, test/spa-fallback-dot-path.test.js
   const NODE_MODULES_DIR = path.join(__dirname, '..', 'node_modules');
-  // URL prefix -> directory, longest prefix first. The vendor roots are included
-  // because onnxruntime's ort.all.mjs alone is 5.8 MB of plain JavaScript, and
-  // first-load time is the actual complaint; .wasm stays out of TEXT_ASSET_RE, so
-  // the 13.5 MB binaries are handled by immutable caching rather than by holding
-  // compressed copies in memory.
+  // URL prefix -> directory, longest prefix first. The version-keyed vendor
+  // roots (installed below by vendor-mounts.js) are spliced in here because the
+  // ORT bundle is plain JavaScript and first-load time is the actual complaint;
+  // .wasm stays out of TEXT_ASSET_RE, so the 14.8 MB binaries are handled by
+  // immutable caching rather than by holding compressed copies in memory.
   const GZIP_ROOTS = [
-    { prefix: '/vendor/onnxruntime', dir: path.join(NODE_MODULES_DIR, 'onnxruntime-web', 'dist'), immutable: true },
-    { prefix: '/vendor/mediapipe', dir: path.join(NODE_MODULES_DIR, '@mediapipe', 'tasks-vision'), immutable: true },
     { prefix: '', dir: UI_PUBLIC_DIR, immutable: false },
   ];
   // F7 (go-live proof plan, 2026-08-08): gzipCache is bounded BY CONSTRUCTION
@@ -1063,26 +988,22 @@ function createServer(deps) {
   // also holds Episodic/Semantic/Identity/Audit/Checkpoints that should never
   // be served as plain static files. Generated content the operator iterates on,
   // so it must never be cached beyond revalidation.
+  // B3c (2026-09-29 audit): and every response carries a CSP sandbox without
+  // allow-same-origin, so a build runs in an opaque origin of its own and cannot
+  // script the HUD or reach /api as it (src/core/server/preview-isolation.js).
   app.use('/vault/builds', express.static(memory.fs.vaultPath('builds'), {
     etag: true, lastModified: true, maxAge: 0,
-    setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+    setHeaders: require('../src/core/server/preview-isolation').setPreviewHeaders,
   }));
 
-  // MediaPipe tasks-vision runtime assets (gesture recognition runs fully
-  // client-side; these are the WASM runtime + ESM bundle served from
-  // node_modules so the app never loads from a CDN). Immutable: the version is
-  // pinned in package.json, so the only way these bytes change is a dep bump.
-  app.use('/vendor/mediapipe', express.static(path.join(__dirname, '..', 'node_modules', '@mediapipe', 'tasks-vision'), {
-    etag: true, lastModified: true, maxAge: IMMUTABLE_MAX_AGE, immutable: true, setHeaders: immutableHeaders,
-  }));
-
-  // onnxruntime-web WASM runtime + ESM bundle (wake-word detection runs fully
-  // client-side; served from node_modules so the app never loads from a CDN —
-  // same convention as the mediapipe mount above). This is the single heaviest
-  // thing the HUD loads; caching it is the largest load-time win available.
-  app.use('/vendor/onnxruntime', express.static(path.join(__dirname, '..', 'node_modules', 'onnxruntime-web', 'dist'), {
-    etag: true, lastModified: true, maxAge: IMMUTABLE_MAX_AGE, immutable: true, setHeaders: immutableHeaders,
-  }));
+  // MediaPipe tasks-vision and onnxruntime-web runtime assets (gesture
+  // recognition and wake-word/Silero-VAD run fully client-side; served from
+  // node_modules so the app never loads from a CDN). VERSION-KEYED mounts +
+  // /vendor-versions endpoint live in vendor-mounts.js: the version in the path
+  // invalidates each fileset atomically on every dep bump, and no UI module is
+  // ever on an unversioned immutable URL (#176 retired the old onnxruntime
+  // prefix the same way #165 did for mediapipe).
+  require('../src/core/server/vendor-mounts.js').installVendorMounts(app, { express, nodeModulesDir: NODE_MODULES_DIR, gzipRoots: GZIP_ROOTS, immutableMaxAge: IMMUTABLE_MAX_AGE, immutableHeaders });
 
   // Deliberately public, and deliberately carries authRequired: the HUD needs a
   // definitive answer to "must I ask the operator for a token?" before it can
@@ -1119,7 +1040,8 @@ function createServer(deps) {
     let session = null;
     let episodic = '';
     try { session = memory.fs.readJSON('Conversation/session.json', null); } catch (_) { /* no vault, or unreadable */ }
-    try { episodic = (memory.fs.readLines('Episodic/' + today + '.jsonl') || []).filter(Boolean).join('\n'); } catch (_) { /* no file yet today */ }
+    // BUG-466: raw text. readLines() returns PARSED objects, and join('\n') turned each into "[object Object]".
+    try { episodic = memory.fs.readText('Episodic/' + today + '.jsonl', ''); } catch (_) { /* unreadable file: the panel shows the session half */ }
     // Each half degrades on its own: a missing session.json still yields the
     // episodic history, and vice versa. The panel renders whatever arrives.
     res.json({ session: session, episodic: episodic });
@@ -1148,7 +1070,7 @@ function createServer(deps) {
         build,
       }));
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeRestError(err) });
     }
   });
 
@@ -1215,6 +1137,7 @@ function createServer(deps) {
     sessions: authSessions,
     onSessionRevoked: (hash) => closeSocketsForSession(hash),
     logger,
+    trustProxyHops: config.TRUST_PROXY_HOPS || 0,
   });
 
   // ---- /api/setup/status — what this machine is still missing ----
@@ -1238,7 +1161,8 @@ function createServer(deps) {
   // existing MYTHOS on this machine. The scan is read-only and the import writes
   // only what the operator confirms; secret values are never carried. See
   // routes/import-existing.js and src/core/setup/import-existing.js. ----
-  require('./routes/import-existing').mountImportRoutes(app, { config, logger });
+  // B3b: every import is confirmed in Electron's native dialog first.
+  require('./routes/import-existing').mountImportRoutes(app, { config, logger, confirmImport: (summary) => confirmImportInElectron(summary) });
 
   // ---- /api/engagements — Engagement Layer (Phase 1 contract, W9: extracted) ----
   // Factory matches Phase 1's UI contract exactly (ui/public/js/views/
@@ -1282,7 +1206,7 @@ function createServer(deps) {
       }
       res.json({ ok: true, text });
     } catch (err) {
-      res.status(502).json({ error: err.message });
+      res.status(502).json({ error: sanitizeRestError(err) });
     }
   });
 
@@ -1462,7 +1386,8 @@ function createServer(deps) {
     const status = Number(err.status || err.statusCode) || 500;
     if (status >= 400 && status < 500 && err.expose) {
       logger.warn('bad request', { requestId: req.id, path: req.path, status, error: err.message });
-      return res.status(status).json({ error: err.message, requestId: req.id });
+      // expose-gated: http-errors sets `expose` only on messages written for the client (BUG-133)
+      return res.status(status).json({ error: err.message, requestId: req.id }); // expose-gated
     }
     logger.error('unhandled route error', { requestId: req.id, path: req.path, error: err.message });
     res.status(500).json({ error: 'Internal server error.', requestId: req.id });
@@ -2174,7 +2099,7 @@ function createServer(deps) {
   // F1: Delegate to shared dispatch-action module — single dispatch surface
   // shared between cortex autonomous loop, voice confirm-accept, and REST.
   async function dispatchAction(decision, ctx) {
-    return sharedDispatch(decision, {
+    return screenBursts.run(ctx.connectionId || null, decision.tool, () => sharedDispatch(decision, {
       effectors: effectors,
       bus: bus,
       goals: goals,
@@ -2198,7 +2123,7 @@ function createServer(deps) {
       acceptedScope: ctx.acceptedScope,
       origin: ctx.origin, // BUG-446: a cortex-raised confirm is re-checked at execution
       consent: ctx.consent, // BUG-464: the operator's consent token, minted server-side (voice/authority-gate.js)
-    });
+    }));
   }
 
   // Voice tool-calling agent: leash-gated actions dispatched through the same
@@ -2797,6 +2722,7 @@ function createServer(deps) {
     // gate and compatibility with server fixtures that never exercise voice.
     let liveSession = null;
     let liveAdapter = null;
+    screenBursts.attach(connectionId, { send: send, getLiveSession: () => liveSession });
     // BUG-447: where each Live answer's audio was cut, so "go ahead" can resume what the room did not hear.
     const unheardTracker = unheardAnswer.createUnheardTracker({ remember: (entry) => unheardAnswer.rememberUnheard(connectionId, entry), forget: () => unheardAnswer.forgetUnheard(connectionId) }); // BUG-447: a heard answer retires an older remainder
     // BUG-433: the HUD registers its onBroadcast('live-audio-out') handler inside
@@ -2890,7 +2816,7 @@ function createServer(deps) {
           // the picker would look broken precisely for the operator who is
           // using Live, which is now the default whenever a Google key exists.
           config: liveConfigNow(), bus, logger, spend, breakers: geminiLiveBreakers,
-          createSocket: createLiveSocket, // test-only seam; undefined in production
+          createSocket: require('../src/core/voice/live-frame-trace').wrapLiveSocket(createLiveSocket, { config, logger }), // test-only seam in production; LIVE_FRAME_TRACE=true taps it for the live.frame measurement (off: returned untouched)
           // BUG-436: an answer still held when the session FINALLY closes goes into the history and, if it has a spoken form, out over TTS — see createUndeliveredHandler.
           onNoticeUndelivered: require('../src/core/voice/notice-queue').createUndeliveredHandler({ historyAppend, speak: (text) => proactiveSpeak(text, ws, { skipLive: true }).catch((err) => logger.warn('proactive.speak-failed', { error: err.message })), logger }),
           // BUG-079: pass the FUNCTION, not its one-time result — live-session.js's
@@ -2916,7 +2842,7 @@ function createServer(deps) {
             send({ type: 'live-transcript', role: t.role, text: t.text, ...(desktop ? { operatorReqId } : {}) });
             if (t.role === 'user' && liveTurnUserSpeechAt === null) liveTurnUserSpeechAt = Date.now();
           },
-          onState: (s) => { if (outputGeneration === liveOutputGeneration) send({ type: 'live-state', state: s.state, reason: s.reason }); },
+          onState: (s) => { if (s.state !== 'open') screenBursts.reset(connectionId); if (outputGeneration === liveOutputGeneration) send({ type: 'live-state', state: s.state, reason: s.reason }); },
           onTurnComplete: (turn) => {
             if (outputGeneration !== liveOutputGeneration) return;
             unheardTracker.turnEnd(turn); // before 'live-turn-complete' below: the HUD's report answers it
@@ -3156,6 +3082,7 @@ function createServer(deps) {
             if (ctrl.signal.aborted) break;
             if (audioB64 && typeof micStoppedAt === 'number' && !latencyRecorded) {
               voiceLatencyTracker.record(Date.now() - micStoppedAt);
+              if (config.LIVE_FRAME_TRACE === true) { const latency = require('../src/core/voice/live-frame-trace').textLaneLatency(micStoppedAt, Date.now()); if (latency) logger.info('voice.text-lane-latency', latency); }
               latencyRecorded = true;
             }
             sendSpeechChunk(send, speechTarget, { type: 'speech-chunk', reqId, index: i, total: chunks.length, audioB64, mime: chunkMime, text: chunks[i] }, ws);
@@ -3260,6 +3187,7 @@ function createServer(deps) {
               pending[0].ref !== lastThoughtRef) {
             var thoughtText = pending[0].record.detail.text || pending[0].record.summary;
             if (thoughtText) {
+              thoughtText = labelText(thoughtText, pending[0].record.provenance || provenanceOf(thoughtText)); // BUG-451: a guess is injected as a guess
               lastThoughtRef = pending[0].ref;
               memoryContext = (memoryContext ? memoryContext + '\n' : '') +
                 'YOU NOTED EARLIER (mention naturally if relevant, do not force): ' + thoughtText;
@@ -3600,7 +3528,12 @@ function createServer(deps) {
         // on a T3+ popup), not the voice agent deciding on its own — label it
         // as such instead of the wrapper's default, and correlate it back to
         // the specific confirm popup that was approved.
-        const outcome = await dispatchAction(decision, { goalId: action.goalId, tier: action.tier, channel: 'confirm-accept', origin: action.origin, traceId: confirmId, surface: surface, acceptedScope: acceptedScope });
+        // B2a: a call held for per-call approval runs only with a token bound to
+        // the resolved target the operator was shown; this click IS that approval.
+        // #162 (2026-10-07): a click on a confirm card for a consent-gated save
+        // (memory/note tools) mints the clicked-confirm token instead.
+        const outcome = await dispatchAction(decision, { goalId: action.goalId, tier: action.tier, channel: 'confirm-accept', origin: action.origin, traceId: confirmId, surface: surface, acceptedScope: acceptedScope, connectionId: connectionId,
+          consent: approvalConsentFor(decision) || consentForClickedConfirm(decision, surface) });
         // S2S (Phase 5): feed the real outcome back to the Live session as a
         // realtimeInput text turn, so the model reports what ACTUALLY
         // happened (AD-4) rather than whatever it assumed while waiting. A
@@ -4008,7 +3941,7 @@ function createServer(deps) {
       else if (msg.type === 'live-video') {
         if (liveSession && config.LIVE_SCREEN_SHARE_ENABLED === true) liveSession.sendVideoFrame(msg.data);
       }
-      else if (msg.type === 'live-close') { clientLiveRequested = false; if (liveSession) liveSession.close('client-request'); }
+      else if (msg.type === 'live-close') { clientLiveRequested = false; screenBursts.reset(connectionId); if (liveSession) liveSession.close('client-request'); }
       else if (msg.type === 'live-text') {
         if (liveSession) { if (liveAdapter) liveAdapter.releaseHeldReplies(); liveSession.sendText(String(msg.text || ''), { site: 'operator-typed', operator: true }); } // BUG-457
       }
@@ -4025,7 +3958,9 @@ function createServer(deps) {
       greetingScheduler.withdraw(connectionId, 'socket-closed');
       clientLiveRequested = false;
       desktop?.close().catch(error => logger.warn('desktop.disconnect-failed', { error: error.message }));
-      if (liveSession) liveSession.close('ws-closed');
+      if (liveSession) liveSession.close('ws-closed'); screenBursts.detach(connectionId);
+      var closingAdapter = liveAdaptersByConnection.get(connectionId); // #209: release this connection's toolcancel subscription before dropping the entry
+      if (closingAdapter && typeof closingAdapter.destroy === 'function') closingAdapter.destroy();
       liveAdaptersByConnection.delete(connectionId);
       unheardAnswer.forgetUnheard(connectionId);
       // Drop this node's registration — but ONLY if the map still points at THIS
@@ -4146,6 +4081,7 @@ function createServer(deps) {
     const payload = {
       tool, state, ok: e.payload.ok, goalId: e.payload.goalId,
       reason: e.payload.reason, unverified: e.payload.unverified,
+      traceId: e.payload.traceId || null, // #211: correlate this action frame to its turn
       // BUG-273 D2: the BUS event's own time, not the client's arrival time. The
       // Agent Actions feed had no way to tell two calls of the SAME tool apart, and
       // on 2026-08-18 that cost trust: an open_web widget rendered at 11:44:01 and a
@@ -4223,6 +4159,25 @@ function createServer(deps) {
         pending.resolve(Boolean(msg.closed));
         return;
       }
+      if (msg && msg.channel === 'mythos:confirm-import-answer' && pendingImportConfirm) {
+        pendingImportConfirm.settle(String(msg.answer || 'no'));
+        return;
+      }
+      // B3b (2026-09-29 audit): Electron is showing a key/settings confirmation
+      // dialog. Until it says otherwise, pc-child refuses keyboard and mouse
+      // commands, so MYTHOS's own input tools cannot answer the operator's dialog.
+      if (msg && msg.channel === 'mythos:input-inhibit') {
+        require('../adapters/input-inhibit').setInputInhibited(msg.on === true);
+        // Acked with the request's own sequence number (B3b review) and, for "on",
+        // whether BOTH input backends went idle within 2 s: Electron draws the
+        // dialog only on idle:true (2026-10-05 security bundle).
+        const ack = (idle) => { try { process.send({ channel: 'mythos:input-inhibit-ack', on: msg.on === true, seq: msg.seq, idle: idle === true }); } catch (_) { /* no ack: Electron does not draw the dialog */ } };
+        if (msg.on === true) {
+          Promise.all([pcChild.whenInputIdle(2000), require('../adapters/cua-driver').whenInputIdle(2000)])
+            .then((r) => ack(r.every((x) => x === true)), () => ack(false));
+        } else ack(true);
+        return;
+      }
       // BUG-272 T2 — the ack for mythos:open-external. Same single-pending-slot
       // shape as close-media-window above: one browser hand-off at a time, so a
       // reqId-keyed Map would be more machinery than the problem needs.
@@ -4287,6 +4242,12 @@ function createServer(deps) {
         })();
       }
     });
+    // A child started while a confirmation dialog was open began inhibited from
+    // MYTHOS_INPUT_INHIBITED; ask for the current state now that the handler above
+    // can hear the answer (2026-10-05 security bundle).
+    if (typeof process.send === 'function') {
+      try { process.send({ channel: 'mythos:input-inhibit-sync' }); } catch (_) { /* no Electron parent: nothing to sync */ }
+    }
   }
   function requestCloseMediaWindow() {
     return new Promise((resolve) => {
@@ -4335,6 +4296,21 @@ function createServer(deps) {
         clearTimeout(timer);
         resolve({ opened: false, reason: err.message });
       }
+    });
+  }
+
+  // B3b review: /api/setup/import asks Electron to confirm before it writes. One
+  // at a time; 'no-shell' when there is no Electron to ask (headless). A dialog
+  // left unanswered for ten minutes counts as Cancel.
+  let pendingImportConfirm = null;
+  function confirmImportInElectron(summary) {
+    return new Promise((resolve) => {
+      if (typeof process.send !== 'function') { resolve('no-shell'); return; }
+      if (pendingImportConfirm) { resolve('busy'); return; }
+      const timer = setTimeout(() => { if (pendingImportConfirm) pendingImportConfirm.settle('no'); }, 10 * 60 * 1000);
+      pendingImportConfirm = { settle: (answer) => { clearTimeout(timer); pendingImportConfirm = null; resolve(answer); } };
+      try { process.send({ channel: 'mythos:confirm-import', summary }); }
+      catch (_) { pendingImportConfirm.settle('no'); }
     });
   }
 

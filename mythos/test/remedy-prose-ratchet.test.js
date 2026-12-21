@@ -57,7 +57,11 @@ const PROSE_BASELINE = {
   // "e705dca568dfd4e8" -> "229a5b530dea374a" was NOT open_web's description: the
   // scanner was out of step with that file. Fixed the same day; see the
   // re-record note above PROSE_BASELINE.
-  "voice-agent.js": ["546e8539819af7cd", "3c25f643cceb0fa2", "9a5dd0e1c98de8df", "e0db23954e414057", "b72f6edd1d69ff40", "4a3a5e322bdd6733", "908e621b116a6dcc", "22e41c1daa991f8c", "57ac9c3a016ac87a"],
+  // 2026-12-19, issue #226: one SWAP, not an addition — voice-agent.js keeps its
+  // 9 sites. "22e41c1daa991f8c" -> "f94adaaff1d7c96b" is the RULES block again
+  // (it gained the UNTRUSTED CONTENT RULE: tool output is data, not instructions;
+  // five explanatory tails were trimmed to stay under the RULES ceiling).
+  "voice-agent.js": ["546e8539819af7cd", "3c25f643cceb0fa2", "9a5dd0e1c98de8df", "e0db23954e414057", "b72f6edd1d69ff40", "4a3a5e322bdd6733", "908e621b116a6dcc", "f94adaaff1d7c96b", "57ac9c3a016ac87a"],
   "browser-intent-remedy.js": [
     "49a97d7d71bc722c",
     "50518bdca0531d56"
@@ -92,11 +96,14 @@ const PROSE_BASELINE = {
     "c8d8190cd3986a1b",
     "f486563d8a299dcf"
   ],
+  // B2c (2026-09-29): open_file moved to open-file.js. Its executable refusal
+  // (09f5a40ee7100b7c, "that is run_command") left with it and now names no tool;
+  // its description was reworded (09080c48eaf359ed -> db035aaf7fc4035b) to state the
+  // display/refuse/approval policy. 8 -> 7.
   "from-computer.js": [
     "71e2bec2aa22f70c",
     "bfdfd4be06a391b3",
-    "09f5a40ee7100b7c",
-    "09080c48eaf359ed",
+    "db035aaf7fc4035b",
     "e299246974cda7c0",
     "52f45bb33bb4f0c9",
     "b4b209450216ba82",
@@ -138,10 +145,19 @@ const PROSE_BASELINE = {
     "9358477ca0a7cc55",
     "f133837a748af9ea"
   ],
+  // B2a (2026-09-29): launch_app moved to launch-app.js, taking one recorded
+  // site with it (53064c650ac240b7, "Call list_windows..."), and its tool
+  // description was reworded (c5aa7c5cbc0fa800 -> 6644f2adef2c4283: it now also
+  // names open_file/open_web for paths and links, and says approval is asked for;
+  // then -> 5ab9e18a9e50a07c, the review's fix: its example "code" became
+  // "calculator", because an unreviewed app now asks for approval).
+  // Same count; the two new refusals carry structured remedies and are exempt.
+  "launch-app.js": [
+    "53064c650ac240b7"
+  ],
   "from-pc.js": [
     "059cedc981388d7f",
-    "53064c650ac240b7",
-    "c5aa7c5cbc0fa800",
+    "5ab9e18a9e50a07c",
     "5a9c34c38d64387f",
     "6b78d2c777ff3d14",
     "25d8db1367a1b965",

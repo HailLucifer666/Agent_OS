@@ -61,23 +61,33 @@ test('every response carries an enforcing CSP that is safe by construction (no b
     assert.match(csp, /object-src 'none'/);
     assert.match(csp, /base-uri 'self'/);
     assert.match(csp, /frame-ancestors 'self'/);
+    // Issue #219: the formerly report-only policy is now ENFORCED — script-src,
+    // style-src, frame-src, connect-src, media-src and default-src are in the
+    // one enforcing header (the two-header split is gone).
+    assert.match(csp, /default-src 'self'/);
+    assert.match(csp, /script-src 'self' 'wasm-unsafe-eval'/);
+    assert.match(csp, /style-src[^;]*'unsafe-inline'/);
+    assert.match(csp, /frame-src https: http:/);
+    assert.match(csp, /connect-src[^;]*https:\/\/api\.bigdatacloud\.net/);
+    assert.match(csp, /media-src[^;]*data:/);
+    assert.equal(res.headers['content-security-policy-report-only'], undefined,
+      'the report-only header is gone — one enforced policy');
   } finally {
     await server.stop();
   }
 });
 
-test('a broader report-only CSP is present for the directives not yet safe to enforce', async () => {
+test('the formerly report-only directives are ENFORCED, not merely reported (#219)', async () => {
   const bus = createBus({ historySize: 50 });
   const server = createServer(baseDeps(bus));
   await server.ready;
   const { port } = server.httpServer.address();
   try {
     const res = await httpGet(port, '/');
-    const cspRO = res.headers['content-security-policy-report-only'];
-    assert.ok(cspRO, 'expected a Content-Security-Policy-Report-Only header');
-    assert.match(cspRO, /script-src 'self' 'wasm-unsafe-eval'/, 'script-src should be strict — no eval/inline exists in the HUD');
-    assert.match(cspRO, /style-src[^;]*'unsafe-inline'/, 'style-src must stay report-only until cssText usage is reworked');
-    assert.match(cspRO, /frame-src https: http:/, 'frame-src must stay wide open — open_web embeds arbitrary URLs');
+    const csp = res.headers['content-security-policy'];
+    assert.match(csp, /script-src 'self' 'wasm-unsafe-eval'/, 'script-src is enforced — no eval/inline exists in the HUD');
+    assert.match(csp, /style-src[^;]*'unsafe-inline'/, 'style-src stays unsafe-inline (conversation.js cssText) and is now enforced');
+    assert.match(csp, /frame-src https: http:/, 'frame-src stays wide for open_web embeds and is now enforced');
   } finally {
     await server.stop();
   }
@@ -91,7 +101,7 @@ test('the CSP applies to /api responses too, not just the static HTML shell', as
   try {
     const res = await httpGet(port, '/api/status');
     assert.ok(res.headers['content-security-policy']);
-    assert.ok(res.headers['content-security-policy-report-only']);
+    assert.match(res.headers['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/);
   } finally {
     await server.stop();
   }

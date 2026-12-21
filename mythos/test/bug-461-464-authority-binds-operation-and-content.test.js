@@ -60,6 +60,19 @@ describe('F01 — a prohibition is never a request', () => {
     }
   });
 
+  it('(a2b) hyphenated double/right-click prohibitions and "stop double-clicking" hold the pointer acts', () => {
+    for (const [s, tool] of [["Please don't double-click the icon.", 'cua_double_click'], ['Please do not double-click the icon.', 'desktop_click'],
+      ['Please never double-click the icon.', 'cua_double_click'], ["Please don't right-click the file.", 'cua_right_click'],
+      ['Please stop double-clicking things.', 'cua_double_click'], ['Never double-click that.', 'ui_click'],
+      ['Please don\'t ever, under any circumstances, double-click it.', 'cua_double_click']]) {
+      assert.equal(trusted(s, tool, { pid: 1 }).reason, 'operator-prohibited', s);
+    }
+    // ADJACENT: "don't forget to double-click" is not a prohibition, and a plain
+    // double-click request still proceeds.
+    assert.equal(authority.prohibits("Don't forget to double-click the file", 'cua_double_click'), false);
+    assert.equal(trusted('Can you double-click the file please', 'cua_double_click', { pid: 1 }).proceed, true);
+  });
+
   it('(a3) denial wins over a nearby "please" and a new request: a mixed sentence asks', () => {
     assert.equal(trusted('Don\'t click that one, click the other one please', 'browser_click').reason, 'operator-prohibited');
     assert.equal(trusted('My note says "do not press enter" but can you press escape', 'browser_press_key', { key: 'Escape' }).reason,

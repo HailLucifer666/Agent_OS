@@ -49,6 +49,16 @@ function isIncluded(filterFn, absPath) {
   return filterFn(absPath, stat);
 }
 
+// For the gitignored/per-machine fixtures below: electron-builder's filter reads
+// only stat.isDirectory() (and optional moduleFullFilePath) to match patterns,
+// so a synthetic regular-file stat exercises the REAL FileMatcher without
+// materialising a model weight or requiring the fixture to exist on this
+// checkout. This is how the three fixture-dependent skips were removed (#213):
+// a fresh clone/CI now runs the licensing exclusions instead of skipping them.
+function isIncludedAsFile(filterFn, absPath) {
+  return filterFn(absPath, { isDirectory: () => false });
+}
+
 // One fixture below is NOT merely gitignored-but-present — it is fetched on
 // first use INTO node_modules (kokoro-js downloads its weights the first time
 // TTS runs), so a checkout that has never spoken has no such file and the
@@ -92,35 +102,37 @@ test('build.files excludes the edge-tts server script (LGPLv3 BYO boundary)', ()
     'mythos/services/edge-tts-server.py must be excluded from the installer');
 });
 
-test('build.files excludes the vendored edge-tts LGPLv3 package under mythos/.venv', (t) => {
+test('build.files excludes the vendored edge-tts LGPLv3 package under mythos/.venv', () => {
   const target = path.join(REPO_ROOT, 'mythos', '.venv', 'Lib', 'site-packages', 'edge_tts', '__init__.py');
-  // edge-tts is BYO (LGPLv3, never vendored — see THIRD_PARTY_NOTICES.md): a
-  // machine that has not installed it into a .venv cannot exercise this
-  // assertion honestly. Skip, don't fake the fixture — same discipline as the
-  // deliberate non-generalisation of withStandInIfAbsent to model weights, and
-  // the sensors-file.test.js honest-skip precedent. (The operator's main
-  // machine, which runs edge-tts, still executes it for real.)
-  if (!fs.existsSync(target)) return t.skip('fixture absent: edge-tts is not installed under mythos/.venv on this machine');
+  // edge-tts is BYO (LGPLv3, never vendored — see THIRD_PARTY_NOTICES.md).
+  // The path may not exist on a fresh clone; the real matcher only needs the
+  // relative path and a regular-file stat, so this assertion no longer skips.
   const { files } = loadBuildConfig();
   const filterFn = buildRealFilter(files);
-  assert.equal(isIncluded(filterFn, target), false,
+  assert.equal(isIncludedAsFile(filterFn, target), false,
     'the installed edge_tts LGPLv3 package under mythos/.venv must never be packaged');
 });
 
-test('build.files excludes the openWakeWord CC BY-NC-SA pretrained weights', (t) => {
+test('build.files excludes the openWakeWord CC BY-NC-SA pretrained weights', () => {
   const target = path.join(REPO_ROOT, 'mythos', 'ui', 'public', 'models', 'wakeword', 'hey_jarvis_v0.1.onnx');
-  // The weights are gitignored and fetched per-machine (scripts/setup-wakeword.js),
-  // so a fresh clone or CI runner doesn't have them — this used to HARD-FAIL on
-  // existsSync there while passing on every machine that had ever fetched the
-  // models (the BUG-258/259 environment-dependence class; CI red 2026-08-13..16).
-  // Skip, don't fake the fixture — same discipline as the edge-tts .venv test
-  // above and the wakeword rename-race rule: faking model state is how weights
-  // get destroyed. Machines that ran the setup script still run the real check.
-  if (!fs.existsSync(target)) return t.skip('fixture absent: openWakeWord weights not fetched on this machine (scripts/setup-wakeword.js)');
+  // The weights are gitignored and fetched per-machine (scripts/setup-wakeword.js);
+  // no fixture is created or faked — the real matcher is given the path and a
+  // regular-file stat, so the licensing exclusion is checked on every checkout.
   const { files } = loadBuildConfig();
   const filterFn = buildRealFilter(files);
-  assert.equal(isIncluded(filterFn, target), false,
+  assert.equal(isIncludedAsFile(filterFn, target), false,
     'openWakeWord .onnx weights (CC BY-NC-SA, non-commercial) must never be packaged');
+});
+
+test('synthetic regular-file stat agrees with the real fs stat on existing files', () => {
+  const { files } = loadBuildConfig();
+  const filterFn = buildRealFilter(files);
+  const included = path.join(REPO_ROOT, 'mythos', 'src', 'main.js');
+  const excluded = path.join(REPO_ROOT, 'mythos', 'services', 'edge-tts-server.py');
+  assert.equal(isIncluded(filterFn, included), isIncludedAsFile(filterFn, included));
+  assert.equal(isIncluded(filterFn, excluded), isIncludedAsFile(filterFn, excluded));
+  assert.equal(isIncludedAsFile(filterFn, included), true);
+  assert.equal(isIncludedAsFile(filterFn, excluded), false);
 });
 
 // The exclusion above is the distribution half of step-6.5's wake-word
@@ -198,17 +210,14 @@ test('build.files ships gesture_recognizer.task — licence hold lifted by expli
     'gesture_recognizer.task must ship in the installer per the 2026-08-12 repo-owner decision to accept the unverified-licence risk');
 });
 
-test('build.files excludes the Silero VAD weights (gitignored, but present on disk)', (t) => {
+test('build.files excludes the Silero VAD weights (gitignored, but present on disk)', () => {
   const target = path.join(REPO_ROOT, 'mythos', 'ui', 'public', 'models', 'silero', 'silero_vad.onnx');
-  // The weights are fetched per-machine by scripts/setup-silero.js; a checkout
-  // that has never run it has no such file. Skip honestly rather than
-  // materialising a fake weight here — faking model state is exactly the trap
-  // CLAUDE.md's wakeword rename-race entry documents. The operator's machine,
-  // where the weights exist, still runs this assertion for real.
-  if (!fs.existsSync(target)) return t.skip('fixture absent: Silero VAD weights not fetched on this machine (scripts/setup-silero.js)');
+  // Fetched per-machine by scripts/setup-silero.js; the real matcher is exercised
+  // with a regular-file stat so no fixture is created and the exclusion is
+  // checked on fresh checkouts too.
   const { files } = loadBuildConfig();
   const filterFn = buildRealFilter(files);
-  assert.equal(isIncluded(filterFn, target), false,
+  assert.equal(isIncludedAsFile(filterFn, target), false,
     'silero_vad.onnx is fetched per-machine by scripts/setup-silero.js and must not be redistributed');
 });
 

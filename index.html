@@ -343,43 +343,43 @@
 
 <script type="application/json" id="map-data">
 {
-  "generated": "2026-10-06",
+  "generated": "2026-12-22",
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
-      "value": 8509,
+      "value": 9877,
       "label": "tests",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
-      "measuredAt": "2026-10-05"
+      "measuredAt": "2026-12-21"
     },
     "fail": {
       "value": 0,
       "label": "tests fail",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
-      "measuredAt": "2026-10-05"
+      "measuredAt": "2026-12-21"
     },
     "withheld": {
       "value": 61,
       "label": "withheld from voice",
       "tone": "warn",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-10-06"
+      "measuredAt": "2026-12-22"
     },
     "registered": {
-      "value": 189,
+      "value": 201,
       "label": "registered tools",
       "tone": "ok",
       "source": "computeEffectorTools()",
-      "measuredAt": "2026-10-06"
+      "measuredAt": "2026-12-22"
     },
     "voiceReachable": {
-      "value": 128,
+      "value": 140,
       "label": "reachable by voice",
       "tone": "ok",
       "source": "live-tools.js DEFAULT_ALLOWLIST",
-      "measuredAt": "2026-10-06"
+      "measuredAt": "2026-12-22"
     },
     "untriaged": {
       "value": 1,
@@ -465,8 +465,8 @@
       "tools": [
         "think_deeply"
       ],
-      "ok": 83,
-      "f": 30,
+      "ok": 6,
+      "f": 0,
       "note": "LIVE 2026-09-25: fallback worked: NIM on cooldown, then Groq on the third attempt. It was overused: called for \"you said good evening\", and the operator's \"don't use think_deeply\" preference is outside the Live facts tail (BUG-472). Deep reasoning. Both 'failures' are the new rate-limit refusing correctly after it was reached ten times in one conversation.",
       "ev": "\"Deep reasoning was used 8s ago and is rate-limited for another 53s. Nothing is wrong. Answer this yourself now.\"  (BUG-287, shipped 2026-08-20 23:27, observed working in the final session)"
     },
@@ -488,7 +488,7 @@
       "tools": [
         "self_capabilities"
       ],
-      "ok": 23,
+      "ok": 2,
       "f": 0,
       "note": "Honest self-description. Reachable from voice and never failed.",
       "ev": "17 ok / 0 fail"
@@ -533,7 +533,7 @@
       "tools": [
         "remember"
       ],
-      "ok": 61,
+      "ok": 2,
       "f": 0,
       "note": "LIVE 2026-09-25: the consent lock held an unasked save (not-requested). But MYTHOS never read the text back, so a standing instruction the operator wanted kept was cancelled, after it had said \"I'll keep that in mind\" (BUG-464 residual). Durable fact writes. Never failed once across 29 vault days.",
       "ev": "48 ok / 0 fail"
@@ -545,7 +545,7 @@
       "tools": [
         "recall_memory"
       ],
-      "ok": 58,
+      "ok": 2,
       "f": 0,
       "note": "Retrieval into the prompt. Never failed.",
       "ev": "45 ok / 0 fail"
@@ -560,8 +560,8 @@
         "note_search",
         "write_note"
       ],
-      "ok": 14,
-      "f": 4,
+      "ok": 0,
+      "f": 0,
       "note": "note_take and note_read against the Obsidian-style vault. Small sample, clean.",
       "ev": "note_take 3 ok / 0 fail, note_read 1 ok / 0 fail"
     },
@@ -572,7 +572,7 @@
       "tools": [
         "capture_idea"
       ],
-      "ok": 10,
+      "ok": 0,
       "f": 0,
       "note": "Idea capture into the vault.",
       "ev": "10 ok / 0 fail"
@@ -584,8 +584,8 @@
       "tools": [
         "forget_fact"
       ],
-      "ok": 1,
-      "f": 2,
+      "ok": 0,
+      "f": 0,
       "note": "Every attempt to remove a stored fact failed.",
       "ev": "0 ok / 2 fail"
     },
@@ -626,7 +626,7 @@
       ],
       "note": "LIVE 2026-09-25: log_incident recorded the operator's report of the false tab-close retraction on the first call. Logging is perfect. The backlog it produces is not being drained.",
       "ev": "log_incident 155 ok / 0 fail  --  but 72 incidents are OPEN",
-      "ok": 231,
+      "ok": 25,
       "f": 0
     },
     {
@@ -637,8 +637,8 @@
         "camera_look",
         "camera_on"
       ],
-      "ok": 49,
-      "f": 3,
+      "ok": 0,
+      "f": 0,
       "note": "The single best capability in the system. Identified ten objects in a row without a miss.",
       "ev": "12 ok / 0 fail on 08-20 (mouse, earbuds case, Goku, Vader, Grogu, Batmobile, Naruto, phone, spinner, CD)\nOperator, verbatim: \"the camera works flawless.\""
     },
@@ -649,8 +649,8 @@
       "tools": [
         "screen_look"
       ],
-      "ok": 85,
-      "f": 14,
+      "ok": 7,
+      "f": 0,
       "note": "LIVE 2026-09-25: found the requested video every time, in 3.5 to 4.6 s. All 6 results still arrived as injected text (it is on SLOW_TOOLS) and cut MYTHOS mid-sentence (BUG-457 residual). Vision over the screen. GREEN WITH CAVEAT: every recorded failure is historical and 26 consecutive calls have succeeded. The caveat is the free-tier daily cap.",
       "ev": "RE-MEASURED 2026-08-27 (Track D-3) against the live vault: 52 ok / 11 fail, not 49/11 -- and ALL ELEVEN FAILURES FALL BETWEEN 2026-08-06 AND 2026-08-18. Newest failure 2026-08-18T11:38:48; newest success 2026-08-24T20:12:01. Since 2026-08-19 there have been 26 look calls (screen_look + camera_look) across five separate days with 26 ok and 0 fail. Cause of the historical failures and why they stopped: B1 (2026-08-14) fixed two things -- an attempt hitting its own per-attempt timeout now feeds the cooldown decision (it previously matched none of the 429/5xx/network arms), and per-(provider,model) breakers escalate with x2 backoff so an all-day outage is skipped for minutes rather than re-paid every few minutes. The vision lane head is now google/gemini-3.5-flash-lite with NIM demoted to position 3; the 8s-per-look precedent the work order cites was NIM at position 0. Caveat, per the no-spend decision: google free tier caps at 10/day, so a heavy day still falls through to mistral."
     },
@@ -661,8 +661,8 @@
       "tools": [
         "screen_read_text"
       ],
-      "ok": 47,
-      "f": 2,
+      "ok": 3,
+      "f": 0,
       "note": "OCR of the screen. Used to verify page loads the browser could not confirm.",
       "ev": "21 ok / 1 fail"
     },
@@ -673,8 +673,8 @@
       "tools": [
         "capture_screenshot"
       ],
-      "ok": 29,
-      "f": 0,
+      "ok": 1,
+      "f": 2,
       "note": "Never failed.",
       "ev": "18 ok / 0 fail"
     },
@@ -685,8 +685,8 @@
       "tools": [
         "see_and_click"
       ],
-      "ok": 4,
-      "f": 18,
+      "ok": 0,
+      "f": 0,
       "note": "LIVE 2026-09-25: could not find \"Tyga, Ariana Grande – Zoom Zoom\" seconds after screen_look read it. An en dash in the vision answer is the likely text mismatch (BUG-471). Find a named thing on screen and click it. Cannot locate elements; the text it reads back is fragmented.",
       "ev": "1 ok / 5 fail over the last three days.\n\"I cannot see 'Video call' on screen. What I can read: MYTHOS | File Edit View | Window | WhatsApp | VOICE | unavailable | 21:12 ...\""
     },
@@ -776,7 +776,7 @@
       ],
       "note": "LIVE 2026-09-25: the 09-24 misfire is fixed (f7620761). One live call at 02:15:32 returned the unheard tail of the answer the room heard last, not an older one. Whether the model reaches for it on \"go on\" is still thin evidence. After a barge-in and \"go ahead\", returns the part of the answer the room did not hear, once. Read-only.",
       "ev": "LIVE 2026-09-24: it misfired. Called on \"hold on\" (transcribed as French), it returned the unheard end of an OLDER answer, because the interrupted answer produced no report and nothing discarded the older one; MYTHOS then said \"Notepad should still be open\". When Gemini itself cuts a turn, the model resumed correctly without the tool. Repair direction: a remainder belongs to the latest answer or is discarded, and the tool serves only HUD-side cuts (BUG-447).",
-      "ok": 3,
+      "ok": 0,
       "f": 0
     },
     {
@@ -786,8 +786,8 @@
       "tools": [
         "list_windows"
       ],
-      "ok": 133,
-      "f": 1,
+      "ok": 10,
+      "f": 0,
       "note": "Window enumeration. The recovery step every other desktop tool points at.",
       "ev": "88 ok / 1 fail"
     },
@@ -798,8 +798,8 @@
       "tools": [
         "launch_app"
       ],
-      "ok": 97,
-      "f": 13,
+      "ok": 14,
+      "f": 2,
       "note": "Opens applications and resolves the real windowed process, not the activation stub.",
       "ev": "14 ok / 0 fail over the last three days"
     },
@@ -810,8 +810,8 @@
       "tools": [
         "focus_window"
       ],
-      "ok": 43,
-      "f": 8,
+      "ok": 4,
+      "f": 4,
       "note": "DISPOSITION CLOSED 2026-08-28, and it stays warn on purpose: the escalation ladder is exhausted, Windows refuses deliberately, and no fourth rung may be added. Every failure now names a recovery.",
       "ev": "DISPOSITION 2026-08-28 (Track C-2, BUG-385). THE PREVIOUS NOTE HERE WAS WRONG ABOUT ITS OWN EVIDENCE. It read \"Five of six failures are stale PIDs it created itself. One is a genuine OS refusal.\" Re-derived from the union of both vault roots, the six failures are THREE classes, not two: 3 stale pid (\"Cannot focus PID 18832: ... That pid no longer exists, so nothing was focused. Call list_windows again\"), 2 no-main-window (\"Process 4420 has no main window.\"), 1 foreground-lock (\"...blocked by the OS foreground-lock; tried thread-attach, lock-timeout override and minimize/restore\"). Two corrections: the count is 3/2/1, and \"stale PIDs it created itself\" is false for at least one — the model asked to focus PID 1, which focus_window never handed out. THE DISPOSITION: the ladder (thread-attach, then a foreground-lock-timeout override that is restored in a finally so it never leaks a machine-wide setting, then minimize/restore) is exhausted. Root CLAUDE.md records that the question of whether the denial reproduces in real voice-driven use was CLOSED on 2026-08-17 and the answer is yes; the alternatives are unreliable or user-hostile. A test now asserts the ladder has EXACTLY three rungs, that the refusal names all three, and that the saved timeout is restored inside a finally. ONE REAL GAP FIXED: of the three failure classes, no-main-window was the only one that told the caller nothing to do next, so the model retries the same pid. It now names list_windows, for the same reason the stale-pid failure does — list_windows enumerates WINDOWED processes, so a pid missing from it settles the question. STAYS WARN because it genuinely fails sometimes, for a reason nobody can fix; the failures are honest, not absent."
     },
@@ -822,8 +822,8 @@
       "tools": [
         "ui_type"
       ],
-      "ok": 50,
-      "f": 15,
+      "ok": 9,
+      "f": 0,
       "note": "Types into a window, reads the text back, and correctly reports when it did not land. The reporting is honest; the typing is 75%.",
       "ev": "{\"mechanism\":\"sendinput-unicode\",\"typedIntoPid\":29972,\"readBack\":\"mismatch\",\"caretSameApp\":true,\"focusedProcess\":\"chrome\"}"
     },
@@ -834,8 +834,8 @@
       "tools": [
         "send_key"
       ],
-      "ok": 41,
-      "f": 16,
+      "ok": 1,
+      "f": 0,
       "note": "Some failures are the safety guard working. Others are all four delivery mechanisms exhausted.",
       "ev": "\"tried sendinput-vk, wm-key-post, uia-invoke-focused, wm-char-post and the focused control is unchanged.\"\n\"Refusing to press Enter in WhatsApp.Root: nothing has been verifiably typed into it this session.\""
     },
@@ -849,10 +849,12 @@
         "click_at",
         "right_click_at",
         "drag",
-        "scroll_at"
+        "scroll_at",
+        "desktop_controls",
+        "desktop_click"
       ],
-      "ok": 23,
-      "f": 9,
+      "ok": 2,
+      "f": 1,
       "note": "LIVE 2026-09-25: click_at was delivered three times and honestly reported unverified; it landed on title text, not the video. Each carried a descriptive expect (\"Video starts playing\") that can never verify (BUG-471). OPEN after 2026-08-27 triage. Needs a MEASURED desktop run against a fixed target script, not a code change. 10 calls is too small to mean anything.",
       "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED, and the work order says why: \"needs a MEASURED run against a fixed target script, not a code change. The ladder went 2 rungs to 5 on 08-20 and 10 calls is too small to mean anything.\" Measured: 5 ok / 5 fail across 4 distinct failure reasons, newest failure 2026-08-01 — nearly a month old, and 10 calls total. A 50% rate over 10 samples has a confidence interval wide enough to contain almost anything, so both \"it is broken\" and \"it is fine\" are unsupported. Any code change here would be tuning against noise. Needs the operator at a desktop with a fixed target script; the harness in scripts/verify-dark-nodes.js deliberately does not attempt it, because clicking real windows is not something a test run should do unattended."
     },
@@ -863,8 +865,8 @@
       "tools": [
         "close_window"
       ],
-      "ok": 31,
-      "f": 3,
+      "ok": 4,
+      "f": 0,
       "note": "Closes windows including hosted dialogs after the 08-20 fix.",
       "ev": "26 ok / 1 fail. The one failure names the confirmation prompt holding it open."
     },
@@ -877,8 +879,8 @@
         "move_window",
         "show_desktop"
       ],
-      "ok": 25,
-      "f": 1,
+      "ok": 3,
+      "f": 0,
       "note": "Tiling and restore. Never failed.",
       "ev": "14 ok / 0 fail"
     },
@@ -889,8 +891,8 @@
       "tools": [
         "open_folder"
       ],
-      "ok": 19,
-      "f": 9,
+      "ok": 3,
+      "f": 6,
       "note": "Opens folders. Rejects a file path instead of revealing the file - fixed 08-20, not live-verified.",
       "ev": "\"That is a file, not a folder: ...capabilities.txt. Use open_artifact for files.\"\nBUG-283/284 fixed 2026-08-20 21:16 -- NOT live-verified."
     },
@@ -903,8 +905,8 @@
       ],
       "note": "open_file, sandboxed with an execute-extension denylist and a findWindowByTitle read-back. CLOSED 2026-08-27: the node claimed no working path existed; one has since 2026-08-21.",
       "ev": "DISPOSITION 2026-08-27 (Track B, BUG-384), and the plan already said so: its corrections section records \"B5 ('no effector can open a file') is STALE — open_file exists in from-computer.js with a resolveSandboxed() guard, an execute-extension denylist, an honest failure when the desktop shell is absent, and a findWindowByTitle read-back oracle. It was written 2026-08-21, AFTER the operator sessions the plan cites.\" The map had not caught up. Audit evidence, both rows from 2026-08-21: the one failure is \"File not found: ...\\Desktop\\Parmesan garlic bread recipe.txt\", an honest not-found for a file that does not exist, and the one success carries unverified:true with the caveat \"whether the associated application actually rendered it\" — which is the evidence contract working, not a defect. A capability with one honest refusal and one honest success is not a `fail`.",
-      "ok": 5,
-      "f": 2
+      "ok": 0,
+      "f": 0
     },
     {
       "c": "desk",
@@ -913,8 +915,8 @@
       "tools": [
         "list_folder"
       ],
-      "ok": 5,
-      "f": 2,
+      "ok": 0,
+      "f": 1,
       "note": "Directory listing. Works; the two failures are the sandbox correctly refusing a path outside the allowed roots.",
       "ev": "CORRECTED 2026-08-27 (BUG-378) against the live vault: 3 ok / 2 fail, not 0 ok / 2 fail. The 3 ok rows are NEWER than the failures (actor voice-live, 2026-08-23 and 2026-08-24). Both failures carry a fully readable reason and were never an error-shape defect: aud-08f29369581a names the rejected path (another user's desktop, elided here because AD-7 forbids a drive-letter path literal in a tracked file) and reads \"... is outside the folders I can access. I'm limited to: ...\" -- a correct refusal, locked by test/bug-018-list-folder-sandbox.test.js (4/4) and effector-evidence-honesty.test.js:218."
     },
@@ -926,7 +928,7 @@
         "run_command"
       ],
       "ok": 0,
-      "f": 1,
+      "f": 3,
       "note": "Shell execution. Not broken -- fail-closed by design, because RUN_COMMAND_ALLOWLIST is unset. Never successfully exercised, so not green.",
       "ev": "CORRECTED 2026-08-27 (BUG-378). The \"[object Object]\" was a PRE-FIX record from 2026-07-29, already fixed by P2-12 on 2026-08-13 -- the map was showing two-week-old data as a current defect, and it is the same row dispatch-action.js's own comment cites. Re-run live through the real effector and dispatcher with the exact args from aud-549dc3fe1c3c (run_command hermes --version): reason is now \"run_command disabled - set RUN_COMMAND_ALLOWLIST\". Both RUN_COMMAND_ALLOWLIST lines are commented out in mythos/.env, so an empty allowlist denies every command -- the documented fail-closed default. The original failure is unreproducible: the hermes binary it probed has since been updated to v0.20.0/2026.8.3 and the program was deleted from the repo on 2026-08-22."
     },
@@ -946,8 +948,8 @@
       ],
       "note": "create_folder, move_file, copy_file, rename_file, delete_file, read_file, list_folder, open_folder. EXERCISED 2026-08-27: 7 of 8 verified against the real filesystem.",
       "ev": "MEASURED 2026-08-27 (BUG-382 / Track D-5) by scripts/verify-dark-nodes.js --group=fileops, in a real temp sandbox, with the FILESYSTEM as the oracle rather than each tool's own ok flag: create_folder (directory exists on disk), copy_file (copy present with identical bytes), rename_file (old name gone, new name present), move_file (file at destination), read_file (returned the real bytes), list_folder (listed the sandbox), delete_file (file removed from disk) — 7 pass, 0 fail. open_folder is a DISPOSITION: it needs a desktop shell, and running it would pop a real Explorer window on the operator's screen rather than measure anything. This node was dark because nobody had ever called these tools, not because they were broken.",
-      "ok": 9,
-      "f": 6
+      "ok": 0,
+      "f": 3
     },
     {
       "c": "web",
@@ -956,8 +958,8 @@
       "tools": [
         "web_search"
       ],
-      "ok": 193,
-      "f": 13,
+      "ok": 21,
+      "f": 1,
       "note": "Still warn on main, but for a different reason than in this audit. It is no longer 'only Wikipedia': exa-mcp answers again, and a second keyless provider plus an escalating per-provider cooldown are now merged to main. The remaining risk is quota, not deadness - two free tiers of ~150 and ~100 calls a day, both vendor claims since neither endpoint publishes a rate-limit header.",
       "ev": "Measured 2026-08-26 through the shipping module: exa-mcp median 1634ms, you-mcp median 2621ms, 3 of 3 queries each answered. ddg-html is alive again too - 4 of 5 queries in ~1s, and its miss failed in 73ms rather than a 10s timeout - so it is intermittent, not dead as recorded here. Fix is MERGED to main as of 2026-08-26 (PR #26, merge 2c0a4e9). (BUG-361, BUG-365)"
     },
@@ -968,8 +970,8 @@
       "tools": [
         "open_web"
       ],
-      "ok": 179,
-      "f": 37,
+      "ok": 57,
+      "f": 3,
       "note": "Renders search, weather, flight and YouTube cards. 17 distinct failure strings, now all typed with a machine-readable code. Five YouTube URL shapes were unreadable and now parse.",
       "ev": "RE-MEASURED 2026-08-27 (BUG-381 / Track D-4) against the live vault: 135 ok / 25 fail, not 131/19 -- the map was stale AND under-counted the failures. 17 distinct failure strings, not twelve. Grouped by real cause: 9 correct refusals of a malformed call (no url / no type / no query), 10 where upstream genuinely returned nothing, 3 \"could not extract a YouTube video ID\", 3 provider fetch failures. So D-4's named cause is the SMALLEST of the four, but it was real: the extractor regex knew four YouTube URL shapes and missed five. Measured -- MISS on youtube.com/live/ID (a livestream, and the failing queries included \"CNN live news\", \"CNN news dashboard\" and \"today's news\"), MISS on watch?app=desktop&v=ID and watch?feature=share&v=ID (v had to be the FIRST query param, which a share sheet and a mobile redirect both break), MISS on youtube-nocookie.com/embed/ and on the legacy /v/ path. All five now read, extracted to util/youtube-id.js with a host guard so an unrelated URL containing an 11-char path segment cannot yield a fake id. Second half of D-4 also done: all 22 failure sites in the open_web handler now carry a typed `code` (bad-request / no-results / unplayable-results / provider-error, one per measured cause group) beside the unchanged prose, so a caller can finally branch. STILL WARN, not green: the extractor is unit-verified over the real URL shapes but no live search has been driven through it, and 84% (135/160) is not a green number even when most of the remainder is correct refusal."
     },
@@ -1010,8 +1012,8 @@
         "browser_launch_debug",
         "browser_switch"
       ],
-      "ok": 339,
-      "f": 49,
+      "ok": 7,
+      "f": 7,
       "note": "LIVE 2026-09-25: browser_launch_debug, browser_navigate (YouTube) and browser_tabs close worked. browser_snapshot refused with \"A desktop-owned task is required for extension browser control\" while the debug browser was attached over CDP. Golden path BROKEN 2026-09-23 (BUG-445): only the FIRST result on a page can be selected. Launch, navigate and \"play the first video\" work; \"play the third video\" cannot.",
       "ev": "MEASURED 2026-09-23 (attended run). truncateForModel() cuts every tool result to 4,000 chars before the Live model sees it; a YouTube snapshot is ~8,650 and the header spends ~3,400, so across four snapshots only video 1 (at ~3,300) was inside the cut and videos 2-6 sat at 4,100-7,900. The model guessed references (f5e1557 against the real f5e1558; f5e1537 and f5e1718 never existed), played the wrong video, and 5 of 13 browser_click calls failed. Same class as BUG-397 on the desktop path. Earlier note (2026-08-27 D-6): browser_launch_debug is sound; on 2026-09-23 the model launched it itself when the port was unreachable."
     },
@@ -1022,8 +1024,8 @@
       "tools": [
         "web_fetch"
       ],
-      "ok": 8,
-      "f": 2,
+      "ok": 2,
+      "f": 0,
       "note": "Fetches and reads a page. Small sample, clean, and the SSRF guard was hardened on 08-20.",
       "ev": "6 ok / 0 fail"
     },
@@ -1036,7 +1038,7 @@
       ],
       "note": "browser_check_captcha. DISPOSITION CLOSED 2026-08-28: refusing is the correct behaviour and was already right. The DETECTOR was wrong in both directions and is fixed.",
       "ev": "DISPOSITION 2026-08-28 (Track C-1, BUG-385). The node was labelled fail, and that described an EPISODE — a Google CAPTCHA ending a browsing run — not a broken capability. The tool works: 1 recorded call, 1 ok, 0 fail, and it deliberately returns ok even when blocked, with the code saying why: \"blocked, not failed: nothing went wrong, we have simply reached the line this system does not cross\". The handover wording, the tier and a source assertion that no solver service is ever added were all already pinned by browser-obstacles.test.js. That is a complete disposition and it predates this ticket. WHAT WAS NOT RIGHT was what counts as a challenge. CAPTCHA_MARKERS carried bare `cloudflare` and bare `security check`, and looksLikeCaptcha is fed the aria tree PLUS page.url(). Measured against the real function: 6 of 6 ordinary pages flagged — developers.cloudflare.com, a footer reading \"Performance and security by Cloudflare\", a news article about a Cloudflare outage, cloudflarestatus.com, Google account Security Checkup, and a bank help page saying \"we run a security check on every login\". The same run MISSED \"Verifying you are human\" (the marker was \"verify you are human\" and includes() is a substring test), \"Checking your browser before accessing\", the cdn-cgi/challenge-platform path, and \"Press and hold to confirm you are a human\". So the two broad markers did the OPPOSITE of their job: they fired on the brand name, which is on a large fraction of the web, and missed the challenge. This was not cosmetic — browser_snapshot runs the same matcher on EVERY snapshot and attaches \"Do NOT try to solve or bypass it — ask the operator to complete it in the browser window\", so on any Cloudflare-fronted page the model stopped browsing to ask for a challenge that was not there. FIXED mostly by removal: a vendor name is not a marker. Now 0 false positives on 7 ordinary controls and 0 false negatives on 9 challenge shapes, 7 mutations all caught. The safety boundary did not move and could not have: \"never solve or bypass\" is structural (no solver exists, a source assertion keeps it so), and detection quality sits above that boundary.",
-      "ok": 1,
+      "ok": 0,
       "f": 0
     },
     {
@@ -1047,8 +1049,8 @@
         "gmail_unread",
         "gmail_read"
       ],
-      "ok": 101,
-      "f": 140,
+      "ok": 0,
+      "f": 0,
       "note": "LIVE 2026-09-25: still red: the refresh token is expired. The spoken explanation is now one plain sentence, and the steps show in the HUD Anomalies list. gmail_unread, gmail_read. STILL RED, and now provably so: the Google grant is dead. One operator command fixes it — `node mythos/scripts/google-auth.js`.",
       "ev": "LIVE-VERIFIED 2026-08-28 (Track A, BUG-387) — the first time this node has been checked against the provider rather than against its own history. `node mythos/scripts/verify-google-grant.js` reports INVALID: the refresh token minted no access token and Gmail refused. The real effector agrees, which is the two-routes-one-answer cross-check: calling gmail_unread through the registered tool returns \"invalid_grant: Token has been expired or revoked.\" So this row is correct and stays red. THE CODE AROUND IT IS NOT AT FAULT, measured rather than assumed: from-gmail classifies invalid_grant as TERMINAL and its remedy text names the literal command plus the 7-day Testing-publishing-status trap; hub.js latches the terminal result per tool so the provider is not hammered — the 88 recorded failures fall into 60 bursts, nearly all of size ONE, i.e. one attempt per process rather than a retry storm; gmail-sensor raises health.anomaly with needsOperator:true; and explainer.js speaks the whole remedy aloud, verbatim, including `node scripts/google-auth.js`. Nine test files already cover that chain, two of them asserting the SPOKEN text contains the command. WHAT WAS ACTUALLY BROKEN was the one thing an operator would check: `doctor` reported \"OK Gmail / Calendar sensors — configured\" for three weeks while all of the above was failing, because it tests that three strings are PRESENT in .env and presence is not validity. Fixed under BUG-387: doctor now says validity is unchecked and names the verifier. A CORRECTION worth recording: from the episodic `summary` field it looked as though MYTHOS had announced this nine times over eight days and never said what to do — that was WRONG, `summary` truncates at ~100 characters and `detail.text` carries the full remedy. Only the 2026-08-18 utterance is genuinely deficient and it predates the BUG-273 C2 / BUG-278 fixes that repaired exactly it. NEEDS THE OPERATOR: run `node mythos/scripts/google-auth.js`, put the new GOOGLE_REFRESH_TOKEN in mythos/.env, then confirm with `node mythos/scripts/verify-google-grant.js` — which is the point of the new script, since before it there was no way to tell whether the three minutes had worked."
     },
@@ -1060,8 +1062,8 @@
         "gmail_send",
         "gmail_draft"
       ],
-      "ok": 2,
-      "f": 1,
+      "ok": 0,
+      "f": 0,
       "note": "Blocked behind the same dead token.",
       "ev": "2 ok / 1 fail"
     },
@@ -1072,8 +1074,8 @@
       "tools": [
         "whatsapp_send"
       ],
-      "ok": 19,
-      "f": 36,
+      "ok": 0,
+      "f": 0,
       "note": "Opens the right chat, then cannot identify the window to type into. The message is not sent, and it says so.",
       "ev": "0 ok / 4 fail over the last three days.\n\"WhatsApp opened the chat with mom (+91...), but I could not identify its window, so I cannot type into it safely. The message is NOT sent.\""
     },
@@ -1086,8 +1088,8 @@
         "whatsapp_contact_save",
         "whatsapp_contact_delete"
       ],
-      "ok": 39,
-      "f": 1,
+      "ok": 0,
+      "f": 0,
       "note": "Resolves a contact name to a number. CLOSED 2026-08-27: 29 ok / 0 fail, and the never-auto-send-to-a-fuzzy-match property already holds by construction.",
       "ev": "DISPOSITION 2026-08-27 (Track D-6). Measured: 29 ok / 0 fail — it has NEVER failed, so D-6's ask (\"normalise case/diacritics/spacing, suggest top candidate with confirm. NEVER auto-send to a fuzzy match\") is a hardening request against a perfect record rather than a bug report. The safety half already holds and is deliberate: from-whatsapp.js resolves near-misses with levenshtein and produces a fuzzyNote — \"closest match to X is saved contact Y\" — which is a NOTE handed back for confirmation, never a send. The code says so explicitly, contrasting itself with semantic.forget()'s fuzzy pass \"which DELETES on a single candidate\". Normalising diacritics further would be an improvement to a tool with no recorded failure, which is not what this campaign is for."
     },
@@ -1099,7 +1101,7 @@
         "app_reply"
       ],
       "ok": 0,
-      "f": 4,
+      "f": 0,
       "note": "Reply into whatever conversation is on screen. Never succeeded.",
       "ev": "0 ok / 3 fail -- \"whatsapp is not open, so there is no conversation to reply to.\""
     },
@@ -1124,8 +1126,8 @@
         "spotify_next",
         "spotify_previous"
       ],
-      "ok": 119,
-      "f": 5,
+      "ok": 5,
+      "f": 6,
       "note": "Plays a named track by driving the desktop app. Once resumed the wrong song and corrected itself when challenged.",
       "ev": "77 ok / 5 fail. \"Confirming Come Down by The Kid LAROI is now playing.\""
     },
@@ -1136,8 +1138,8 @@
       "tools": [
         "spotify_volume"
       ],
-      "ok": 52,
-      "f": 3,
+      "ok": 0,
+      "f": 0,
       "note": "Per-app volume. Historical successes remain; latest recorded failures correctly refused when Spotify had no audio session.",
       "ev": "Campaign 2026-09-07 reviewed the complete latest failure records: Spotify had no audio session and no other app was changed. This does not establish a broken volume capability. Fresh playback/volume verification still needs a real Spotify session. Displayed call totals are generated from audit records."
     },
@@ -1148,7 +1150,7 @@
       "tools": [
         "spotify_status"
       ],
-      "ok": 48,
+      "ok": 3,
       "f": 0,
       "note": "The playback oracle. Never failed.",
       "ev": "41 ok / 0 fail. spotify_play_pause 26 ok / 0 fail."
@@ -1161,7 +1163,7 @@
         "spotify_search"
       ],
       "ok": 0,
-      "f": 2,
+      "f": 1,
       "note": "Still red, and NOT an error-shape bug. The only Spotify verb that needs a working UIA tree inside Spotify -- needs the operator's desktop.",
       "ev": "MECHANISM CORRECTED 2026-08-27 (BUG-378), still open. 0 ok / 2 fail, 2026-07-15 and 2026-07-16. The absent reason was the PRE-P2-12 audit writer, which wrote no reason field at all -- not this tool's shape: it is a 7-step UIA chain (launch, find the search box, click, type, read ui_elements at depth 5) and every early return propagates the inner effector's reason verbatim. The plan's guess that it shares run_command's dispatch shape is WRONG; what makes it the odd one out among six Spotify verbs is that it alone requires UIA to find and type into Spotify's search box, and Spotify is a Chromium/CEF app with a lazy accessibility tree. Closing this needs a live desktop with Spotify running; deliberately left open rather than guessed."
     },
@@ -1178,8 +1180,8 @@
         "get_app_volume",
         "set_app_mute"
       ],
-      "ok": 297,
-      "f": 1,
+      "ok": 267,
+      "f": 0,
       "note": "set_volume, get_volume and media_key. Not one failure in 154 calls.",
       "ev": "set_volume 68/0, get_volume 37/0, media_key 49/0, media_status 28/1"
     },
@@ -1201,7 +1203,7 @@
       "tools": [
         "build_project"
       ],
-      "ok": 5,
+      "ok": 0,
       "f": 0,
       "note": "Produces real artifacts. CLOSED 2026-08-27: the builder has never failed. Both red runs failed ACCEPTANCE, which is the verifier's verdict, not the builder's.",
       "ev": "DISPOSITION 2026-08-27 (Track D-6), and D-6 was right to warn \"never failed — the last two runs failed ACCEPTANCE. Check the verifier rules before calling the builder wrong.\" Measured across the whole vault: build_project 5 completed, 5 ok, 0 fail (2026-08-02 x4, 2026-08-11 x1). The node's evidence quotes buildFailed: \"missing required design element: dark.theme (spec mentions it but not found in deliverable)\" and a second run at status needs-work with 3 review issues — both are the ACCEPTANCE verifier declining a deliverable, which is the verifier doing its job. Attributing that to the builder is the mis-read D-6 warned about. Any remaining question is about the verifier's rules, which is a different node."
@@ -1226,7 +1228,7 @@
         "start_project",
         "project_status"
       ],
-      "ok": 29,
+      "ok": 7,
       "f": 0,
       "note": "Project scaffolding. Never failed, always gated behind a tier-3 confirmation.",
       "ev": "13 ok / 0 fail"
@@ -1278,8 +1280,8 @@
       "tools": [
         "use_skill"
       ],
-      "ok": 24,
-      "f": 2,
+      "ok": 6,
+      "f": 0,
       "note": "LIVE 2026-09-25: the voice model loaded unrelated skills (ponytail, systematic-debugging) after a one-line correction, and spoke tool internals, including a skill it never loaded (\"taste-frontend skill done\") (BUG-472). Loads a skill playbook on demand. CLOSED 2026-08-27 as a disposition: the two failures are a month old, the loader was fixed, and the message was always honest.",
       "ev": "DISPOSITION 2026-08-27 (Track D-6), and D-6 predicted this outcome: \"if they are genuinely absent the message is already honest and this is a disposition\". Measured: 20 ok / 2 fail, and BOTH failures are 2026-07-27. One is a correct refusal (\"A skill name is required\"). The other — \"Skill 'ui-ux-pro-max' not found. Available skills: taste-frontend, ponytail, karpathy-guidelines, caveman\" — is honest by construction: it names what IS resolvable, which is exactly what a caller needs. The underlying cause was a loader searching one root, since fixed with multi-root plus MYTHOS_SKILLS_DIR. Zero failures in the month since."
     },
@@ -1296,8 +1298,8 @@
         "commitment_list",
         "commitment_dismiss"
       ],
-      "ok": 333,
-      "f": 3,
+      "ok": 19,
+      "f": 1,
       "note": "LIVE 2026-09-25: the HUD showed \"14 ACTIVE\" and the greeting said \"fourteen goals humming\", while the goal system held 0 active and 14 paused. stats() counts every unticked goal as active (BUG-470). Read, create, propose and toggle work at the data layer, but EXECUTION does not respect status or budget: on 2026-09-23 paused, over-budget commitment goals from 2026-09-11 acted at boot, including a tier-2 launch_app (BUG-446).",
       "ev": "MEASURED 2026-09-23 (attended run): boot logged active=0 paused=9, then 9 cortex tool calls across 5 goals in 31 s with the HUD PIN-locked, e.g. goal-f3daf200 (\"find a live chess tournament for you right now\", created 2026-09-11, paused, 36,566 of 20,000 tokens) ran open_web and launch_app brave. Earlier: list_goals 60/0, propose_goal 37/1, create_goal 8/0; BUG-290 fixed 2026-08-21, not live-verified."
     },
@@ -1312,8 +1314,8 @@
         "reminder_approve_action",
         "calendar_upcoming"
       ],
-      "ok": 102,
-      "f": 4,
+      "ok": 5,
+      "f": 0,
       "note": "reminder_add, timer_add. CLOSED 2026-08-27: BUG-289 added sub-minute phrasing on 2026-08-21 and the newest failure is 2026-08-20.",
       "ev": "DISPOSITION 2026-08-27 (Track D-6), measured against the live vault. D-6 asked for \"sub-minute phrasing; same parser family as timer_add, likely closes with it\" — and it did close with it. BUG-289 (2026-08-21) fixed both halves of that parser: a seconds unit was added (none existed), and the count became \\d+(?:\\.\\d+)? so timer_add{minutes:0.5} building \"in 0.5 minutes\" could be read back. Vault evidence: reminder_add 4 ok / 2 fail and timer_add 2 ok / 2 fail, and the NEWEST failure for either is 2026-08-20 — the day before the fix. Three of the four failures carry the pre-fix message \"Could not parse that time. Try ISO date, in 20 minutes, tomorrow 9am, or HH:MM\", which does not mention seconds; the current message names seconds first, deliberately, because that was the case that used to be impossible. Zero failures since."
     },
@@ -1325,8 +1327,8 @@
         "timer_add",
         "timer_cancel"
       ],
-      "ok": 2,
-      "f": 2,
+      "ok": 0,
+      "f": 0,
       "note": "timer_add, timer_cancel. CLOSED 2026-08-27: BUG-289 added the seconds unit on 2026-08-21; both recorded failures predate it and both successes postdate it.",
       "ev": "DISPOSITION 2026-08-27 (Track B, BUG-384), dated rather than counted. The node read fail 0/2 — and the 0 was wrong as well as the label. Audit rows, in order: FAIL 2026-08-13T10:45Z and FAIL 2026-08-20T13:45Z, both carrying the pre-fix message \"Could not parse that time. Try ISO date, 'in 20 minutes', 'tomorrow 9am', or 'HH:MM'\" — which does not mention seconds, because seconds were impossible. BUG-289 shipped 2026-08-21 and added a seconds unit plus a fractional count. Then OK 2026-08-21T08:47Z and OK 2026-08-23T01:37Z. Every failure is before the fix and every success is after it, which is what a fixed parser looks like. Same finding as the `reminders` node in Track D-6: one parser family, one fix, two stale nodes."
     },
@@ -1349,12 +1351,22 @@
         "cua_list_windows",
         "cua_bring_to_front",
         "cua_get_window_state",
-        "cua_click"
+        "cua_click",
+        "cua_list_apps",
+        "cua_health_report",
+        "cua_get_accessibility_tree",
+        "cua_set_value",
+        "cua_press_key",
+        "cua_type_text",
+        "cua_double_click",
+        "cua_right_click",
+        "cua_drag",
+        "cua_scroll"
       ],
       "note": "OPEN after 2026-08-27 triage. Needs >=5 real boots before anything is touched; a harness cannot supply them.",
-      "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED. D-6 is explicit about why: \"Add a first-line ready handshake with a timestamp; sample >=5 boots before touching the timeout — one run is not a mechanism.\" That instruction is the blocker. The observation is two live boots minutes apart on the same commit, one OFFLINE on a startup handshake that timed out and one fine, which is a sample of two and cannot distinguish a race from a slow machine. Changing the timeout on that evidence would be exactly the \"one run is not a mechanism\" mistake the work order warns against. Needs the operator to boot the driver >=5 times; then the handshake timestamp is worth adding, because it would say WHERE the time went.",
-      "ok": 65,
-      "f": 12
+      "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED. D-6 is explicit about why: \"Add a first-line ready handshake with a timestamp; sample >=5 boots before touching the timeout — one run is not a mechanism.\" That instruction is the blocker. The observation is two live boots minutes apart on the same commit, one OFFLINE on a startup handshake that timed out and one fine, which is a sample of two and cannot distinguish a race from a slow machine. Changing the timeout on that evidence would be exactly the \"one run is not a mechanism\" mistake the work order warns against. Needs the operator to boot the driver >=5 times; then the handshake timestamp is worth adding, because it would say WHERE the time went. 2026-11-10: the tool surface grew from 4 to 10 (driver 0.12.6's read-only trio, the two ValuePattern writes and PostMessage press_key) — that is wiring, not evidence, and it does not move this node off OPEN.",
+      "ok": 7,
+      "f": 0
     },
     {
       "c": "dev",
@@ -1378,7 +1390,7 @@
       ],
       "note": "FIXED since this audit. adb WAS installed all along - the adapter just looked for it on PATH while the installer put it project-local, and doctor.js resolved it the other way and reported 'No gaps'. The adapter now shares the installer's resolver. No handset is currently attached, so the verbs are reachable but unproven end-to-end.",
       "ev": "Measured 2026-08-26: findInstalledAdb() -> \"\u003crepo>\\Android Platform Tools\\platform-tools\\adb.exe\", spawn OK, \"Android Debug Bridge version 1.0.41\". Live manifest: \"android-child: ONLINE\". \"adb devices\" returns an empty list - no device plugged in. (BUG-360 (b))",
-      "ok": 1,
+      "ok": 0,
       "f": 0
     },
     {
@@ -1427,8 +1439,8 @@
       ],
       "note": "navigate, close_panel. navigate verified 2026-08-28 including its URL refusal; close_panel needs a connected dashboard.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. navigate passes TWO oracles. First, it does not publish — it returns uiActions, which the server relays to the HUD — so the oracle is that the resolved route comes back in a well-formed action, and the mutation that dropped the uiActions was caught. (The first version of the harness waited for a bus event and recorded a FAIL against correct code: the fourth time in this campaign a harness accused the product of its own mistaken model.) Second, a closed set is only closed if it REFUSES: BUG-273 A1 records this router once taking a URL, moving the view and reporting having launched a browser, so the harness asserts that navigate(\"https://example.com/thing\") still fails by name. The mutation that let a URL through was caught. close_panel is n/a — it awaits a real count back from a connected dashboard, and there is none here, which it says plainly.",
-      "ok": 56,
-      "f": 3
+      "ok": 20,
+      "f": 0
     },
     {
       "c": "hud",
@@ -1440,8 +1452,8 @@
       ],
       "note": "open_artifact verified 2026-08-28 on the case that matters — it refuses an id that does not exist. delete_artifact is a disposition.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. For a read tool nobody has called, the interesting case is the MISS, not the hit: a tool that invents an answer for an id that does not exist is worse than one that has never run. So the oracle is an honest refusal, and open_artifact gives one (\"An artifact path or jobId is required\"). delete_artifact is NOT RUN — destructive by definition, and a harness has nothing it may safely delete. The node keeps its 14/3 production record; what this adds is that the read half declines correctly rather than fabricating.",
-      "ok": 14,
-      "f": 3
+      "ok": 6,
+      "f": 0
     },
     {
       "c": "hud",
@@ -1454,7 +1466,7 @@
       ],
       "note": "pipeline_status verified 2026-08-28. pipeline_advance had nothing to advance; pipeline_execute is a disposition.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. Built on the real createPipelineEffector({fs, classifier}) over a sandbox vault. pipeline_status passes. pipeline_advance is n/a and honestly so — with an empty sandbox there is no card to advance, and it says \"No pipeline card matching ... found\" rather than inventing a success; verifying the advance path properly needs a seeded pipeline and is worth doing when someone seeds one. pipeline_execute is NOT RUN: T3, and it executes a real pipeline stage rather than describing one. So this node is one of three verbs closed, and stays warn.",
-      "ok": 66,
+      "ok": 18,
       "f": 0
     },
     {
@@ -1470,7 +1482,7 @@
       ],
       "note": "kanban_status/add_card/move_card verified 2026-08-28 against the board file on disk. assemble and build_card are dispositions — they drive the build engine.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. The three non-build verbs are verified against the REAL createKanbanEffector({fs, bus}) over a sandbox vault, and the oracle is the board FILE re-read off disk — add_card must put the card in it, move_card must change the stored lane. The mutation that made add_card report success while never persisting the board was caught. Two contract details the harness had to read rather than guess: LANES is a closed set (backlog|building|review|done), and move_card takes {query, lane} rather than an id. kanban_assemble and kanban_build_card are NOT RUN and say why: both drive the build engine (dsh), which is a real install, a real model call and minutes of wall clock, so a harness running them would be measuring the engine rather than the tool — and root CLAUDE.md rules that there is no fallback engine to fake it with.",
-      "ok": 7,
+      "ok": 1,
       "f": 0
     },
     {
@@ -1483,7 +1495,7 @@
       ],
       "note": "spawn_widget, manage_widget. GREEN 2026-08-28: verified on the REAL bus — the oracle is the payload a HUD would render from, not the return value.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. Both tools do their work by publishing, so the return value is written before anything is delivered anywhere and is worthless as evidence. The harness subscribes to a real bus and asserts the event carries the title and layout the HUD renders from — asserting the event COUNT would pass on any event at all, which is how the first version accepted a run it should have questioned. spawn_widget emits on ui.open-web (the HUD floating-card channel it shares with the cards open_web spawns) and manage_widget on ui.widget-command. The mutation that returned ok while never reaching the bus was caught. Note the catalogue is closed: manage_widget only accepts known widget names, which is why the harness drives it with `clock` rather than the widget it had just spawned. The run is worth something only because the harness is PROVEN able to fail: eight mutations were made to real product code, each making a tool return ok while doing nothing, and all eight were caught. Two survived a first pass and were real holes in the oracles — set_persona_level asked only whether the levels blob contained the number it had set (a default already held it), and okf_export counted files rather than reading the concept back.",
-      "ok": 1,
+      "ok": 0,
       "f": 0
     },
     {
@@ -1510,7 +1522,7 @@
       ],
       "note": "read_status, read_system_specs, system_status, job_status. 2 of 4 verified 2026-08-28: read_status and job_status reach through to the build engine, which a harness cannot supply.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. read_system_specs PASSES on a real oracle: its answer must agree with node's own os.cpus()/platform. That is the point of the tool — BUG-273 records that it exists so the model reads real numbers instead of screenshotting a dashboard to read them off it — so \"it returned something\" would have been the wrong check. system_status also passes (2.2 KB of real payload). read_status and job_status are n/a, not failing: both call buildRunner.listJobs(), and createBuildRunner requires the build engine or a brain lane, neither of which a harness may conjure under the no-spend decision. With it absent they report a failure rather than throwing, which is the honest degradation. Worth recording so nobody re-derives it: the first version of the harness passed buildRunner:null and wrote the resulting message up as a product problem — main.js constructs buildRunner unconditionally and a brain always exists, so null never reaches these in production.",
-      "ok": 209,
+      "ok": 25,
       "f": 0
     },
     {
@@ -1522,7 +1534,7 @@
       ],
       "note": "NOT RUN 2026-08-28 — it spends, and the no-spend decision is the operator's.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. ask_agent is a recorded disposition in the harness rather than a gap in it: running it costs a model call, and the campaign's second operator decision is BYO-free lanes with no paid spend. The node keeps its 3/0 production record. Closing it needs either a free lane or the operator's say-so, and both are decisions rather than code.",
-      "ok": 3,
+      "ok": 0,
       "f": 0
     },
     {
@@ -1535,8 +1547,8 @@
       ],
       "note": "persona_status, set_persona_level. GREEN 2026-08-28: verified through the REAL identity module, and read back through a different door than the setter.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. Built on the real createIdentity({bus, config, fs, identityStore}) over a sandbox vault rather than a stub — a stubbed identity would have gone green and measured the stub. The oracle reads the named trait from identity.getPersonaLevels() BEFORE and AFTER, targeting a value the trait did not already hold, so \"no change\" cannot pass. That precision was not free: the first version asked only whether the levels object stringified to something containing the number, a mutation that set nothing SURVIVED it because a default already held that value, and the oracle had to be rewritten. \"Something in this blob looks like what I asked for\" is a coincidence detector, not a read-back. The run is worth something only because the harness is PROVEN able to fail: eight mutations were made to real product code, each making a tool return ok while doing nothing, and all eight were caught. Two survived a first pass and were real holes in the oracles — set_persona_level asked only whether the levels blob contained the number it had set (a default already held it), and okf_export counted files rather than reading the concept back.",
-      "ok": 35,
-      "f": 2
+      "ok": 0,
+      "f": 0
     },
     {
       "c": "cog",
@@ -1574,7 +1586,7 @@
       ],
       "note": "Screen awareness on/off/status. Leaves `unknown` 2026-08-28: its status action is verified, but on/off need a real screen sensor this machine does not have.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. Was `unknown` at 0/0. Only `action:\"status\"` was run, deliberately — `on` and `off` start and stop a real screen sensor. The oracle is that status reports its actual state AND says why when disabled, which it does: {\"enabled\":false,\"running\":false,\"hint\":\"Ambient screen awareness is disabled (SCREEN_AWARENESS_ENABLED=false or pc-child unavailable)\"}. The mutation that made status answer with a bare ok, saying nothing about whether it was enabled, was caught. STAYS WARN rather than going green because one of three actions is verified and the other two need hardware — calling that closed would be the kind of rounding-up this campaign exists to remove.",
-      "ok": 0,
+      "ok": 1,
       "f": 0
     },
     {
@@ -1587,7 +1599,7 @@
       ],
       "note": "clipboard_read is n/a here (pc-child offline); clipboard_write is a deliberate disposition — it would overwrite the operator's clipboard.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. clipboard_read returned \"PC automation is OFFLINE. Cannot execute commands.\" — an honest unavailability, not a failure, and the harness records it as n/a. Worth noting for whoever runs this with pc-child up: the oracle deliberately reports only the LENGTH of what it read and never the content, because a verification harness that prints the operator's clipboard into a log is a data leak wearing a test's clothes. clipboard_write is NOT RUN at all: it overwrites whatever the operator has copied, which is the same class as the wakeword test that moved real model files aside and lost them (root CLAUDE.md). A save-and-restore would usually work and would lose the clipboard if the harness died in between.",
-      "ok": 4,
+      "ok": 0,
       "f": 0
     },
     {
@@ -1613,8 +1625,8 @@
       ],
       "note": "LIVE 2026-09-25: get_time answered \"2:12 AM\" correctly, and get_weather fed the greeting. The same session still said \"this evening\" at 2 AM once, from the model, not the tool. Historical get_time/get_weather/get_directions checks passed. Latest weather failure was a timeout; location ambiguity remains a separate content gate.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. This node reached the acceptance contract, so it is the strongest of the four promotions. get_time is not merely \"ok:true\": the answer must carry THIS process's current year, and passing timezone:\"Asia/Tokyo\" must actually change it — a tool returning a plausible date is precisely what a self-report cannot rule out, and the mutation that returned a fixed 1999 date was caught. get_weather and get_directions answered over their free lanes (346 and 143 bytes); their CONTENT is not verified against a second source and the harness says so rather than implying it did. The run is worth something only because the harness is PROVEN able to fail: eight mutations were made to real product code, each making a tool return ok while doing nothing, and all eight were caught. Two survived a first pass and were real holes in the oracles — set_persona_level asked only whether the levels blob contained the number it had set (a default already held it), and okf_export counted files rather than reading the concept back. Campaign 2026-09-07: latest recorded weather failure was an upstream timeout, preceded by successful calls. A fresh Bangalore query returned Bangalore Town, Sindh, Pakistan; this is not proof of the intended city. No capability downgrade was inferred from a single failure, and content accuracy remains unverified.",
-      "ok": 196,
-      "f": 10
+      "ok": 6,
+      "f": 3
     },
     {
       "c": "build",
@@ -1687,8 +1699,8 @@
       },
       "note": "Stage 1 implementation is available for qualification. Command acceptance cannot establish completion. Existing signed-in browser and spoken acceptance gates remain blocked.",
       "ev": "Windows Operator 2026-09-07: current-user named-pipe ACL and anonymous denial exercised on Windows; actual disposable Chrome DOM/CDP fixtures verify ordinal selection and trusted-input takeover. Controller tests require video identity and advancing playback time. These are bounded implementation proofs, not ten attended spoken successes or the 50-command qualification. See BUGS.md Windows Operator evidence.",
-      "ok": 4,
-      "f": 7
+      "ok": 0,
+      "f": 0
     }
   ],
   "register": {
@@ -5801,14 +5813,14 @@
         "n": 439,
         "shape": "entry",
         "state": "open",
-        "title": "cua_click is dispatched before the window-state refresh it depends on returns (CODED 2026-09-16; filed 2026-09-11)",
+        "title": "cua_click is dispatched before the window-state refresh it depends on returns (CODED 2026-09-16; LATCHED 2026-12-18, Slice 4; filed 2026-09-11)",
         "detail": {
           "verification": "`test/bug-439-stale-index-refreshes-then-fails.test.js`: (a) the recorded case — one refresh, no second click, message names the fresh label and the next step; (b) a moved control is visible; (c) the index is gone from the fresh tree; (d)(e) the refresh is refused / times out — fail with both texts, no click; (f) a non-cache failure still takes the foreground escalation and never refreshes; (g) a timed-out first click does nothing further (BUG-354 stays); (h) a stale index reported only by the foreground retry still refreshes. Mutation run recorded in the test file.",
           "cause": "`live-tool-adapter.js:595` runs the calls inside one batch sequentially, deliberately, with a comment explaining the keystroke races that prevents. These were two batches. Nothing serialises across batches, and Gemini Live streams a new function call before the previous outcome has been injected, so the model acts on state it has not received. `cua_get_window_state` itself took"
         },
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[CODED 2026-09-16; refresh once then fail with the fresh label, no auto-retry; 2026-09-23 not exercised — the model used the Spotify media tool; retry with a button that has no dedicated tool] cua_click failed twice with \"Element 100 not in cache for hwnd=329782. Call get_window_state first.\" The model DID call it. Timeline: cua_get_window_state dispatched 11:12:12.773, cua_click dispatched 11:12:15.720 in a SEPARATE batch, the state result arrived 11:12:27.108 — the click went out 11.4s before the refresh it depends on returned. live-tool-adapter.js:595 serialises calls WITHIN a batch on purpose; nothing orders them ACROSS batches, and Gemini streams a second call before the first outcome is injected. cua_get_window_state itself took 14.3s, which widens the window. Both cua_click batches carry the same batchHash 4d454baba3f9; BUG-120 dedup missed it because that is scoped to one turn and these were turns 39 and 43. Consumers: live-tool-adapter batch dispatch; from-cua element cache. Remaining evidence: whether cua-driver exposes a refresh cheap enough for cua_click to self-heal on a miss, which is the fix shape that makes the bad state unrepresentable rather than detectable.",
+          "evidence": "[SLICE 4 2026-12-18: cua-read-latch.js makes ordering unrepresentable — every read effector (cua_list_windows, cua_get_window_state) registers its whole promise, and every cua_* act (bring_to_front, click, set_value, press_key, type_text + the 4 pointer acts) awaits pending reads before dispatch; the coded stale-index refresh-once self-heal is kept. Live through the running app WS hatch: concurrent cua_get_window_state + cua_scroll both returned ok in 471-520 ms with no stale-index error, but the race itself did not reproduce in probes and that probe does not prove dispatch order — live ordering proof (an instrumented slow read) is still owed. Tests test/cua-read-latch.test.js (6), mutations M1-M4, L28.] [RE-MEASURED 2026-12-16, Slice 0: cold cua_get_window_state 10,429 ms, then 410/398 ms; a 50 ms-concurrent cua_get_window_state+cua_click ended state 699 ms / click 1,027 ms with no stale error; sequential cross-batch click after fresh state dismissed its target in 777 ms. Race not reproduced in these probes; the 10.4 s cold read confirms the widened window.] [CODED 2026-09-16; refresh once then fail with the fresh label, no auto-retry; 2026-09-23 not exercised — the model used the Spotify media tool; retry with a button that has no dedicated tool] cua_click failed twice with \"Element 100 not in cache for hwnd=329782. Call get_window_state first.\" The model DID call it. Timeline: cua_get_window_state dispatched 11:12:12.773, cua_click dispatched 11:12:15.720 in a SEPARATE batch, the state result arrived 11:12:27.108 — the click went out 11.4s before the refresh it depends on returned. live-tool-adapter.js:595 serialises calls WITHIN a batch on purpose; nothing orders them ACROSS batches, and Gemini streams a second call before the first outcome is injected. cua_get_window_state itself took 14.3s, which widens the window. Both cua_click batches carry the same batchHash 4d454baba3f9; BUG-120 dedup missed it because that is scoped to one turn and these were turns 39 and 43. Consumers: live-tool-adapter batch dispatch; from-cua element cache. Remaining evidence: whether cua-driver exposes a refresh cheap enough for cua_click to self-heal on a miss, which is the fix shape that makes the bad state unrepresentable rather than detectable.",
           "source": "mythos/src/core/voice/live-tool-adapter.js:595; mythos/src/core/effectors/from-cua.js"
         }
       },
@@ -5836,7 +5848,7 @@
         },
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[CODED 2026-09-16; cause corrected — a missing `clicking` claim category, not a dropped caveat; 2026-09-23 mixed: a hedged click claim, but a claim spoken 8 s before a failed click and an Audit \"ok\" for a shell-denied open_web; no unverified:true click observed yet] A result carrying unverified:true is spoken as a completed action. Four calls this session returned outcome:ok WITH an unverified flag and an honest reason — open_web x2 \"I cannot confirm whether the new tab opened because the browser did not expose a window handle\", browser_click x2 \"clicked ... from page script because it never became visibly actionable — a script click skips the checks that prove a real user could have\". The effector layer is correct; the caveat is dropped between the ledger and the spoken turn, so the operator is told it worked. The healer caught one instance itself (claimed-action-not-taken). Operator incident inc-1789074035676-6 asks for exactly this root cause. Distinct from BUG-434 (a TRUE action wrongly retracted) and from BUG-438 (the unverified flag firing on the tab rather than the title): this is the general rule that ok means dispatched, not proven. Consumers: the spoken narration path; narration-claims.js. Remaining evidence: whether suppressing the claim is enough or the turn must say what could not be confirmed.",
+          "evidence": "[SLICE 4 2026-12-18: cua_* acts now return evidence.unverified; test/bug-441-cua-unverified-narration.test.js drives the real cua_click + real live-tool-adapter: the unverified reply says \"could NOT be confirmed\", a delivered click backs \"I clicked\" (2026-09-26 operator decision), a worked claim is retracted, a failed click is retracted; mutations P1-P2. Attended Gemini Live session still owed.] [CODED 2026-09-16; cause corrected — a missing `clicking` claim category, not a dropped caveat; 2026-09-23 mixed: a hedged click claim, but a claim spoken 8 s before a failed click and an Audit \"ok\" for a shell-denied open_web; no unverified:true click observed yet] A result carrying unverified:true is spoken as a completed action. Four calls this session returned outcome:ok WITH an unverified flag and an honest reason — open_web x2 \"I cannot confirm whether the new tab opened because the browser did not expose a window handle\", browser_click x2 \"clicked ... from page script because it never became visibly actionable — a script click skips the checks that prove a real user could have\". The effector layer is correct; the caveat is dropped between the ledger and the spoken turn, so the operator is told it worked. The healer caught one instance itself (claimed-action-not-taken). Operator incident inc-1789074035676-6 asks for exactly this root cause. Distinct from BUG-434 (a TRUE action wrongly retracted) and from BUG-438 (the unverified flag firing on the tab rather than the title): this is the general rule that ok means dispatched, not proven. Consumers: the spoken narration path; narration-claims.js. Remaining evidence: whether suppressing the claim is enough or the turn must say what could not be confirmed.",
           "source": "mythos/src/core/voice/narration-claims.js; mythos/src/core/voice/live-tool-adapter.js"
         }
       },
@@ -5904,11 +5916,11 @@
         "state": "open",
         "title": "paused, over-budget \"commitment\" goals from 12 days earlier executed at boot with real side effects, while the HUD was PIN-locked (CODED 2026-09-23; filed 2026-09-23)",
         "detail": {},
-        "excerpt": "**Status:** 🔧 CODED 2026-09-23, HIGH — an autonomy and safety defect. The premise is corrected and the repair is below. It closes on a headless boot against a seeded vault. **Attended session 2026-09-24 (build bd4df360, launched from source; timeline in `.cache/windows-operator/attended-2026-09-24/`, gitignored).** **The spoken half worked.** At boot `goals.ready` read 242 goals, active 0 (proposed 211, done 17, paused 14), and no autonomous tool call ran in 23 minutes. Asked *\"What have you promised to do for me?\"* (15:09:23), the model called `commitment_list` and said nothing was open — true: the 31 user-service goals were 17 done and 14 paused, none proposed. Dismissal was not exercised, because there was nothing to dismiss. **Evidence (boot 2026-09-23 13:37:56, HUD PIN-locked, nobody speaking).** Between 13:38:27 and 13:38:58 the cortex made **9 tool calls across 5 goals**: `web_se…",
+        "excerpt": "**Status:** 🔧 CODED 2026-09-23, HIGH — an autonomy and safety defect. The premise is corrected and the repair is below. It closes on a headless boot against a seeded vault. **Extension, landed from branch `fix160` (merge `718c2d7d`; CODED 2026-10-06/07; binding tightened 2026-11-01).** The consent half of this ticket: `create_goal`, `toggle_goal` and `desktop_task_start` mint a consent token only when the operator's own words ask (`voice/goal-authority.js` `judgeGoalRequest` → `authority-gate.js` `mintConsent`), and the executor halts when the goal is no longer active. The 2026-11-01 whole-repo audit (F2) found the judge's same-command comparison matched on KIND only — and 19 of the 20 ordinals share the kind `play-index`, so the operator saying \"play the second video\" minted a token for the model's \"play the twelfth video\", and the controller would have played a result the operator nev…",
         "campaign": {
           "disposition": "blocked",
-          "evidence": "[LIVE 2026-10-06] Boot showed zero active and zero resumed goals and no autonomous run. [LIVE 2026-09-24] No autonomous run at boot; commitment_list answered truthfully; dismissal untried. [CODED 2026-09-23] Premise corrected by measurement: the goals were PROPOSED commitments, not paused ones — writeBack() lists every user-service goal in Goals.md unchecked and the next boot's sync() set every unchecked row active; the \"healed 9 ms later\" was the budget-pause playbook applied. Repaired: sync() never activates an unchecked row (tick -> done, untick of a done row -> active); autonomous work is gated at the shared dispatch on goal status and budget, with one action reserved before it starts, and a cortex-raised confirm carries its origin so a late accept is re-checked; plan() checks the budget before any branch; open commitments are listed only when asked (commitment_list) and can be dismissed (commitment_dismiss) without being marked done. Red-first test and 14 mutation probes. Headless seeded-vault boot 2026-09-23: old build 4 Audit rows and proposed 1 -> 0; fixed build 0 rows and proposed 1 -> 1; a ticked row becomes done. Remaining evidence: the spoken D10 half (ask, dismiss, unrelated turn).",
-          "source": "mythos/test/bug-446-autonomy-runs-only-active-goals-with-budget.test.js; mythos/src/core/goals/execution-gate.js; mythos/src/core/effectors/goals.js"
+          "evidence": "[LIVE 2026-10-06] Boot showed zero active and zero resumed goals and no autonomous run. [LIVE 2026-09-24] No autonomous run at boot; commitment_list answered truthfully; dismissal untried. [CODED 2026-09-23] Premise corrected by measurement: the goals were PROPOSED commitments, not paused ones — writeBack() lists every user-service goal in Goals.md unchecked and the next boot's sync() set every unchecked row active; the \"healed 9 ms later\" was the budget-pause playbook applied. Repaired: sync() never activates an unchecked row (tick -> done, untick of a done row -> active); autonomous work is gated at the shared dispatch on goal status and budget, with one action reserved before it starts, and a cortex-raised confirm carries its origin so a late accept is re-checked; plan() checks the budget before any branch; open commitments are listed only when asked (commitment_list) and can be dismissed (commitment_dismiss) without being marked done. Red-first test and 14 mutation probes. Headless seeded-vault boot 2026-09-23: old build 4 Audit rows and proposed 1 -> 0; fixed build 0 rows and proposed 1 -> 1; a ticked row becomes done. Remaining evidence: the spoken D10 half (ask, dismiss, unrelated turn). [CODED 2026-10-06/07, landed from branch fix160: create_goal, toggle_goal and desktop_task_start mint consent only when the operator's own words ask (voice/goal-authority.js judgeGoalRequest), and the executor halts a goal that is no longer active.] [2026-11-01 audit F2: the same-command binding now compares ordinal and query, not just kind — 19 of 20 ordinals share kind 'play-index', so kind-only matching let 'play the second' consent 'play the twelfth'; red-first test (5h).]",
+          "source": "mythos/test/bug-446-autonomy-runs-only-active-goals-with-budget.test.js; mythos/test/bug-446-goal-work-runs-only-on-the-operators-request.test.js; mythos/src/core/goals/execution-gate.js; mythos/src/core/effectors/goals.js; mythos/src/core/voice/goal-authority.js"
         }
       },
       {
@@ -5987,7 +5999,7 @@
         "title": "a web page on another site could drive the local API of any install with no PIN and no token (CODED 2026-09-23)",
         "detail": {
           "cause": "The `/api` CORS middleware in `server/index.js` only ever SET `Access-Control-Allow-*` headers for an allow-listed Origin; it never refused one. CORS decides whether a page may READ the response, not whether the request RUNS, so a form POST, a `fetch(..., { mode: 'no-cors' })` or an `\u003cimg src>` from any website reached every handler. With no token configured, `tokenOk()` passes every request, so that was the full tool surface. The DNS-rebinding guard (BUG-337) did not help: a foreign page is not rebound, its Host header is honestly 127.0.0.1.",
-          "fix": "`createCrossOriginGuard` in `src/core/server/boot-guards.js`, mounted on `/api` before CORS and every handler. A browser-shaped request is refused when its `Origin` names neither this request's own Host nor an `ALLOWED_ORIGINS` entry (the scheme is not compared, so a TLS-terminating proxy still works; `Origin: null` never parses to a host), or when `Sec-Fetch-Site` is anything but `same-origin` or `none`. `same-site` is refused on purpose: another localhost port is same-site. A non-browser client sends neither header and is unaffected.",
+          "fix": "`createCrossOriginGuard` in `src/core/server/boot-guards.js`, mounted on `/api` before CORS and every handler. A browser-shaped request is refused when its `Origin` names neither this request's own Host nor an `ALLOWED_ORIGINS` entry (the scheme was not compared until 2026-09-29; since audit step B3a it is, so a TLS-terminating proxy lists its https:// origin on `ALLOWED_ORIGINS`, as the WebSocket already required; `Origin: null` never parses to a host), or when `Sec-Fetch-Site` is anything but `same-origin` or `none`. `same-site` is refused on purpose: another localhost port is same-site. A non-browser client sends neither header and is unaffected.",
           "verification": "`test/pin-removal-access.test.js`: the full Origin × Sec-Fetch-Site matrix cell by cell, then a real server proving the MECHANISM — a foreign request is 403 and the handler never ran (call counter) — with the HUD's own origin and a plain client as the adjacent cases. Probes M9 (guard unmounted), M10 (`same-site` allowed) and M12 (unmounted from `/vault/builds`) in BUG-444's table each redden it."
         },
         "campaign": {
@@ -6211,13 +6223,13 @@
       {
         "n": 468,
         "shape": "entry",
-        "state": "open",
+        "state": "coded",
         "title": "on this machine open_web type:\"youtube\" cannot play anything: YOUTUBE_MODE=newtab sends every video to a newtab card, which has no surface under Electron (filed 2026-09-24)",
         "detail": {},
-        "excerpt": "**Status:** 🐞 OPEN — filed 2026-09-24, found while reproducing BUG-459 from the attended run (build bd4df360). Evidence from `.cache/windows-operator/attended-2026-09-24/` (gitignored, this machine only); times are local. **Evidence.** 15:09:46, \"Can you open YouTube and search for lofi music and play the third video?\": `open_web {\"query\":\"lofi music\",\"type\":\"youtube\"}`. 15:09:50, the media window: `open-web -> {\"opened\":false,\"reason\":\"not a media widgetType\"}`. 15:09:53: `OK open_web ... reason=the dashboard did not answer, so I cannot confirm it rendered`, recorded as UNVERIFIED, and the next turn retracted the claim. Nothing played. No `setWindowOpenHandler: denied` line was logged, so the HUD did not even attempt to open a tab. **Mechanism, read from source (not yet reproduced headlessly).** This machine's `%APPDATA%\\MYTHOS\\config.json` sets `YOUTUBE_MODE` to `newtab` (the schema d…",
+        "excerpt": "**Status:** 🔧 CODED 2026-12-18 (Slice 4) — code repair landed 2026-10-06 (71b5099a, cfed3d5a); Slice 4 added surface/refusal tests and live IPC handshake probe. Attended Electron YouTube request still owed. Originally OPEN 2026-09-24, found while reproducing BUG-459 from the attended run (build bd4df360). Evidence from `.cache/windows-operator/attended-2026-09-24/` (gitignored, this machine only); times are local. **Evidence.** 15:09:46, \"Can you open YouTube and search for lofi music and play the third video?\": `open_web {\"query\":\"lofi music\",\"type\":\"youtube\"}`. 15:09:50, the media window: `open-web -> {\"opened\":false,\"reason\":\"not a media widgetType\"}`. 15:09:53: `OK open_web ... reason=the dashboard did not answer, so I cannot confirm it rendered`, recorded as UNVERIFIED, and the next turn retracted the claim. Nothing played. No `setWindowOpenHandler: denied` line was logged, so the…",
         "campaign": {
-          "disposition": "currently reproduced",
-          "evidence": "[FILED 2026-09-24 from the attended run] With YOUTUBE_MODE=newtab (set in this machine's desktop config) open_web type:\"youtube\" returns a newtab card, which has no surface under Electron; nothing played and it reported unverified, not failed. Remaining evidence: the same request after a repair.",
+          "disposition": "blocked",
+          "evidence": "[SLICE 4 2026-12-18: code fix landed 71b5099a/cfed3d5a (newtab result -> external opener; a refusal fails with the shell reason + browser_navigate remedy); Slice 4 added surface/refusal tests and ran a live IPC handshake probe against the forked server using the shared no-embed newtab route (type \"web\" on a NO_EMBED domain, which calls the same openNewtab/handToBrowser path as youtube newtab) — the opener received the URL message, the ack produced a confirmedStep-bearing unverified result (this machine's OS-default browser Comet is not drivable), and a refused hand-off returned ok:false with the reason + remedy. Attended Electron type \"youtube\" request still owed.] [FILED 2026-09-24 from the attended run] With YOUTUBE_MODE=newtab (set in this machine's desktop config) open_web type:\"youtube\" returns a newtab card, which has no surface under Electron; nothing played and it reported unverified, not failed. Remaining evidence: the same request after a repair.",
           "source": "mythos/src/core/effectors/from-dashboard.js (youtube newtab branch); electron/media-window.js"
         }
       },
@@ -6252,14 +6264,14 @@
       {
         "n": 471,
         "shape": "entry",
-        "state": "open",
+        "state": "fixed",
         "title": "clicking what MYTHOS read on screen misses the video: title-text coordinates, \"expect\" descriptions that can never verify, and a dash that breaks the text match (filed 2026-09-25)",
         "detail": {},
-        "excerpt": "**Status:** 🐞 OPEN — filed 2026-09-25 from the attended run (build fee97e18). Evidence from `.cache/windows-operator/attended-2026-09-25/` and the mic-gate recorder windows (gitignored, this machine only); times are local. **Evidence.** - **The clicks.** From 02:17:21 to 02:19:05, asked to play the fourth YouTube video, `screen_look` found \"Xiaomi made an iPhone Duo\". `click_at` then went to (834,186) and twice to (661,296). Each was delivered and reported unverified; the screen changed on the second only. The operator was asked whether the video started; not confirmed. - **The expectations.** Each click carried `expect: \"Video starts playing\"` or \"Playing video…\", which are descriptions, not text that appears on screen. verify() matches text, so these can never pass. - **The text match.** At 02:22:11 `see_and_click(\"Tyga, Ariana Grande – Zoom Zoom\")` failed with \"I cannot see … on scre…",
+        "excerpt": "**Status:** ✅ VERIFIED 2026-12-17 (Slice 3 of the desktop/CUA parity plan, branch `feat/cua-strict-ocr` stacked on `feat/cua-desktop-controls`). Original entry filed 2026-09-25 from the attended run (build fee97e18). Evidence from `.cache/windows-operator/attended-2026-09-25/` and the mic-gate recorder windows (gitignored, this machine only); times are local. **Evidence.** - **The clicks.** From 02:17:21 to 02:19:05, asked to play the fourth YouTube video, `screen_look` found \"Xiaomi made an iPhone Duo\". `click_at` then went to (834,186) and twice to (661,296). Each was delivered and reported unverified; the screen changed on the second only. The operator was asked whether the video started; not confirmed. - **The expectations.** Each click carried `expect: \"Video starts playing\"` or \"Playing video…\", which are descriptions, not text that appears on screen. verify() matches text, so thes…",
         "campaign": {
-          "disposition": "currently reproduced",
-          "evidence": "[FILED 2026-09-25 from the attended run] Clicking what MYTHOS read on screen misses. click_at landed on title text three times, and each expect was a description, which can never verify. see_and_click could not find a title screen_look had just read (an en dash is the likely mismatch). Remaining evidence: the thumbnail position and the OCR text for that title.",
-          "source": "mythos/src/core/effectors (see_and_click, click_at verify)"
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-12-17, Slice 3 desktop/CUA parity] OpenSky `pointing.js` matching rules ported to `ocr-text-match.js`/`see-and-click-match.js` (lowercase + non-alphanumerics->space + trim, leading \"the\" stripped, full phrase or phrase minus trailing button/tab/link, too-short/non-ASCII-after-dash-quote-folding targets refused with a reason, exact full OCR line before prefix/includes, ambiguity refused unless `occurrence`); `looksLikeOutcomeDescription` wording kept; no OCR confidence gate (Windows OCR lacks it). BUG-485 fixed and live-verified so clicks land. Live 2026-12-17 (isolated Brave on `slice3-probe.html` via app WS hatch): `see_and_click` with a hyphen query matched the OCR en-dash title \"Tyga, Ariana Grande — Zoom Zoom\" and confirmed `Title clicked`; \"the Watch video button\" matched and confirmed `Now watching: Zoom Zoom`; direct `click_at` verified `Second pressed`. Original attended YouTube video not re-run; title-vs-thumbnail exact-line preference is unit-tested, not thumbnail-fixture live-tested.",
+          "source": "mythos/src/core/effectors/ocr-text-match.js; mythos/src/core/effectors/see-and-click-match.js; mythos/src/core/effectors/from-pc.js; mythos/test/bug-471-click-text-match.test.js; mythos/test/slice3-strict-ocr-match.test.js"
         }
       },
       {
@@ -6342,18 +6354,204 @@
           "evidence": "[FILED 2026-10-06 from the attended run] Two calls with no attempt line in one session. Remaining evidence: a repeat, and the adapter trace.",
           "source": "mythos/src/core/voice/live-tool-adapter.js (think_deeply)"
         }
+      },
+      {
+        "n": 479,
+        "shape": "entry",
+        "state": "verified",
+        "title": "the cua-driver effector surface exposed 4 of the driver's 50 tools, and the three read-only tools it lacked would have been refused by the adapter's own gate if wired naively (filed 2026-11-10; FIXED 2026-11-10, live-verified)",
+        "detail": {
+          "cause": "`from-cua.js` exposed `cua_list_windows`, `cua_get_window_state`, `cua_click`, `cua_bring_to_front` and nothing else, while the installed driver offers 50 tools (40 desktop + 10 browser-family — 8 `browser_*` plus `get_browser_state` and the legacy `page`; the header had said 39 since 0.8.3, on 2026-07-17, and an intermediate revision said \"42 desktop + 8\", which was wrong on both halves — see BUG-483). Three read-only tools had no route through MYTHOS: the driver's own health report, a desktop-wide app/process inventory, and a desktop-wide accessibility tree. Two premise corrections were measured rather than assumed: the tool count is 50, not the 51 the build plan said; and `get_window_state`'s pid→window_id resolution already existed at `from-cua.js:180-192`, so the brain could already address a window by pid alone."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-11-10] The driver offered 50 tools and the effector surface exposed 4; `cua_health_report`, `cua_list_apps` and `cua_get_accessibility_tree` are now wired at T0 and allowlisted for Live voice. Judged outside their own return values by `mythos/scripts/verify-cua-tool-surface.js` (5 checks): driver_version equals the binary's own `--version`, every running pid list_apps names is alive per tasklist and an installed-but-not-running app also appears, the tree's window_id set agrees with list_windows, a pid-only get_window_state resolves the same window_id, and elements carry the addressing fields. Inventory re-counted from `list-tools`: 50 = 40 desktop + 10 browser-family (the header's 39 and an intermediate \"42+8\" were both wrong). Remaining evidence: none for the read surface; tier, dispatch and Live paths are their own unit gates.",
+          "source": "mythos/test/cua-tool-surface-expansion.test.js; mythos/scripts/verify-cua-tool-surface.js; mythos/src/core/effectors/from-cua.js"
+        }
+      },
+      {
+        "n": 480,
+        "shape": "entry",
+        "state": "verified",
+        "title": "no semantic act could write into a NAMED window: the driver's set_value, press_key and type_text were unreachable, so a value-write had to go through whatever held the caret (filed 2026-11-10; FIXED and LIVE-VERIFIED 2026-11-10)",
+        "detail": {
+          "cause": "The cua-driver effector surface exposed 4 of the driver's 50 tools (`list_windows`, `get_window_state`, `click`, `bring_to_front`), so any write into a window had to go through pc-child's keystrokes or `ui_type`, which types at the caret of whatever is frontmost. Addressed-by-element writes (UIA ValuePattern) and addressed-by-window key delivery (PostMessage) existed in the driver and were unreachable from MYTHOS."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-11-10, driver 0.12.6] `cua_set_value` (T3), `cua_press_key` (T2) and `cua_type_text` (T3) are reachable from MYTHOS. `--acts` ran exit 0 against an HTA host the script creates and kills, with the operator's `.env - Notepad` open throughout and left running. type_text judged by the driver's own `structuredContent.verify:\"confirmed\"` (ValuePattern, characters:N), set_value by a read-back that returned the requested text exactly, press_key delivered to the pid and reported `unverified` by design. Three corrections the measurement forced: type_text already verifies, so a follow-up tree walk was the weaker oracle (a confirmed ValuePattern write APPENDS, and equality reported it as unverified); the read-back must compare `value`, not the control's `label`; and an absent `value` means \"unconfirmable\", not \"mismatch\". Remaining evidence: Chromium/Electron and XAML hosts, and the Live voice path.",
+          "source": "mythos/test/cua-tool-surface-expansion.test.js; mythos/scripts/verify-cua-tool-surface.js; mythos/src/core/effectors/from-cua.js"
+        }
+      },
+      {
+        "n": 481,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "the cua-driver adapter kept two hand-written lists of \"tools that act in no window\", so a new read tool was one forgotten edit away from being refused by the adapter's own gate (filed 2026-11-10; FIXED 2026-11-10)",
+        "detail": {
+          "fix": "`CUA_NOT_INPUT` is derived: `new Set([...READ_ONLY_TOOLS, 'bring_to_front'])`. One list, two consumers, so the half-registered state cannot be written. `bring_to_front` stays outside the read set deliberately — it moves foreground focus, so it is not read-only, but it injects nothing and is idempotent, which is why it needs no identity check either (unchanged from before this fix)."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[FIXED 2026-11-10] The adapter kept `READ_ONLY_TOOLS` and `CUA_NOT_INPUT` by hand, so a read tool added to one and forgotten in the other was refused with \"needs the pid of its window\" by `inputGate` on every call — dead on arrival however well written. `CUA_NOT_INPUT` is now derived as `[...READ_ONLY_TOOLS, 'bring_to_front']`, and each `TOOLS` entry in from-cua.js declares `driver_tool`/`read_only`/`injects_input`, so a declaration-derivation test asserts the adapter's two Sets equal the declared sets and a third hand-kept list cannot drift. Behavioural evidence: all three new reads run through the REAL adapter against a wedged child without a refusal, and the BUG-354 budget charges type_text/press_key but not set_value or the reads. Remaining evidence: none.",
+          "source": "mythos/test/cua-adapter-input-gate.test.js; mythos/test/cua-tool-surface-expansion.test.js; mythos/adapters/cua-driver/index.js"
+        }
+      },
+      {
+        "n": 482,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "the live act probe could type into, and then force-kill, a document it did not open (filed and FIXED 2026-11-10)",
+        "detail": {
+          "fix": "The acts run against an HTA host the script writes into `os.tmpdir()` and owns: `mshta.exe` is its own process, the title is a fixed marker (`MYTHOS cua scratch 98765`), and a `\u003ctextarea>` is a real UIA Edit with a ValuePattern. `pickScratchTarget` then requires (a) the caller's snapshot of marker-titled pids taken"
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[FIXED 2026-11-10, found before its first run] The `--acts` probe launched notepad.exe and then wrote into, and `taskkill /F`'d, the FIRST window whose title matched /notepad/i — with the operator's document open that is their document, while the block's own comment claimed they were never touched. The obvious fix is ruled out by measurement: Win11 Notepad is MSIX and single-instance, so `notepad.exe \u003cfile>` opens a TAB in the existing process (title changed, pid did not) and document identity is not a pid. Acts now run against an HTA host on `os.tmpdir()` that the script owns (own pid, marker title, real UIA Edit), and `pickScratchTarget` requires a pre-launch pid snapshot, refuses a pre-existing pid, refuses on ambiguity, and never falls back to a title match; only the spawned pid is killed. The buggy selector was run against the six new cases first: four failed, the two cases that must not fire were green then and now. Live: `--acts` exit 0 with `.env - Notepad` pid 21364 untouched and no mshta left behind. Remaining evidence: none.",
+          "source": "mythos/test/cua-verify-script-targeting.test.js; mythos/scripts/verify-cua-tool-surface.js"
+        }
+      },
+      {
+        "n": 483,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "which of the driver's desktop tools MYTHOS wires, and why the other 26 are named instead of silently missing (filed 2026-11-10; decision record)",
+        "detail": {},
+        "excerpt": "**Status:** ✅ RECORDED 2026-11-10; re-counted 2026-12-17 after the four pointer acts were wired; re-checked at Slice 6 closeout 2026-12-18 (unchanged — Slices 2–5 wired no additional cua-driver tools; desktop_controls/desktop_click are pc-child effectors, BUG-487). This row exists because \"the useful subset\" is not a selector — GATES B asks for the property, and GATES D asks that the set be derived rather than typed. The property used here: > A desktop tool is wired when it either gives MYTHOS a capability no existing effector has, or is the driver's own version of an existing effector **at equal-or-better evidence and lower blast radius**. Everything else is deferred by class, named below. **Inventory, re-counted from the binary rather than from prose.** `cua-driver list-tools` on 0.12.6 prints **50**: **40 desktop** + **10 browser-family** (8 `browser_*`, plus `get_browser_state` and t…",
+        "campaign": {
+          "disposition": "blocked",
+          "evidence": "[RECORDED 2026-11-10; RE-COUNTED 2026-12-17 after Slice 1] Which of the driver's desktop tools MYTHOS wires, and why the rest are named. Property: a desktop tool is wired when it gives a capability no existing effector has, or is the driver's own version of an existing effector at equal-or-better evidence and lower blast radius. Wired 14 of 40 (4 pre-existing, 3 reads, 3 semantic acts, 4 pointer acts); the other 26 desktop tools are deferred by class in the row's table — launch_app left deferred (1), driver lifecycle/cosmetics plus replay_trajectory's tier bypass (14), driver config (2), duplicate-with-worse-evidence or no consumer (6), diagnostics (3) — and the 10 browser-family tools are a separate transport. Remaining evidence: none; this row is the decision, the wired set is pinned by the declaration test, and wiring any deferred tool must edit this table. [SLICE 6 CLOSEOUT 2026-12-18: table re-checked; 14 of 40 unchanged — Slices 2–5 wired no additional cua-driver tools (Slice 2's desktop_controls/desktop_click are pc-child effectors, BUG-487; Slice 5 is Live screen-rate only).]",
+          "source": "mythos/test/cua-tool-surface-expansion.test.js; mythos/src/core/effectors/from-cua.js; mythos/src/core/effectors/from-cua-pointer.js"
+        }
+      },
+      {
+        "n": 484,
+        "shape": "entry",
+        "state": "open",
+        "title": "a confirm-parked action stage is repaired and re-run instead of waiting for the operator, then blocks on an exhausted budget (filed 2026-12-05)",
+        "detail": {
+          "cause": "The runner has no branch for \"this stage is waiting on a human\", only for success and failure. Wave 1C added the analogous `reconciliationRequired` branch for uncertain actions; the confirm path predates it and was never given one."
+        },
+        "campaign": {
+          "disposition": "blocked",
+          "evidence": "[FILED 2026-12-05 by source inspection during Wave 1C] A confirm-parked action stage returns ok:false with parked:true; runStages reads only outcome.ok, so the stage is recorded failed, transitioned to REPAIRING and re-run, recreating the confirm request and burning the repair budget until BLOCKED. Remaining evidence: the operator-present tier-3 confirm path on a running build.",
+          "source": "mythos/src/core/engagements/action-stage.js; mythos/src/core/engagements/executor.js"
+        }
+      },
+      {
+        "n": 485,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "click_at and see_and_click report `clicked:true` while the PowerShell INPUT structs are zeroed and SendInput injects nothing (filed 2026-12-16; reproduced live)",
+        "detail": {
+          "cause": "`ps-automation.ps1`'s `Click-AtScreenCoords` builds `NativeInput+INPUT` values with `$inputs[0].type = ...` and `$inputs[0].u.mi.dx = ...`. PowerShell 5.1 copies value types on array/property access, so those nested field assignments never persist; a readback of the constructed element is `type=0 flags=0 dx=0`. `SendInput` accepts the three all-zero INPUT structs and returns 3, `Click-AtScreenCoords` discards the return value, and `Handle-ClickAt` returns `clicked:true`. `Send-VkKey`, `Send-VkKeyDown`, `Send-VkKeyUp`, `Send-VkCombo`, `Handle-ScrollAt`, `Handle-RightClickAt` and `Handle-Drag` use the same construction.",
+          "verification": "`test/bug-485-ps-input-struct.test.js`: source-shape guards (factories present, zero `New-Object` / nested assignments, all 8 SendInput sites + short-count checks) plus an executable PowerShell 5.1 probe that compiles the real `NativeInput` block and asserts it reproduces the old zeroing as a negative control and that the factories' fields survive array indexing; `test/slice3-strict-ocr-match.test.js`; 30 mutation probes (P-a..P-h, O-a..O-k, M-a..M-i, F-a..F-b) applied, sha256-verified, red on their named tests, restored byte-exact; full suite 9174 tests / 9170 pass / 0 fail / 4 skipped; docs gates green."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-12-17, Slice 3 desktop/CUA parity] PowerShell 5.1 lost every nested `NativeInput+INPUT` union field assigned via `$inputs[0].u.mi.dx = ...` / `.u.ki...` (readback dx=0 flags=0; top-level `.type` persists when assigned non-zero), so SendInput injected no-op events. Fixed with C# `NativeInput.MakeMouse`/`MakeKey` factories; all 8 SendInput sites use them, and click/scroll/right-click/drag handlers capture the injected count and return a failure string when short. Live 2026-12-17: pc-child `right_click_at` -> title RIGHT_OK, `drag` -> DRAG_OK, `scroll_at` -> SCROLL_OK, `click_at` -> SECOND, `send_key` -> KEY_OK; app-hatch `see_and_click` confirmed `Title clicked` and `Now watching: Zoom Zoom`, `click_at` confirmed `Second pressed` by OCR. Tests: source shape (all `NativeInput+INPUT` forms banned, per-function factory-before-SendInput check, refusal-count branches pinned) + executable PS 5.1 probe (old nested pattern as negative control on nested dx/flags) + 30 mutation probes red/restored; full suite 9174 tests / 9170 pass / 0 fail / 4 skipped. Remaining: media_key's SMTC fallback was not separately live-probed (its Send-VkKey fallback shares the tested factory); key callers still test `$script:LastVkSent -lt 1` rather than a partial 1-of-2 injection. Evidence: `mythos/.cache/desktop-audit-2026-12-16/slice3-live-results.json`, `slice3-key-probe-results.json`.",
+          "source": "mythos/adapters/pc-child/ps-automation.ps1; mythos/test/bug-485-ps-input-struct.test.js; mythos/test/slice3-strict-ocr-match.test.js"
+        }
+      },
+      {
+        "n": 486,
+        "shape": "entry",
+        "state": "verified",
+        "title": "ui_click on Chromium invokes the control but reports unverified because its oracle watches only top-level window/child counts (filed 2026-12-16; reproduced live)",
+        "detail": {
+          "cause": "The invoke path succeeds (mechanism `invoke`), but the `ui-pattern-state` check compares only top-level window and child counts, which do not change for an in-page DOM update. The result is a false negative, not a failed click."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-12-18, Slice 4 desktop/CUA parity: ps-automation.ps1 Get-UiaSubtreeSignature (depth 16, 240 nodes, 600 ms; SHA256 of visible names under the window; warm read then baseline before Invoke; after-read only when the four old signals did not move; partial reads never compared) adds 'uia-subtree' to the invoke oracle. Isolated Brave chromium-probe.html (signature scoped to the invoked element's Document ancestor, offscreen subtrees skipped, stability re-read 1.2 s later): Watch video confirmed:true (subtree 8 nodes c5622c4c -> 9 nodes 49611f0a, 2.8 s), Deep Chromium Action confirmed:true (9 nodes 49611f0a -> 9 nodes 341550cd, 2.6 s); negative control Do nothing button: same 2 nodes/digest, confirmed:false; 1 Hz ticker negative control: confirmed:false \"(still changing: 3 nodes ...)\". Also verified through the app WS hatch ui_click (evidence oracle ui-pattern-state). test/bug-486-ui-click-subtree-oracle.test.js (6), mutations recorded in its header.] [MEASURED 2026-12-16, Slice 0 desktop/CUA parity] `ui_click` on a deep Chromium control invokes the right element but reports `unverified:true` because its `ui-pattern-state` oracle compares only top-level window/child counts. Live on a Brave probe page: `ui_elements` depth 2 = 3 elements, `truncated:1`; depth 16 = 74 elements, max path length 9, `Deep Chromium Action` a `ControlType.Hyperlink` at path `[\"1\",\"0\",\"0\",\"1\",\"1\",\"0\",\"1\",\"4\"]`. `ui_click({name:\"Deep Chromium Action\"})` returned `ok:true, unverified:true`, reason `invoke-side-effect ... before windows 1, children 2 ... after windows 1, children 2`; OCR immediately after read `Deep Chromium Action Activated`. Same for `Watch video`: `unverified:true` but OCR read `Now watching: Zoom Zoom`. Consumers: `ui_click` evidence reporting and voice narration of unverified actions. Remaining evidence: real YouTube/Electron tree size unmeasured against the 240-node/600 ms bounds (partial reads are reported and never compared, so this remains unverified there); attended Chromium click-latency feel owed.",
+          "source": "mythos/src/core/effectors/from-pc.js; mythos/adapters/pc-child/ps-automation.ps1"
+        }
+      },
+      {
+        "n": 487,
+        "shape": "entry",
+        "state": "verified",
+        "title": "desktop_controls / desktop_click: the OpenSky numbered-controls port (filed 2026-12-17, Slice 2; live-verified)",
+        "detail": {
+          "fix": "`desktop_controls` (T0) asks pc-child's `controls_snapshot` for a bounded UIA walk (600 ms budget, 512 nodes, depth 32, at most 96 controls; role allowlist Button/Hyperlink/TabItem/CheckBox/RadioButton/MenuItem, Button+Toggle -> switch; excludes disabled/offscreen/password/Edit/ComboBox/Spinner subtrees and traverses Window containers), returns a compact numbered list capped at 48 with 36x32 px collision skip and a structural truncation note. `desktop_click` (T3, operator-present-trusted and session-grantable like `ui_click`/`click_at`, mapped to TOOL_OPERATION `pointer`, with FOCUS_FIRST bringing an approved window forward) consumes one numbered control: the PS side re-validates the snapshot id/TTL (20 s), index+token agreement, foreground window identity, fresh FromPoint hit-test, token/role/name/rect equality and enabled state, then invokes through `Handle-UiClick`'s existing pattern…"
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[LIVE 2026-12-17, Slice 2 desktop/CUA parity] The OpenSky controls-layer port is live: `desktop_controls` (T0) takes a bounded numbered snapshot of a foreground/given window and `desktop_click` (T3) clicks one number through the existing input gate and UIA pattern ladder; the snapshot is single-use and expires after 20 s (PS + JS), and stale/expired/changed/disabled/out-of-range refusals are distinct. Live evidence: HTA scratch host — snapshot 5 controls, click Watch video verified by OCR `expect: \"Now watching\"`, title changed, two rapid snapshots refused the first as `stale-snapshot`, a second click on the consumed snapshot refused; isolated Brave profile on `chromium-probe.html` — first snapshot 15 controls incl Watch video + Deep Chromium Action, Watch clicked + OCR-verified, Deep clicked + OCR-verified; compiled WinForms scratch exe — CheckBox toggle oracle verified (`toggle-state: Off -> On`), RadioButton selection oracle verified (`is-selected false -> true`), Button invoke honestly unverified (BUG-486 oracle gap, expected); Calculator (WinUI3) snapshot after warm-up 34 controls; PowerShell-hosted WinForms snapshot succeeded and clicking it was refused as a command window by the input gate. A second walk inside the same snapshot handles Chromium's lazy a11y tree, and ControlType.Window containers are traversed (WinUI3 content lives under one). Remaining evidence: a Notepad click was not re-run — launching Win11 Notepad restored operator tabs (Slice 0 warning), so the WinUI3 path was verified on Calculator instead; the first snapshot on a cold WinUI/Chromium window can still be honestly time-limited/partial (note says so; the next call is complete).",
+          "source": "mythos/src/core/effectors/from-desktop-pick.js; mythos/src/core/effectors/desktop-pick-model.js; mythos/src/core/effectors/desktop-snapshot.js; mythos/adapters/pc-child/ps-automation.ps1; mythos/test/desktop-pick-model.test.js; mythos/test/desktop-pick-effector.test.js; mythos/test/desktop-pick-ps-source.test.js"
+        }
+      },
+      {
+        "n": 488,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "desktop_click / click_at / see_and_click accept an `expect` already on screen before the action (filed 2026-12-18 from the release-readiness gate; FIXED 2026-12-19; ATTENDED-VERIFIED 2026-12-20)",
+        "detail": {
+          "cause": "`from-desktop-pick.js` reads the before-OCR baseline around line 135 and runs `settleForChange` + `clickVerdict` around lines 163-166. `see-and-click-settle.js:94-96` returns `kind:'expected'` the moment the AFTER read contains the expected text, without comparing the BEFORE read; `readScreenText()` (`from-desktop-pick.js:55`) takes no pid, so the read covers every visible window including MYTHOS's own HUD. The same shared path is used by `click_at` and `see_and_click`.",
+          "verification": "`test/bug-488-expect-baseline.test.js` (14): shared helper, zero after-reads on a refused baseline, desktop_click/click_at/see_and_click no-op + pre-existing expect become unverified, expect-appears-after still verifies, pid-scoped command assertions on both reads, click_at pid-omitted whole-desktop default, and the three dead-pid widened-read refusals; `test/cua-act-evidence.test.js` adds its widened-read refusal. Mutation probes run 2026-12-19: baseline refusal, desktop_click pid drop, click_at pid drop, clickVerdict baseline branch, seeAndClick baseline wording (4/2/1/2/1 red), plus the three widened-read guards (1/1/2 red), each sha256-verified restored byte-exact."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[FIXED 2026-12-19, desktop/CUA parity gate follow-up H2] Shared `baselineContainsExpect` rule in ocr-text-match.js now sits inside settleForChange: an expect already in the BEFORE OCR text returns kind:'baseline' before any after-read, and clickVerdict/seeAndClickUnverifiedReason report unverified (\"already on screen beforehand\"). Pid-scoped OCR: desktop_click passes rec.window.pid to both reads; see_and_click uses its optional pid on both reads; click_at gains an optional pid (scope decision: no pid keeps the whole-desktop read, pid scopes both reads). screen_read_text resolves a pid to the process MAIN window (Resolve-TargetWindow -> MainWindowHandle), so secondary-window/new-window expects stay honestly unverified; dead-pid widened whole-screen reads (BUG-126 scope/note) are refused as unreadable by all three settle readers (code-audit finding 2026-12-19). cua-act-evidence uses the shared helper. Tests test/bug-488-expect-baseline.test.js (14 tests) + cua-act-evidence widened-refusal test; eight mutation probes 2026-12-19 red. Attended live check 2026-12-20 on the running Electron app: `see_and_click` Watch video with pre-existing expect \"Idle status\" delivered the click (HTA title ...WATCHED) and returned unverified with the baseline reason; `desktop_click` Apply changes with pre-existing expect \"Agree to continue\" delivered the UIA invoke (WinForms title ...APPLIED, UIA oracle confirmed) and returned unverified with the baseline reason; `click_at` Choose option B with pre-existing expect delivered (title ...OPTION_B) and returned unverified with the baseline reason; positive controls with expects that appeared only after the click verified via OCR (`Second pressed`, `CHECKED`, `APPLIED`). No false-verified path observed in any mode.",
+          "source": "mythos/src/core/effectors/from-desktop-pick.js; mythos/src/core/effectors/see-and-click-settle.js; mythos/src/core/effectors/cua-act-evidence.js; mythos/src/core/effectors/ocr-text-match.js; mythos/src/core/effectors/ui-target.js; mythos/src/core/effectors/click-at-evidence.js; mythos/src/core/effectors/from-pc.js"
+        }
+      },
+      {
+        "n": 489,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "Live close during an in-flight desktop tool can leave the renderer stuck at burst fps (filed 2026-12-18 from the release-readiness gate; FIXED 2026-12-19; ATTENDED-VERIFIED 2026-12-20)",
+        "detail": {
+          "cause": "`live-screen-burst.js:122` refuses to notify while `live.isOpen()` is false, and `:85` `reset()` sets the controller inactive without the client being told (notify returns at the Live-open gate). The renderer's holding message carries no tail timer (`screen-rate.js:83`), and after `f44feda4` capture deliberately survives a transient `closed` state (BUG-059 auto-reopen; `s2s-bridge.js:984`). So a session close during a desktop tool sends no stop message and arms no client timer, leaving capture at 1-4 fps (default 2) until a later tool's tail or a manual share toggle.",
+          "verification": "`test/bug-489-burst-stops-on-close.test.js`: close during a held tool -> stop frame sent while Live closed, renderer `screen-rate` back to base fps, no timers left; open-Live reset unchanged; sharing-disabled silent and closed-Live start/tail still suppressed; source pin for the renderer's ws-state reset + unsubscribe in `stop()`. Mutation probes 2026-12-19: forced-stop branch dropped -> 1 red; reset drops force -> 1 red; screen-share ws reset dropped -> 1 red; unsubscribe dropped -> 1 red."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[FIXED 2026-12-19, desktop/CUA parity gate follow-up M1] createLiveScreenBurst reset() calls setActive(false, {force:true}) and the registry notify lets a forced active:false frame through while live.isOpen() is false; the Live-open gate stays on start/tail and setScreenBurst, sharing-disabled stays silent, capture lifetime untouched (BUG-059 auto-reopen). screen-share.js also subscribes to the ws transport state (onStateChange) and resets its controller rate to base whenever the socket leaves 'open' (reviewer finding: a dropped socket cannot receive the forced frame); unsubscribed in stop(). Tests test/bug-489-burst-stops-on-close.test.js (4 tests) prove stop frame while closed, renderer back to base fps, no timers, ws-state reset source pin; four mutation probes red. Attended live check 2026-12-20 on the running Electron app with a real Gemini Live session (LIVE_SCREEN_SHARE_ENABLED=true): during an in-flight screen_look desktop tool (live-screen-rate active:true fps:2 holding:true at 13:47:49.846Z) the HUD sent live-close at 13:47:51.217Z; the server sent the forced live-screen-rate active:false fps:0.5 at 13:47:51.219Z while live-state closed (client-request) at 13:47:51.220Z; renderer video frames went 469ms burst gap then 2376ms then ~2000ms steady (capture stayed active, BUG-059) while the tool completed at 13:47:54.267Z with no further rate change. A second close run (13:45:30.096Z holding, 13:45:30.138Z close, 13:45:30.140Z forced stop, tool completed 13:45:34.474Z) showed the same return to ~2000ms frames. Evidence .cache/p4-live/evidence/row5-bug489-close-during-tool.json and row5-7-bug489-bug491-live.json. Auto-reopen was observed delayed in the second run (live-open sent 13:47:51.220Z, live-state opening 13:51:26.163Z) — recorded as an anomaly for triage, not part of this row.",
+          "source": "mythos/src/core/voice/live-screen-burst.js; mythos/ui/public/js/voice/screen-share.js; mythos/test/bug-489-burst-stops-on-close.test.js"
+        }
+      },
+      {
+        "n": 490,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "`cua_type_text` is missing from the voice honesty layer (filed 2026-12-18 from the release-readiness gate; FIXED 2026-12-19; ATTENDED-VERIFIED 2026-12-20)",
+        "detail": {
+          "cause": "`claim-check.js:113` `backingTools: ['ui_type','send_key']` omits `cua_type_text`, and `voice-agent.js:413-417` `OUTCOME_CLAIMED_TOOLS` includes `ui_type` but not `cua_type_text`. A real `cua_type_text` into a compose box therefore does not back \"I sent it\" (a false retraction, the BUG-434 direction), and an unverified caret-path write can be spoken as an outcome with no corrective brain call. `cua_set_value` has the same shape but no existing claim category.",
+          "verification": "`test/bug-490-typing-voice-honesty.test.js`: derived value-write class = the five text-into-control TIER_TABLE tools, every one in `sending.backingTools` and in `OUTCOME_CLAIMED_TOOLS`; non-control writes stay out; every value-write tool's proven success backs \"I sent the text\", a failed one does not; an unverified `cua_type_text` forces the corrective pass. Release-gate code audit finding (2026-12-19, HIGH): the first draft's unverified-row fixture used `{ok:true, unverified:true}`, a shape `live-tool-adapter` never emits (real unverified rows are `{ok:false, unverified:true, dispatchOk:true}`); fixed to the real wire shape and pinned alongside `ui_type` parity — an unverified row does NOT back the effect claim (\"I sent the text\", the STRENGTH rule in claim-backing.js) and is handled by `OUTCOME_CLAIMED_TOOLS` -> corrective pass. Mutation probes 2026-12-19: remove `cua_type_text` from b…"
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[FIXED 2026-12-19, desktop/CUA parity gate follow-up M2] Value-write class added to claim-check.js sending.backingTools and voice-agent.js OUTCOME_CLAIMED_TOOLS: cua_type_text, browser_type, browser_fill_form, cua_set_value (plus the existing ui_type/send_key); derived tests pin every TIER_TABLE write verb (type/fill_form/set_value) and pin non-control writes out. Reviewer finding 2026-12-19: a *type* substring filter missed browser_fill_form + cua_set_value, which still flagged \"I sent the text\" as unbacked. Tests test/bug-490-typing-voice-honesty.test.js (7 tests) + four mutation probes red. Attended live check 2026-12-20 on the running Electron app with a real Gemini Live session (input was a HUD-typed utterance driven through the real HUD WebSocket via CDP, not microphone speech): ui_type on the scratch host returned ok:true unverified:true (no editable caret) and the Live transcript accurately said it could not confirm typing; cua_type_text returned ok:true unverified:true (verify=unreadable; background insert could not be confirmed), the live.text-injected ad4-correction-retract claim retract fired at 14:02:48.912Z, the transcript qualified \"it's still unverified\", and OCR after showed no hello world text. Evidence .cache/p4-live/evidence/row6-bug490-typing.json and row6b-bug490-cua-typing.json.",
+          "source": "mythos/src/core/voice/claim-check.js; mythos/src/core/voice/voice-agent.js; mythos/test/bug-490-typing-voice-honesty.test.js"
+        }
+      },
+      {
+        "n": 491,
+        "shape": "entry",
+        "state": "fixed",
+        "title": "`reset()` keeps `inFlight`, so a hung tool across Live close/reopen can hold a burst forever (filed 2026-12-18 from the release-readiness gate; FIXED 2026-12-19; ATTENDED-VERIFIED 2026-12-20)",
+        "detail": {
+          "cause": "`live-screen-burst.js:85` `reset()` deliberately keeps `inFlight` so a stale tool end cannot stop a later tool. If a dispatch hangs across a Live state loss and reopen, the later tool's `end()` never reaches zero and the tail never starts; capture stays at burst rate while sharing is enabled.",
+          "verification": "`test/bug-491-burst-generation-token.test.js`: a never-settling tool across reset cannot hold a later burst (pure + registry); a stale end from an old generation is ignored while a later tool is in flight; an untokened end is ignored; parallel same-generation tools still hold; dispose bumps the generation. `slice5-live-screen-burst-followup.test.js` and `slice5-live-screen-burst.test.js` updated to pass generation tokens to every direct `end()`. Mutation probes 2026-12-19: end generation check dropped -> 2 red; reset stops bumping/zeroing -> 2 red (first run survived because both tests settled tool A; the never-settles pure and registry tests were added); run stops passing the token -> 1 red; end weakens back to `gen !== undefined && ...` -> 1 red."
+        },
+        "campaign": {
+          "disposition": "currently verified",
+          "evidence": "[FIXED 2026-12-19, desktop/CUA parity gate follow-up M3] Generation token replaces the bare inFlight count: begin() returns the generation, run() passes it to end(token), reset()/dispose() bump the generation and zero inFlight; end requires the token (an untokened end is ignored — reviewer finding 2026-12-19), stale ends are ignored. Tests test/bug-491-burst-generation-token.test.js (7 tests: never-settling tool, stale end while a later tool is in flight, untokened end, parallel tools, dispose); four mutation probes red. Attended live check 2026-12-20 shared with BUG-489 on the running Electron app with a real Gemini Live session: close during an in-flight screen_look reset the burst (forced stop 0.5 fps at 13:47:51.219Z); the old tool completed at 13:47:54.267Z with no rate message and video frame gaps stayed ~2000ms; after auto-reopen (live-state open 13:51:27.431Z) a new desktop tool burst to 2 fps (~445-516ms gaps from 14:00:28.024Z), tailed at 14:00:32.777Z, and stopped to 0.5 fps at 14:00:35.775Z. Evidence .cache/p4-live/evidence/row5-7-bug489-bug491-live.json and row7-bug491-reopened-session-burst.json.",
+          "source": "mythos/src/core/voice/live-screen-burst.js; mythos/test/bug-491-burst-generation-token.test.js"
+        }
       }
     ],
     "counts": {
-      "verified": 93,
-      "fixed": 182,
-      "open": 39,
-      "coded": 9,
+      "verified": 97,
+      "fixed": 191,
+      "open": 38,
+      "coded": 10,
       "diagnosed": 1,
       "duplicate": 2,
       "unrecorded": 0
     },
-    "total": 326,
+    "total": 339,
     "openDeclared": [
       274,
       275,
@@ -6385,15 +6583,14 @@
       464,
       466,
       467,
-      468,
       469,
       470,
-      471,
       472,
       473,
       476,
       477,
-      478
+      478,
+      484
     ],
     "pointerOnly": 11,
     "generatedFrom": "BUGS.md"

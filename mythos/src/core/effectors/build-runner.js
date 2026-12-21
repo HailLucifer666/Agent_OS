@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('crypto'); // issue #222: collision-free entity ids (crypto.randomUUID)
+
 // effectors/build-runner.js — WRAPS app/lib/orchestrator.js as an effector-facing job
 // runner. NOT absorbed into GoalSystem: cognition runs at 1s cadence (MYTHOS_TICK_MS) and
 // must never block on a multi-minute build; build-runner owns its own queue/pump loop,
@@ -146,7 +148,7 @@ function createBuildRunner({ config, brain, bus, vault, verifier, buildEngine, r
       return fail('No spec — card missing description');
     }
     var job = {
-      id: 'job-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      id: 'job-' + crypto.randomUUID(), // issue #222: Date.now()+Math.random collided for same-ms calls
       kind: kind,
       goalId: goalId != null ? goalId : null,
       status: 'queued',
@@ -308,16 +310,27 @@ function createBuildRunner({ config, brain, bus, vault, verifier, buildEngine, r
             verification.issues.join('; ') + '.\n' + guidance,
             'build-runner-retry:' + job.id
           );
-          if (retryResult && !retryResult.offline) {
-            raw = retryResult.content; job.laneFallback = !!retryResult.laneFallback;
-            // Re-verify the retry — only rule-based issues block shipment.
-            var reverify = await verifier.verify(raw, job.spec || prompt);
-            if (reverify.warnings && reverify.warnings.length) {
-              job._verifyWarnings = reverify.warnings;
-            }
-            if (!reverify.pass) {
-              throw new Error('build failed verification after retry: ' + reverify.issues.join('; '));
-            }
+          // Issue #212 (2026-12-20): an offline/null/aborted/empty retry used to
+          // skip this whole block and fall through to run() with `raw` still
+          // holding the artifact that had just failed verification. Every retry
+          // that yields no usable artifact must fail the job, naming why.
+          if (!retryResult || retryResult.offline || retryResult.aborted || !retryResult.content) {
+            var retryWhy = !retryResult
+              ? 'retry returned no result'
+              : retryResult.offline
+                ? ('retry engine offline' + (retryResult.error ? ': ' + retryResult.error : ''))
+                : retryResult.aborted ? 'retry aborted' : 'retry returned no content';
+            throw new Error('build failed verification after retry: ' + retryWhy
+              + ' (first-pass issues: ' + verification.issues.join('; ') + ')');
+          }
+          raw = retryResult.content; job.laneFallback = !!retryResult.laneFallback;
+          // Re-verify the retry — only rule-based issues block shipment.
+          var reverify = await verifier.verify(raw, job.spec || prompt);
+          if (reverify.warnings && reverify.warnings.length) {
+            job._verifyWarnings = reverify.warnings;
+          }
+          if (!reverify.pass) {
+            throw new Error('build failed verification after retry: ' + reverify.issues.join('; '));
           }
         } else if (!verification.pass) {
           // Already retried or retry didn't help — block shipment (rule-based issues only)

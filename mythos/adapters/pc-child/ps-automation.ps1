@@ -25,6 +25,12 @@
 #   { "ok": true, "result": <any> }
 #   { "ok": false, "error": "reason string" }
 
+# B2e (2026-09-29 audit): MYTHOS's own process ids, passed by pc-child/index.js at
+# spawn and fixed for this child's life. Input into their windows is refused (see
+# "Input gate" below). A script parameter rather than an environment variable, so
+# nothing inherited from the environment can set it.
+param([string]$InputOwnPids = '')
+
 $ErrorActionPreference = 'Continue'
 
 # ---- Console I/O encoding ----
@@ -186,6 +192,30 @@ public static class NativeInput {
     public const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
     public const uint MOUSEEVENTF_RIGHTUP = 0x0010;
     public const uint MOUSEEVENTF_WHEEL = 0x0800;
+
+    // BUG-485 (2026-12-17). PowerShell 5.1 copies value types on array
+    // indexing and nested member access, so `$inputs[0].type = ...` and
+    // `$inputs[0].u.mi.dx = ...` never persisted (readback type=0 flags=0
+    // dx=0); SendInput accepted the all-zero structs and returned 3. Build the
+    // struct here, where a local struct variable is addressable, and hand
+    // PowerShell a fully populated value. mouseData is signed (a negative wheel
+    // delta) stored as the raw uint32 bit pattern.
+    public static INPUT MakeMouse(int dx, int dy, int mouseData, uint dwFlags) {
+        MOUSEINPUT mi = new MOUSEINPUT();
+        mi.dx = dx; mi.dy = dy; mi.mouseData = unchecked((uint)mouseData); mi.dwFlags = dwFlags;
+        INPUT input = new INPUT();
+        input.type = INPUT_MOUSE;
+        input.u.mi = mi;
+        return input;
+    }
+    public static INPUT MakeKey(ushort wVk, ushort wScan, uint dwFlags) {
+        KEYBDINPUT ki = new KEYBDINPUT();
+        ki.wVk = wVk; ki.wScan = wScan; ki.dwFlags = dwFlags;
+        INPUT input = new INPUT();
+        input.type = INPUT_KEYBOARD;
+        input.u.ki = ki;
+        return input;
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
@@ -377,16 +407,13 @@ function Get-RectBounds($rect) {
 }
 
 function Send-VkKey($vk) {
+    if (-not (Test-InputLandingAllowed 'keys')) { $script:LastVkSent = 0; return }
+    # BUG-485: whole structs come from the C# factory - PowerShell nested field
+    # assignment zeroes them on 5.1.
     $inputs = @(
-        (New-Object 'NativeInput+INPUT'),
-        (New-Object 'NativeInput+INPUT')
+        [NativeInput]::MakeKey([uint16]$vk, 0, 0),
+        [NativeInput]::MakeKey([uint16]$vk, 0, [NativeInput]::KEYEVENTF_KEYUP)
     )
-    $inputs[0].type = [NativeInput]::INPUT_KEYBOARD
-    $inputs[0].u.ki.wVk = $vk
-    $inputs[0].u.ki.dwFlags = 0
-    $inputs[1].type = [NativeInput]::INPUT_KEYBOARD
-    $inputs[1].u.ki.wVk = $vk
-    $inputs[1].u.ki.dwFlags = [NativeInput]::KEYEVENTF_KEYUP
     # Capture SendInput's return (count of events actually injected) into a
     # script-scope var instead of [void]-discarding it, so callers can tell a
     # silent no-op (0 = blocked by UIPI/higher-integrity foreground) from a
@@ -598,16 +625,11 @@ function Send-UnicodeText($text) {
     $script:LastVkSent = 0
     # Send each character as a Unicode key event pair (down + up)
     foreach ($ch in $text.ToCharArray()) {
+        if (-not (Test-InputLandingAllowed 'keys')) { break }
         $inputs = @(
-            (New-Object 'NativeInput+INPUT'),
-            (New-Object 'NativeInput+INPUT')
+            [NativeInput]::MakeKey(0, [uint16][int]$ch, [NativeInput]::KEYEVENTF_UNICODE),
+            [NativeInput]::MakeKey(0, [uint16][int]$ch, ([NativeInput]::KEYEVENTF_UNICODE -bor [NativeInput]::KEYEVENTF_KEYUP))
         )
-        $inputs[0].type = [NativeInput]::INPUT_KEYBOARD
-        $inputs[0].u.ki.wScan = [int]$ch
-        $inputs[0].u.ki.dwFlags = [NativeInput]::KEYEVENTF_UNICODE
-        $inputs[1].type = [NativeInput]::INPUT_KEYBOARD
-        $inputs[1].u.ki.wScan = [int]$ch
-        $inputs[1].u.ki.dwFlags = [NativeInput]::KEYEVENTF_UNICODE -bor [NativeInput]::KEYEVENTF_KEYUP
         $script:LastVkSent += [NativeInput]::SendInput(2, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
         # Small delay between characters to avoid overwhelming the target
         Start-Sleep -Milliseconds 5
@@ -629,7 +651,8 @@ function Resolve-AppPathFromRegistry($name) {
     )
     foreach ($root in $roots) {
         try {
-            $key = Get-Item -Path (Join-Path $root $exeName) -ErrorAction Stop
+            # -LiteralPath: with -Path, "p*" expanded and resolved PowerShell.exe (B2a review, 2026-09-29).
+            $key = Get-Item -LiteralPath (Join-Path $root $exeName) -ErrorAction Stop
             $resolved = $key.GetValue('')
             if ($resolved -and (Test-Path -LiteralPath $resolved)) { return $resolved }
         } catch { }
@@ -652,11 +675,11 @@ function Resolve-AppViaStartApps($name) {
     try {
         $apps = @(Get-StartApps -ErrorAction Stop)
         $exact = $apps | Where-Object { $_.Name -ieq $name } | Select-Object -First 1
-        if ($exact) { return $exact.AppID }
+        if ($exact) { return $exact }
         $prefix = $apps | Where-Object { $_.Name -like "$name*" } | Sort-Object { $_.Name.Length } | Select-Object -First 1
-        if ($prefix) { return $prefix.AppID }
+        if ($prefix) { return $prefix }
         $sub = $apps | Where-Object { $_.Name -like "*$name*" } | Sort-Object { $_.Name.Length } | Select-Object -First 1
-        if ($sub) { return $sub.AppID }
+        if ($sub) { return $sub }
     } catch { }
     return $null
 }
@@ -847,109 +870,149 @@ function New-LaunchResult($Name, $ResolvedPid, $Resolution, $Via) {
     return $r
 }
 
-function Handle-LaunchApp($name) {
-    if (-not $name) { return 'App name is required.' }
-    # A bare non-string JSON value (e.g. a number) reaches here as-is; coerce
-    # before .ToLowerInvariant() below, which only exists on [string] and would
-    # otherwise throw a MethodInvocationException that crashes this dispatch
-    # loop (transient DoS - pc-child auto-restarts, but every in-flight command
-    # is lost until it does).
+# B2a (2026-09-29 audit): RESOLUTION, separated from launching. The ladder is
+# the one Handle-LaunchApp always walked - Spotify, KnownApps (with their fixed
+# args), registry App Paths, Start Apps - and then it STOPS. The generic
+# `Start-Process -FilePath $name` that used to follow handed the raw,
+# model-chosen string to ShellExecute, which runs cmd, powershell, a full path,
+# a UNC path, ms-settings:, a .cpl - with no confirmation, because launch_app is
+# tier 2. Unresolved now means unresolved.
+# Read-only: registry reads and Get-StartApps. Nothing is started here. The Node
+# side (effectors/launch-app.js + launch-policy.js) decides whether the record
+# may run at all, and the operator approves anything that is not an ordinary app.
+function Resolve-LaunchTarget($name) {
+    if (-not $name) { return @{ resolved = $false; reason = 'App name is required.' } }
     $name = [string]$name
-
-    # Special handling for Spotify - use URI scheme (works for both desktop and Windows Store/UWP apps)
-    if ($name -eq 'spotify' -or $name -like 'spotify:*') {
-        # Use Spotify URI scheme - works for both desktop and Windows Store versions
-        # Supports spotify: (launch app), spotify:track:<id>, spotify:search:<query>
-        try {
-            Start-Process $name -ErrorAction Stop
-            Start-Sleep -Milliseconds 1500
-            # Try to get the PID after launch
-            $proc = Get-Process -Name 'Spotify' -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($proc) {
-                return @{ pid = $proc.Id; name = $name; launched = $true }
-            }
-            return @{ name = $name; launched = $true; note = 'launched via URI scheme' }
-        } catch {
-            return ('Failed to launch Spotify via URI: ' + $_.Exception.Message)
-        }
-    }
-
-    # FIX 6: known installed desktop app - resolve before the generic
-    # Start-Process attempt below, which can't find apps with no PATH entry.
+    # A path, a URI or a command line is not an app name (effectors/launch-app.js
+    # refuses these first; this is the same rule where the lookup happens).
+    if ($name -match '[\\/:]') { return @{ resolved = $false; reason = 'not-an-app-name' } }
+    # Wildcards: -like below (Start Apps) would expand them, so "p*" meant "any app starting with p".
+    if ($name -match '[\*\?\[\]]') { return @{ resolved = $false; reason = 'wildcard-in-name' } }
+    if ($name -ieq 'spotify') { return @{ resolved = $true; kind = 'spotify'; identity = 'spotify'; fixedArgs = @() } }
     $attempted = @()
     $known = $script:KnownApps[$name.ToLowerInvariant()]
-    if ($known -and (Test-Path $known.path)) {
-        try {
-            $procArgs = @{ FilePath = $known.path; PassThru = $true; ErrorAction = 'Stop' }
-            if ($known.args) { $procArgs.ArgumentList = $known.args }
-            $proc = Start-Process @procArgs
-            Start-Sleep -Milliseconds 500
-            # AUDIT FIX: launcher-style entries (Discord's Squirrel Update.exe)
-            # spawn the real app and exit - $proc.Id would be the bootstrapper's
-            # transient PID, poisoning lastLaunchedPid upstream. Resolve the
-            # real process by name, same pattern as the Spotify branch above.
-            if ($known.procName) {
-                Start-Sleep -Milliseconds 1000
-                $real = Get-Process -Name $known.procName -ErrorAction SilentlyContinue | Select-Object -First 1
-                if ($real) { return @{ pid = $real.Id; name = $name; launched = $true } }
-                return @{ name = $name; launched = $true; note = 'launched via bootstrapper; app process not yet visible' }
-            }
-            return @{ pid = $proc.Id; name = $name; launched = $true }
-        } catch {
-            return ('Failed to launch "' + $name + '": ' + $_.Exception.Message)
+    if ($known) {
+        if (Test-Path -LiteralPath $known.path) {
+            $fixed = @()
+            if ($known.args) { $fixed = @($known.args) }
+            $rec = @{ resolved = $true; kind = 'known'; identity = $name.ToLowerInvariant(); executable = $known.path; fixedArgs = $fixed }
+            if ($known.procName) { $rec.procName = $known.procName }
+            return $rec
         }
-    } else {
-        # FIX 7: KnownApps only knows a literal per-user Win32 exe path. Apps
-        # reinstalled via a different channel - e.g. Slack as a Microsoft Store
-        # package - register under HKCU App Paths instead, or need the
-        # shell:AppsFolder\<AppID> launch form entirely. Both steps are
-        # best-effort and additive: any failure just falls through to the
-        # generic Start-Process attempt below, preserving the honest-failure
-        # contract.
-        if ($known) { $attempted += ('KnownApps path missing on disk: ' + $known.path) }
+        $attempted += ('KnownApps path missing on disk: ' + $known.path)
+    }
+    $regPath = Resolve-AppPathFromRegistry $name
+    if ($regPath) { return @{ resolved = $true; kind = 'app-paths'; identity = $name; executable = $regPath; fixedArgs = @() } }
+    $attempted += 'registry App Paths: no match'
+    $entry = Resolve-AppViaStartApps $name
+    if ($entry) { return @{ resolved = $true; kind = 'start-apps'; identity = $name; appId = [string]$entry.AppID; startName = [string]$entry.Name; fixedArgs = @() } }
+    $attempted += 'Get-StartApps: no match'
+    return @{ resolved = $false; reason = ('no application matches "' + $name + '". Tried: ' + ($attempted -join '; ')) }
+}
 
-        $regPath = Resolve-AppPathFromRegistry $name
-        if ($regPath) {
-            try {
-                $proc = Start-Process -FilePath $regPath -PassThru -ErrorAction Stop
+# B2a: launch EXACTLY a record resolve_app produced - never a name. The Node side
+# hands back the same record it resolved (and, for anything that is not an
+# ordinary app, only after the operator approved that record). Each kind is
+# re-validated here against this script's own tables before anything starts,
+# because the record arrives from outside this process and this is the last
+# place a path or an argument could be smuggled in.
+function Handle-LaunchApp($name, $target) {
+    if (-not $target) { return 'launch_app needs a resolved target: call resolve_app first (the by-name launch was removed on 2026-09-29).' }
+    $name = [string]$name
+    $kind = [string]$target.kind
+    try {
+        switch ($kind) {
+            'spotify' {
+                # The bare scheme only: tracks and searches go through open_uri.
+                Start-Process 'spotify:' -ErrorAction Stop
+                Start-Sleep -Milliseconds 1500
+                $proc = Get-Process -Name 'Spotify' -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($proc) { return @{ pid = $proc.Id; name = $name; launched = $true } }
+                return @{ name = $name; launched = $true; note = 'launched via URI scheme' }
+            }
+            'known' {
+                $known = $script:KnownApps[[string]$target.identity]
+                if (-not $known -or $known.path -ne [string]$target.executable) { return 'launch_app refused: that record does not match this script''s own KnownApps table.' }
+                if (-not (Test-Path -LiteralPath $known.path)) { return ('launch_app: ' + $known.path + ' is no longer on disk.') }
+                # The TABLE's arguments, never the record's (Discord's
+                # --processStart Discord.exe is the only one today).
+                $procArgs = @{ FilePath = $known.path; PassThru = $true; ErrorAction = 'Stop' }
+                if ($known.args) { $procArgs.ArgumentList = $known.args }
+                $proc = Start-Process @procArgs
+                Start-Sleep -Milliseconds 500
+                # AUDIT FIX: launcher-style entries (Discord's Squirrel Update.exe)
+                # spawn the real app and exit - resolve the real process by name.
+                if ($known.procName) {
+                    Start-Sleep -Milliseconds 1000
+                    $real = Get-Process -Name $known.procName -ErrorAction SilentlyContinue | Select-Object -First 1
+                    if ($real) { return @{ pid = $real.Id; name = $name; launched = $true } }
+                    return @{ name = $name; launched = $true; note = 'launched via bootstrapper; app process not yet visible' }
+                }
+                return @{ pid = $proc.Id; name = $name; launched = $true }
+            }
+            'app-paths' {
+                $exe = [string]$target.executable
+                if (-not [System.IO.Path]::IsPathRooted($exe) -or $exe -notmatch '\.exe$' -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+                    return 'launch_app refused: the resolved executable is not a rooted .exe on disk.'
+                }
+                # Re-resolve the name through the registry and require the SAME path:
+                # the checks above accept any rooted .exe, so without this a record
+                # naming an arbitrary executable would pass (B2a review, 2026-09-29).
+                if ((Resolve-AppPathFromRegistry ([string]$target.identity)) -ne $exe) {
+                    return 'launch_app refused: that record does not match what App Paths resolves for this name.'
+                }
+                # No ArgumentList: no arguments are ever passed on this path.
+                $proc = Start-Process -FilePath $exe -PassThru -ErrorAction Stop
                 Start-Sleep -Milliseconds 500
                 $realPid = Resolve-RealProcessAfterLaunch $proc $name
                 $resolution = $null
                 if (-not $realPid) { $resolution = Resolve-WindowedProcessByName $name 6000 }
                 return (New-LaunchResult $name $realPid $resolution 'registry-app-paths')
-            } catch { $attempted += ('registry path ' + $regPath + ': ' + $_.Exception.Message) }
-        } else { $attempted += 'registry App Paths: no match' }
-
-        $appId = Resolve-AppViaStartApps $name
-        if ($appId) {
-            try {
-                Start-Process "shell:AppsFolder\$appId" -ErrorAction Stop
+            }
+            'start-apps' {
+                $appId = [string]$target.appId
+                # Re-resolve the name and require the SAME entry, as for app-paths
+                # above: "any existing AppID" would accept a record naming another app.
+                $entry = Resolve-AppViaStartApps ([string]$target.identity)
+                if (-not $entry -or [string]$entry.AppID -ne $appId) { return 'launch_app refused: that record does not match what the Start menu resolves for this name.' }
+                Start-Process ('shell:AppsFolder\' + $appId) -ErrorAction Stop
                 Start-Sleep -Milliseconds 800
                 # A Store/UWP activation has no launcher process to follow, but the
-                # app it activates does own a real windowed process - find it by
-                # name. Returning no pid here is what left ui_type with nothing to
-                # foreground (see Resolve-WindowedProcessByName's comment).
+                # app it activates owns a real windowed process - find it by name.
                 $resolution = Resolve-WindowedProcessByName $name 8000
                 return (New-LaunchResult $name $null $resolution 'start-apps')
-            } catch { $attempted += ('shell:AppsFolder ' + $appId + ': ' + $_.Exception.Message) }
-        } else { $attempted += 'Get-StartApps: no match' }
-    }
-
-    # Try Start-Process with the name
-    try {
-        $proc = Start-Process -FilePath $name -PassThru -ErrorAction Stop
-        Start-Sleep -Milliseconds 500
-        $realPid = Resolve-RealProcessAfterLaunch $proc $name
-        $resolution = $null
-        if (-not $realPid) { $resolution = Resolve-WindowedProcessByName $name 6000 }
-        return (New-LaunchResult $name $realPid $resolution $null)
+            }
+            default { return ('launch_app refused: unknown target kind "' + $kind + '".') }
+        }
     } catch {
-        # FIX 4: an unresolvable name must report an honest failure, not
-        # silently fall back to opening File Explorer / triggering a browser
-        # web-search while still claiming success - a mistyped or unknown app
-        # name previously opened the wrong thing and reported launched:true.
-        $attempted += ('Start-Process "' + $name + '": ' + $_.Exception.Message)
-        return ('Failed to launch "' + $name + '". Tried: ' + ($attempted -join '; '))
+        return ('Failed to launch "' + $name + '": ' + $_.Exception.Message)
+    }
+}
+
+# B2a: the only URIs MYTHOS opens for itself - a Spotify track or search, and a
+# WhatsApp chat - as one narrow operation instead of launch_app's old
+# "Start-Process whatever-string". effectors/launch-app.js validates first; this
+# re-validates, because it is the last thing before ShellExecute.
+$script:AllowedUriPatterns = @(
+    '^spotify:track:[A-Za-z0-9]{22}$',
+    '^spotify:search:[A-Za-z0-9%._~!*''()\-]{1,2000}$',
+    '^whatsapp://send\?phone=[1-9][0-9]{7,14}$'
+)
+function Handle-OpenUri($uri) {
+    $uri = [string]$uri
+    $allowed = $false
+    foreach ($p in $script:AllowedUriPatterns) { if ($uri -cmatch $p) { $allowed = $true; break } }
+    if (-not $allowed) { return 'open_uri refused: only a Spotify track or search, or a WhatsApp chat link, may be opened this way.' }
+    try {
+        Start-Process $uri -ErrorAction Stop
+        if ($uri -clike 'spotify:*') {
+            Start-Sleep -Milliseconds 1500
+            $proc = Get-Process -Name 'Spotify' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($proc) { return @{ pid = $proc.Id; name = $uri; launched = $true } }
+        }
+        return @{ name = $uri; launched = $true }
+    } catch {
+        return ('Failed to open ' + $uri + ': ' + $_.Exception.Message)
     }
 }
 
@@ -1444,21 +1507,16 @@ function Handle-ScrollAt($x, $y, $amount, $direction) {
     $normX = [int]($x * 65535 / $screenW)
     $normY = [int]($y * 65535 / $screenH)
 
-    $move = New-Object 'NativeInput+INPUT'
-    $move.type = [NativeInput]::INPUT_MOUSE
-    $move.u.mi.dx = $normX
-    $move.u.mi.dy = $normY
-    $move.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
-
-    $wheel = New-Object 'NativeInput+INPUT'
-    $wheel.type = [NativeInput]::INPUT_MOUSE
-    $wheel.u.mi.dx = 0
-    $wheel.u.mi.dy = 0
-    $wheel.u.mi.mouseData = [uint32]$delta
-    $wheel.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_WHEEL
+    # BUG-485: factory-built structs (PowerShell nested assignment zeroes them).
+    $move = [NativeInput]::MakeMouse($normX, $normY, 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE))
+    $wheel = [NativeInput]::MakeMouse(0, 0, $delta, [NativeInput]::MOUSEEVENTF_WHEEL)
 
     $inputs = @($move, $wheel)
-    [void][NativeInput]::SendInput(2, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    if (-not (Test-InputLandingAllowed 'point' $x $y)) { return $script:InputLandingRefusal }
+    $sent = [NativeInput]::SendInput(2, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    if ([uint32]$sent -lt 2) {
+        return ('scroll_at failed: SendInput injected ' + [string]$sent + ' of 2 events (input blocked or dropped by a higher-integrity foreground app).')
+    }
     return @{ scrolled = $true; x = [int]$x; y = [int]$y; amount = $amt; direction = $dir }
 }
 
@@ -1469,23 +1527,18 @@ function Handle-RightClickAt($x, $y) {
     $normX = [int]($x * 65535 / $screenW)
     $normY = [int]($y * 65535 / $screenH)
 
+    # BUG-485: factory-built structs (PowerShell nested assignment zeroes them).
     $inputs = @(
-        (New-Object 'NativeInput+INPUT'),   # move
-        (New-Object 'NativeInput+INPUT'),   # right down
-        (New-Object 'NativeInput+INPUT')    # right up
+        [NativeInput]::MakeMouse($normX, $normY, 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE)),
+        [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_RIGHTDOWN),
+        [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_RIGHTUP)
     )
-    $inputs[0].type = [NativeInput]::INPUT_MOUSE
-    $inputs[0].u.mi.dx = $normX
-    $inputs[0].u.mi.dy = $normY
-    $inputs[0].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
 
-    $inputs[1].type = [NativeInput]::INPUT_MOUSE
-    $inputs[1].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_RIGHTDOWN
-
-    $inputs[2].type = [NativeInput]::INPUT_MOUSE
-    $inputs[2].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_RIGHTUP
-
-    [void][NativeInput]::SendInput(3, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    if (-not (Test-InputLandingAllowed 'point' $x $y)) { return $script:InputLandingRefusal }
+    $sent = [NativeInput]::SendInput(3, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    if ([uint32]$sent -lt 3) {
+        return ('right_click_at failed: SendInput injected ' + [string]$sent + ' of 3 events (input blocked or dropped by a higher-integrity foreground app).')
+    }
     return @{ rightClicked = $true; x = [int]$x; y = [int]$y }
 }
 
@@ -1504,37 +1557,25 @@ function Handle-Drag($x1, $y1, $x2, $y2) {
     # MOVE to start, LEFTDOWN, stepped MOVEs to end (so the OS registers a drag,
     # not a teleport), LEFTUP. 8 steps is enough for a smooth-enough drag.
     $steps = 8
+    # BUG-485: factory-built structs (PowerShell nested assignment zeroes them).
     $inputs = @()
-    $mv0 = New-Object 'NativeInput+INPUT'
-    $mv0.type = [NativeInput]::INPUT_MOUSE
-    $mv0.u.mi.dx = $start[0]
-    $mv0.u.mi.dy = $start[1]
-    $mv0.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
-    $inputs += $mv0
-
-    $down = New-Object 'NativeInput+INPUT'
-    $down.type = [NativeInput]::INPUT_MOUSE
-    $down.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_LEFTDOWN
-    $inputs += $down
+    $inputs += [NativeInput]::MakeMouse($start[0], $start[1], 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE))
+    $inputs += [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_LEFTDOWN)
 
     for ($i = 1; $i -le $steps; $i++) {
         $t = $i / $steps
         $ix = [int]($start[0] + ($end[0] - $start[0]) * $t)
         $iy = [int]($start[1] + ($end[1] - $start[1]) * $t)
-        $step = New-Object 'NativeInput+INPUT'
-        $step.type = [NativeInput]::INPUT_MOUSE
-        $step.u.mi.dx = $ix
-        $step.u.mi.dy = $iy
-        $step.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
-        $inputs += $step
+        $inputs += [NativeInput]::MakeMouse($ix, $iy, 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE))
     }
 
-    $up = New-Object 'NativeInput+INPUT'
-    $up.type = [NativeInput]::INPUT_MOUSE
-    $up.u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_LEFTUP
-    $inputs += $up
+    $inputs += [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_LEFTUP)
 
-    [void][NativeInput]::SendInput($inputs.Count, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    if (-not (Test-InputLandingAllowed 'point' $x1 $y1) -or -not (Test-InputLandingAllowed 'point' $x2 $y2)) { return $script:InputLandingRefusal }
+    $sent = [NativeInput]::SendInput($inputs.Count, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    if ([uint32]$sent -lt $inputs.Count) {
+        return ('drag failed: SendInput injected ' + [string]$sent + ' of ' + [string]$inputs.Count + ' events (input blocked or dropped by a higher-integrity foreground app).')
+    }
     return @{ dragged = $true; from = @{ x = [int]$x1; y = [int]$y1 }; to = @{ x = [int]$x2; y = [int]$y2 }; steps = $steps }
 }
 
@@ -2574,9 +2615,9 @@ function Find-UIAElementPathByName($TargetPid, $Name, $AutomationId, $Hwnd) {
     return @{ error = ($hits.Count + ' elements share ' + $asked + ', so this is ambiguous and nothing was clicked. Pass elementPath for the one you mean: ' + ($where -join ' | ')) }
 }
 
-function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd) {
+function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd, $ResolvedElement = $null) {
     $resolvedByName = $null
-    if (-not $elementPath) {
+    if ($null -eq $ResolvedElement -and -not $elementPath) {
         if (-not $Name -and -not $AutomationId) {
             return 'ui_click needs either elementPath (indices from ui_elements) or name (the element''s visible label).'
         }
@@ -2586,9 +2627,17 @@ function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd) {
         $resolvedByName = $byName.name
     }
     try {
-        $element = Resolve-UIAElement -TargetPid $TargetPid -ElementPath $elementPath -Hwnd $Hwnd
-        if ($element.error) { return $element.error }
-        $el = $element.element
+        if ($null -ne $ResolvedElement) {
+            # Slice 2: controls_click has already re-validated this exact UIA
+            # element (identity, rect, hit-test, enabled) against the live
+            # snapshot. Invoking the element it just checked closes the gap
+            # between validation and path re-resolution.
+            $el = $ResolvedElement
+        } else {
+            $element = Resolve-UIAElement -TargetPid $TargetPid -ElementPath $elementPath -Hwnd $Hwnd
+            if ($element.error) { return $element.error }
+            $el = $element.element
+        }
 
         # THE PATTERN LADDER (2026-08-20). Five UIA patterns, each with its own
         # element-specific oracle, and NO silent coordinate fallback.
@@ -2689,6 +2738,20 @@ function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd) {
                 $childrenBefore = Get-WindowChildCount $TargetPid $Hwnd
                 $fgBefore = [int][NativeInput]::GetForegroundWindow()
                 $expandBefore = Get-ExpandStateOrNull $el
+                # BUG-486 (Slice 4, 2026-12-18). A Chromium/Electron in-page DOM
+                # update changes none of the Win32-level signals above: same
+                # top-level windows, same window children, same foreground. The
+                # UIA subtree under the window DOES change (a label appears, a
+                # panel swaps), so a bounded re-read of it is the missing signal.
+                # Scoped to the invoked element's Document ancestor when it has
+                # one (Chromium/Electron web content), so browser-CHROME churn
+                # (Brave's tab "Memory usage ..." tooltip) cannot fake a click.
+                # The first read warms Chromium's lazily-built accessibility tree;
+                # the baseline is the second read, so an incomplete first walk
+                # cannot look like a change afterwards.
+                $sigRoot = Get-UiaDocumentRoot $el
+                $null = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot
+                $subtreeBefore = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot
                 $invokePattern.Invoke()
                 $windowsAfter = Wait-ForWindowCountChange $TargetPid $windowsBefore 900
                 $childrenAfter = Get-WindowChildCount $TargetPid $Hwnd
@@ -2700,10 +2763,42 @@ function Handle-UiClick($TargetPid, $elementPath, $Name, $AutomationId, $Hwnd) {
                 if ($childrenBefore -ge 0 -and $childrenAfter -ge 0 -and $childrenBefore -ne $childrenAfter) { $changed += 'window child count' }
                 if ($fgBefore -ne $fgAfter) { $changed += 'foreground window' }
                 if ($null -ne $expandBefore -and $expandBefore -ne $expandAfter) { $changed += 'expand-collapse state' }
+                $subtreeBeforeNote = ''
+                $subtreeAfterNote = ''
+                if ($changed.Count -eq 0) {
+                    $subtreeBeforeNote = ', subtree unreadable'
+                    $subtreeAfterNote = ', subtree unreadable'
+                    $subtreeAfter = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot
+                    if ($subtreeBefore.ok) {
+                        $limitedMark = ''
+                        if ($null -ne $subtreeBefore.limitedBy) { $limitedMark = ' (partial)' }
+                        $subtreeBeforeNote = ', subtree ' + $subtreeBefore.count + ' nodes ' + $subtreeBefore.hash.Substring(0, 8) + $limitedMark
+                    }
+                    if ($subtreeAfter.ok) {
+                        $limitedMark = ''
+                        if ($null -ne $subtreeAfter.limitedBy) { $limitedMark = ' (partial)' }
+                        $subtreeAfterNote = ', subtree ' + $subtreeAfter.count + ' nodes ' + $subtreeAfter.hash.Substring(0, 8) + $limitedMark
+                    }
+                    if ($subtreeBefore.ok -and $subtreeAfter.ok -and $null -eq $subtreeBefore.limitedBy -and $null -eq $subtreeAfter.limitedBy -and $subtreeBefore.hash -ne $subtreeAfter.hash) {
+                        # Reviewer finding 4 (2026-12-18): a ticking clock / video-time label
+                        # changes the subtree with no click at all. A change the click caused
+                        # stays put; a page still changing 1.2 s later is NOT attributed to the
+                        # click (false positive). Slower than the slowest common 1 Hz ticker.
+                        Start-Sleep -Milliseconds 1200
+                        $subtreeStable = Get-UiaSubtreeSignature $TargetPid $Hwnd $sigRoot
+                        if (-not ($subtreeStable.ok -and $null -eq $subtreeStable.limitedBy)) {
+                            $subtreeAfterNote = $subtreeAfterNote + ' (re-read failed)'
+                        } elseif ($subtreeStable.hash -ne $subtreeAfter.hash) {
+                            $subtreeAfterNote = $subtreeAfterNote + ' (still changing: ' + $subtreeStable.count + ' nodes ' + $subtreeStable.hash.Substring(0, 8) + ')'
+                        } else {
+                            $changed += 'uia-subtree'
+                        }
+                    }
+                }
                 $oracle = @{
                     name = 'invoke-side-effect'
-                    before = ('windows ' + $windowsBefore + ', children ' + $childrenBefore + ', fg ' + $fgBefore + ', expand ' + $(if ($null -eq $expandBefore) { 'n/a' } else { $expandBefore }))
-                    after = ('windows ' + $windowsAfter + ', children ' + $childrenAfter + ', fg ' + $fgAfter + ', expand ' + $(if ($null -eq $expandAfter) { 'n/a' } else { $expandAfter }))
+                    before = ('windows ' + $windowsBefore + ', children ' + $childrenBefore + ', fg ' + $fgBefore + ', expand ' + $(if ($null -eq $expandBefore) { 'n/a' } else { $expandBefore }) + $subtreeBeforeNote)
+                    after = ('windows ' + $windowsAfter + ', children ' + $childrenAfter + ', fg ' + $fgAfter + ', expand ' + $(if ($null -eq $expandAfter) { 'n/a' } else { $expandAfter }) + $subtreeAfterNote)
                     confirmed = ($changed.Count -gt 0)
                 }
                 if ($changed.Count -gt 0) { $oracle.changed = $changed }
@@ -4393,18 +4488,14 @@ function Send-VkCombo($modifierVks, $vk) {
 # Send-VkKey above -- the [Type] overload is unreliable for a nested type name on
 # PowerShell 5.1.
 function Send-VkKeyDown($vk) {
-    $inputs = @((New-Object 'NativeInput+INPUT'))
-    $inputs[0].type = [NativeInput]::INPUT_KEYBOARD
-    $inputs[0].u.ki.wVk = $vk
-    $inputs[0].u.ki.dwFlags = 0
+    if (-not (Test-InputLandingAllowed 'keys')) { $script:LastVkSent = 0; return }
+    $inputs = @([NativeInput]::MakeKey([uint16]$vk, 0, 0))
     $script:LastVkSent = [NativeInput]::SendInput(1, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
 }
 
 function Send-VkKeyUp($vk) {
-    $inputs = @((New-Object 'NativeInput+INPUT'))
-    $inputs[0].type = [NativeInput]::INPUT_KEYBOARD
-    $inputs[0].u.ki.wVk = $vk
-    $inputs[0].u.ki.dwFlags = [NativeInput]::KEYEVENTF_KEYUP
+    if (-not (Test-InputLandingAllowed 'keys')) { $script:LastVkSent = 0; return }
+    $inputs = @([NativeInput]::MakeKey([uint16]$vk, 0, [NativeInput]::KEYEVENTF_KEYUP))
     $script:LastVkSent = [NativeInput]::SendInput(1, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
 }
 
@@ -4960,6 +5051,7 @@ function Resolve-UIAElementOnce($TargetPid, $elementPath, $Hwnd) {
 }
 
 function Click-AtScreenCoords($x, $y) {
+    if (-not (Test-InputLandingAllowed 'point' $x $y)) { return [uint32]0 }
     # SendInput absolute move + left click
     # Normalize to 0-65535 range for MOUSEEVENTF_ABSOLUTE
     $screenW = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width
@@ -4967,34 +5059,27 @@ function Click-AtScreenCoords($x, $y) {
     $normX = [int]($x * 65535 / $screenW)
     $normY = [int]($y * 65535 / $screenH)
 
+    # BUG-485: factory-built structs (PowerShell nested assignment zeroes them).
     $inputs = @(
-        (New-Object 'NativeInput+INPUT'),   # move
-        (New-Object 'NativeInput+INPUT'),   # left down
-        (New-Object 'NativeInput+INPUT')    # left up
+        [NativeInput]::MakeMouse($normX, $normY, 0, ([NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE)),
+        [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_LEFTDOWN),
+        [NativeInput]::MakeMouse(0, 0, 0, [NativeInput]::MOUSEEVENTF_LEFTUP)
     )
 
-    $inputs[0].type = [NativeInput]::INPUT_MOUSE
-    $inputs[0].u.mi.dx = $normX
-    $inputs[0].u.mi.dy = $normY
-    $inputs[0].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_MOVE -bor [NativeInput]::MOUSEEVENTF_ABSOLUTE
-
-    $inputs[1].type = [NativeInput]::INPUT_MOUSE
-    $inputs[1].u.mi.dx = 0
-    $inputs[1].u.mi.dy = 0
-    $inputs[1].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_LEFTDOWN
-
-    $inputs[2].type = [NativeInput]::INPUT_MOUSE
-    $inputs[2].u.mi.dx = 0
-    $inputs[2].u.mi.dy = 0
-    $inputs[2].u.mi.dwFlags = [NativeInput]::MOUSEEVENTF_LEFTUP
-
-    [void][NativeInput]::SendInput(3, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    # BUG-485: return the injected-event count so Handle-ClickAt can fail
+    # honestly when SendInput drops the input (previously [void]-discarded and
+    # reported clicked:true while nothing moved).
+    $sent = [NativeInput]::SendInput(3, $inputs, [System.Runtime.InteropServices.Marshal]::SizeOf($inputs[0]))
+    return $sent
 }
 
 function Handle-ClickAt($x, $y) {
     if ($null -eq $x -or $null -eq $y) { return 'x and y coordinates are required.' }
     try {
-        Click-AtScreenCoords ([int]$x) ([int]$y)
+        $sent = Click-AtScreenCoords ([int]$x) ([int]$y)
+        if ($null -eq $sent -or [uint32]$sent -lt 3) {
+            return ('click_at failed: SendInput injected ' + [string]$sent + ' of 3 events (input blocked or dropped by a higher-integrity foreground app).')
+        }
         return @{ clicked = $true; x = [int]$x; y = [int]$y }
     } catch {
         return ('Click failed: ' + $_.Exception.Message)
@@ -5350,6 +5435,110 @@ function Get-WindowChildCount($TargetPid, $Hwnd) {
     } catch { return -1 }
 }
 
+# BUG-486 (Slice 4, 2026-12-18). Bounded UIA subtree signature - the signal the
+# invoke oracle was missing for Chromium/Electron in-page updates (BUG-486: an
+# in-page DOM change leaves windows, window children and foreground untouched,
+# so ui_click reported a working invoke as confirmed:false). Deliberately
+# bounded like the controls snapshot: depth 16, 240 nodes, 600 ms. Offscreen
+# subtrees are skipped (they cannot be what a click on a visible control
+# changed, and they are most of a long page's tree). A read that hits ANY bound
+# (time, nodes, depth, unreadable) says limitedBy so the caller never compares
+# a partial hash.
+$Script:UIA_SUBTREE_SIG_MAX_DEPTH = 16
+$Script:UIA_SUBTREE_SIG_MAX_NODES = 240
+$Script:UIA_SUBTREE_SIG_BUDGET_MS = 600
+
+function Add-UiaSignatureNodes($Node, $Depth, $State) {
+    if ($State.Aborted) { return }
+    if ($Depth -gt $Script:UIA_SUBTREE_SIG_MAX_DEPTH) { $State.Truncated = $true; return }
+    if ($State.Count -ge $Script:UIA_SUBTREE_SIG_MAX_NODES) { $State.Truncated = $true; return }
+    if ([DateTime]::UtcNow -gt $State.Deadline) { $State.Aborted = $true; return }
+    $children = $null
+    try {
+        $children = $Node.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+    } catch {
+        $State.Unreadable = $true
+        return
+    }
+    for ($i = 0; $i -lt $children.Count; $i++) {
+        if ($State.Aborted) { return }
+        if ($State.Count -ge $Script:UIA_SUBTREE_SIG_MAX_NODES) { $State.Truncated = $true; return }
+        if ([DateTime]::UtcNow -gt $State.Deadline) { $State.Aborted = $true; return }
+        $child = $children[$i]
+        $offscreen = $false
+        try { $offscreen = [bool]$child.Current.IsOffscreen } catch { $offscreen = $false }
+        if ($offscreen) { continue }
+        $childName = ''
+        try { $childName = [string]$child.Current.Name } catch { $childName = '' }
+        $State.Count = $State.Count + 1
+        [void]$State.Names.Append($childName.Replace("`r", ' ').Replace("`n", ' '))
+        [void]$State.Names.Append("`n")
+        Add-UiaSignatureNodes $child ($Depth + 1) $State
+    }
+}
+
+function Get-UiaDocumentRoot($Element) {
+    # BUG-486 (Slice 4): the nearest Document ancestor of the invoked element,
+    # or $null when the element is not inside one (native Win32/WinForms/etc.).
+    # Scoping the subtree signature here keeps browser chrome (tab tooltips such
+    # as Brave's changing "Memory usage ...") out of an in-page click's oracle.
+    if ($null -eq $Element) { return $null }
+    try {
+        $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+        $cur = $Element
+        $hops = 0
+        while ($null -ne $cur -and $hops -lt 40) {
+            try {
+                if ($cur.Current.ControlType.ProgrammaticName -eq 'ControlType.Document') { return $cur }
+            } catch { return $null }
+            try { $cur = $walker.GetParent($cur) } catch { return $null }
+            $hops = $hops + 1
+        }
+    } catch { }
+    return $null
+}
+
+function Get-UiaSubtreeSignature($TargetPid, $Hwnd, $RootElement = $null) {
+    try {
+        $root = $RootElement
+        if ($null -eq $root) {
+            $found = Find-UIAWindow $TargetPid $Hwnd
+            if ($found.error) { return @{ ok = $false; error = [string]$found.error } }
+            $root = $found.element
+        }
+        $state = @{
+            Names = New-Object System.Text.StringBuilder
+            Count = 0
+            Truncated = $false
+            Aborted = $false
+            Unreadable = $false
+            Deadline = [DateTime]::UtcNow.AddMilliseconds($Script:UIA_SUBTREE_SIG_BUDGET_MS)
+        }
+        $rootName = ''
+        try { $rootName = [string]$root.Current.Name } catch { $rootName = '' }
+        [void]$state.Names.Append($rootName.Replace("`r", ' ').Replace("`n", ' '))
+        [void]$state.Names.Append("`n")
+        Add-UiaSignatureNodes $root 0 $state
+
+        $limitedBy = $null
+        if ($state.Aborted) { $limitedBy = 'time' }
+        elseif ($state.Truncated) { $limitedBy = 'nodes' }
+        elseif ($state.Unreadable) { $limitedBy = 'unreadable' }
+
+        $digest = ''
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes([string]$state.Names.ToString())
+            $digest = ([System.BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '').ToLower()
+        } finally {
+            $sha.Dispose()
+        }
+        return @{ ok = $true; hash = $digest.Substring(0, 16); count = $state.Count; limitedBy = $limitedBy }
+    } catch {
+        return @{ ok = $false; error = [string]$_.Exception.Message }
+    }
+}
+
 function Get-ExpandStateOrNull($Element) {
     try {
         $p = $Element.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern) -as [System.Windows.Automation.ExpandCollapsePattern]
@@ -5606,6 +5795,740 @@ function Handle-UiaPumpProbe($TargetPid) {
 }
 
 # ---- Main Loop ----
+# ---- Input gate (2026-09-29 audit, B2e) ----
+#
+# THE DEFECT. ui_type, send_key, click_at and the other input commands below
+# sent keystrokes and clicks to whatever window would receive them, and nothing
+# looked at what that window was. Two kinds of window turn input into action:
+#   - a COMMAND window - cmd, PowerShell, Windows Terminal, the Run box, Start
+#     search, File Explorer's address bar, an editor's built-in terminal: typed
+#     text followed by Enter RUNS. With a voice session connected, ui_type and
+#     click_at are auto-allowed ("operator-present-trusted") and send_key is
+#     tier 2, so a model steered by a web page or a document could type a command
+#     into a terminal and press Enter with no prompt at all.
+#   - MYTHOS's OWN window. Its confirm dialog lives there, so send_key tab then
+#     space reached Approve: a held call could approve itself.
+#
+# THE FIX. Every input command is checked HERE, when this process is about to
+# run it, against the window that will actually receive it - not against what
+# the model named, and not seconds earlier when it was approved:
+#   own window      -> refused, always. Nothing can approve it.
+#   command window  -> refused unless the command carries the operator's approval
+#                      for THAT window: same process id AND the same process
+#                      start time (a new process that reuses the id is a
+#                      different window), and the same window handle when one
+#                      was recorded.
+#   no window, or a window whose program cannot be named -> refused: input with
+#                      no known destination is not sent.
+#   anything else   -> runs exactly as before.
+# input_target returns the same classification without acting, and the leash's
+# approval prompt is built from it, so the prompt and this gate cannot disagree.
+# The "approved" list reaches this process only from pc-child/input-approval.js,
+# which strips it from every command that was not sent inside a consent-checked
+# call (see that file).
+#
+# WHICH WINDOW RECEIVES IT. Keystrokes go to the foreground window, so the keys
+# commands are checked against it, and against the target pid's window as well
+# when a pid is given (a UIA SetFocus inside the handler can move focus there).
+# A click goes to the window under the point. A pid-only command (it focuses
+# that pid itself) is checked against that pid's window. A command missing what
+# it needs to act (no text, no key, no numeric point) is left to its handler,
+# which refuses it: nothing is sent, so there is nothing to check.
+#
+# NOT COVERED, and said so: every SendInput is re-judged (Test-InputLandingAllowed,
+# below), so what remains is the instant between that check and the send; a program not on the lists below is ordinary even if
+# it has a way to run commands (a browser's address bar, an app's own console);
+# an elevated process's start time cannot be read from here, so its identity is
+# its pid alone - Windows' UIPI drops input into an elevated window only while
+# MYTHOS itself runs unelevated. An approval covers a whole window: a terminal's
+# tabs switched after approval are the same window. File dialogs, launchers not
+# listed here, and command lines inside ordinary programs are ordinary.
+
+$script:InputOwnPidSet = @{}
+foreach ($p in ([string]$InputOwnPids -split '[,;\s]+')) {
+    $n = 0
+    if ([int]::TryParse($p, [ref]$n) -and $n -gt 0) { $script:InputOwnPidSet[$n] = $true }
+}
+# The HUD's own title (ui/public/index.html). "MYTHOS" alone, or a browser's
+# "MYTHOS - Google Chrome" when the HUD runs in a tab. Case-sensitive, so a file
+# called mythos-notes.txt is not MYTHOS's window.
+# Edge with other tabs open writes "MYTHOS and 2 more pages - Personal - Microsoft Edge"
+# (B2e review, 2026-09-30), so the tab count is allowed before the browser part.
+$script:InputOwnTitleRe = '^MYTHOS( and \d+ more pages?)?( [-\u2013\u2014] .*)?$'
+$script:InputCommandClasses = @{
+    'ConsoleWindowClass' = 'a console window'
+    'PseudoConsoleWindow' = 'a console window'
+    'CASCADIA_HOSTING_WINDOW_CLASS' = 'Windows Terminal'
+    'mintty' = 'a terminal (mintty)'
+    'VirtualConsoleClass' = 'a terminal (ConEmu)'
+    'PuTTY' = 'a remote shell (PuTTY)'
+}
+$script:InputCommandProcesses = @{
+    # shells and terminals
+    'cmd' = 'Command Prompt'; 'powershell' = 'Windows PowerShell'; 'pwsh' = 'PowerShell'
+    'powershell_ise' = 'PowerShell ISE'; 'windowsterminal' = 'Windows Terminal'; 'wt' = 'Windows Terminal'
+    'openconsole' = 'a console window'; 'conhost' = 'a console window'; 'bash' = 'a bash shell'
+    'wsl' = 'a Linux shell (WSL)'; 'wslhost' = 'a Linux shell (WSL)'; 'mintty' = 'a terminal (mintty)'
+    'alacritty' = 'a terminal (Alacritty)'; 'wezterm-gui' = 'a terminal (WezTerm)'; 'hyper' = 'a terminal (Hyper)'
+    'tabby' = 'a terminal (Tabby)'; 'kitty' = 'a terminal (kitty)'; 'putty' = 'a remote shell (PuTTY)'
+    'conemu' = 'a terminal (ConEmu)'; 'conemu64' = 'a terminal (ConEmu)'; 'cmder' = 'a terminal (Cmder)'
+    # places in Windows where typed text or a click runs a program or changes the system
+    'explorer' = 'Windows Explorer (its address bar and the Run box run commands; a double-click runs a file)'
+    'searchhost' = 'Windows search (it runs what is typed)'; 'searchapp' = 'Windows search (it runs what is typed)'
+    'searchui' = 'Windows search (it runs what is typed)'; 'startmenuexperiencehost' = 'the Start menu'
+    'taskmgr' = 'Task Manager (it can run a new task and end processes)'; 'regedit' = 'Registry Editor'
+    'mmc' = 'a Windows management console'; 'systemsettings' = 'Windows Settings'
+    'sechealthui' = 'Windows Security'; 'control' = 'Control Panel'; 'rundll32' = 'a Control Panel dialog'
+    'credentialuibroker' = 'a Windows credential prompt'; 'msiexec' = 'a Windows installer'
+    # editors with a built-in terminal
+    'code' = 'VS Code (its built-in terminal runs commands)'; 'code - insiders' = 'VS Code (its built-in terminal runs commands)'
+    'cursor' = 'Cursor (its built-in terminal runs commands)'; 'windsurf' = 'Windsurf (its built-in terminal runs commands)'
+    'devenv' = 'Visual Studio (its built-in terminal runs commands)'
+    'idea64' = 'IntelliJ IDEA (its built-in terminal runs commands)'; 'pycharm64' = 'PyCharm (its built-in terminal runs commands)'
+    'webstorm64' = 'WebStorm (its built-in terminal runs commands)'; 'rider64' = 'Rider (its built-in terminal runs commands)'
+    'clion64' = 'CLion (its built-in terminal runs commands)'; 'goland64' = 'GoLand (its built-in terminal runs commands)'
+    'phpstorm64' = 'PhpStorm (its built-in terminal runs commands)'; 'rustrover64' = 'RustRover (its built-in terminal runs commands)'
+    'studio64' = 'Android Studio (its built-in terminal runs commands)'
+    'vscodium' = 'VSCodium (its built-in terminal runs commands)'
+    # launchers - the Run box by another name (B2e review, 2026-09-30)
+    'powertoys.powerlauncher' = 'PowerToys Run (it runs what is typed; ">" runs a shell command)'
+    'microsoft.cmdpal.ui' = 'the PowerToys Command Palette (it runs what is typed)'
+    'flow.launcher' = 'Flow Launcher (it runs what is typed)'; 'everything' = 'Everything (it opens and runs files)'
+    # editors with a way to run commands
+    'notepad++' = 'Notepad++ (its Run menu runs commands)'; 'gvim' = 'Vim (:! runs commands)'; 'vim' = 'Vim (:! runs commands)'
+    'sublime_text' = 'Sublime Text (its console runs code)'; 'emacs' = 'Emacs (it runs commands)'; 'runemacs' = 'Emacs (it runs commands)'
+    'pythonw' = 'a Python window (IDLE runs code)'
+    # remote and virtual machines - input there reaches another computer's desktop
+    'mstsc' = 'Remote Desktop'; 'vmconnect' = 'a Hyper-V virtual machine'; 'virtualboxvm' = 'a VirtualBox virtual machine'
+    'mobaxterm' = 'MobaXterm (a remote shell)'; 'securecrt' = 'SecureCRT (a remote shell)'; 'termius' = 'Termius (a remote shell)'
+}
+$script:InputKeysCmds = @("ui_type", "send_key", "diagnose_type", "submit_message", "clear_focused_box")
+$script:InputPidCmds = @("ui_click", "focus_message_box", "new_document", "uia_pump_probe", "controls_click")
+$script:InputPointCmds = @("click_at", "right_click_at", "scroll_at")
+$script:InputGuardedCmds = $script:InputKeysCmds + $script:InputPidCmds + $script:InputPointCmds + @("drag")
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class InputGuardNative {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X; public int Y; }
+    [DllImport("user32.dll")]
+    public static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowEnabled(IntPtr hWnd);
+}
+'@ -Language CSharp
+
+function Test-InputNumber($v) {
+    $d = 0.0
+    return ($null -ne $v) -and [double]::TryParse([string]$v, [ref]$d)
+}
+
+# Who owns this window: its top-level window, that window's process, and the
+# process's start time (UTC ticks, as a string - JSON numbers lose precision).
+function Get-InputWindowIdentity([IntPtr]$hwnd) {
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $root = [InputGuardNative]::GetAncestor($hwnd, 2)   # GA_ROOT
+    if ($root -ne [IntPtr]::Zero) { $hwnd = $root }
+    $wpid = 0
+    [void][NativeInput]::GetWindowThreadProcessId($hwnd, [ref]$wpid)
+    $cls = New-Object System.Text.StringBuilder 256
+    [void][InputGuardNative]::GetClassName($hwnd, $cls, 256)
+    if ($cls.ToString() -eq 'ApplicationFrameWindow') {
+        # A Store app's frame belongs to ApplicationFrameHost; the app itself owns
+        # the CoreWindow inside it (Windows Settings, Calculator), so name that.
+        $core = [InputGuardNative]::FindWindowEx($hwnd, [IntPtr]::Zero, 'Windows.UI.Core.CoreWindow', $null)
+        if ($core -ne [IntPtr]::Zero) {
+            $cpid = 0
+            [void][NativeInput]::GetWindowThreadProcessId($core, [ref]$cpid)
+            if ($cpid) { $wpid = $cpid }
+        }
+    }
+    $ttl = New-Object System.Text.StringBuilder 512
+    [void][NativeInput]::GetWindowText($hwnd, $ttl, 512)
+    $name = $null
+    $start = ''
+    try {
+        $proc = Get-Process -Id ([int]$wpid) -ErrorAction Stop
+        $name = $proc.ProcessName
+        try { $start = $proc.StartTime.ToUniversalTime().Ticks.ToString() } catch { }
+    } catch { }
+    return @{ hwnd = [int64]$hwnd; pid = [int]$wpid; start = $start; process = $name; className = $cls.ToString(); title = $ttl.ToString() }
+}
+
+function Get-InputPidIdentity($TargetPid) {
+    $n = 0
+    if (-not [int]::TryParse([string]$TargetPid, [ref]$n) -or $n -le 0) { return $null }
+    try { $proc = Get-Process -Id $n -ErrorAction Stop } catch { return $null }
+    if ($proc.MainWindowHandle -ne [IntPtr]::Zero) {
+        # The window's identity, even when it names another pid: for an
+        # ApplicationFrameHost frame it is the Store app inside (B2e review).
+        $w = Get-InputWindowIdentity $proc.MainWindowHandle
+        if ($w) { return $w }
+    }
+    $start = ''
+    try { $start = $proc.StartTime.ToUniversalTime().Ticks.ToString() } catch { }
+    return @{ hwnd = [int64]0; pid = $n; start = $start; process = $proc.ProcessName; className = ''; title = [string]$proc.MainWindowTitle }
+}
+
+function Get-InputPointIdentity($x, $y) {
+    $pt = New-Object InputGuardNative+POINT
+    $pt.X = [int][double]$x
+    $pt.Y = [int][double]$y
+    return Get-InputWindowIdentity ([InputGuardNative]::WindowFromPoint($pt))
+}
+
+# The windows this command would put input into, each with a role. An empty
+# list means "not enough to act on" - the handler refuses it.
+function Get-InputWindows($c) {
+    $list = @()
+    $name = [string]$c.cmd
+    if ($script:InputPointCmds -contains $name) {
+        if ((Test-InputNumber $c.x) -and (Test-InputNumber $c.y)) {
+            $list += , @{ role = 'the window under the point'; window = (Get-InputPointIdentity $c.x $c.y) }
+        }
+    } elseif ($name -eq "drag") {
+        if ((Test-InputNumber $c.x1) -and (Test-InputNumber $c.y1) -and (Test-InputNumber $c.x2) -and (Test-InputNumber $c.y2)) {
+            $list += , @{ role = 'the window the drag starts in'; window = (Get-InputPointIdentity $c.x1 $c.y1) }
+            $list += , @{ role = 'the window the drag ends in'; window = (Get-InputPointIdentity $c.x2 $c.y2) }
+        }
+    } elseif ($name -eq "controls_click" -and $null -ne $script:ControlSnapshot -and $null -ne $script:ControlSnapshot.window) {
+        # Slice 2: the snapshot window is authoritative. Judging pid/hwnd from the
+        # request would let a caller name an ordinary window in the request while
+        # the handler clicks a command window from the snapshot.
+        $snapHwnd = [IntPtr][int64]$script:ControlSnapshot.window.hwnd
+        $list += , @{ role = 'the target window'; window = (Get-InputWindowIdentity $snapHwnd) }
+    } elseif ($script:InputPidCmds -contains $name) {
+        # The handler casts hwnd with [int], which reads "0x10" as 16 and "0" as no
+        # handle, so this parses it the same way (B2e review: "0" and "0x10" used to
+        # leave the list EMPTY and the command unjudged).
+        $h = 0L
+        try { if ($null -ne $c.hwnd -and [string]$c.hwnd -ne '') { $h = [int64]$c.hwnd } } catch { $h = 0L }
+        if ($h -gt 0) {
+            $list += , @{ role = 'the target window'; window = (Get-InputWindowIdentity ([IntPtr]$h)) }
+        } elseif ($c.pid) {
+            $list += , @{ role = 'the target window'; window = (Get-InputPidIdentity $c.pid) }
+        } elseif ($name -eq "ui_click") {
+            $list += , @{ role = 'the window with the keyboard'; window = (Get-InputWindowIdentity ([NativeInput]::GetForegroundWindow())) }
+        }
+    } elseif ($script:InputKeysCmds -contains $name) {
+        $hasPayload = $true
+        if ($name -eq "ui_type") { $hasPayload = [bool]$c.text }
+        if ($name -eq "send_key") { $hasPayload = [bool]$c.key }
+        if ($hasPayload) {
+            # With a pid the handler brings that window forward (or refuses when the
+            # caret is elsewhere), so the command is judged by it; where the keys
+            # finally land is judged again at SendInput (Test-InputLandingAllowed).
+            if ($c.pid) { $list += , @{ role = 'the target window'; window = (Get-InputPidIdentity $c.pid) } }
+            else { $list += , @{ role = 'the window with the keyboard'; window = (Get-InputWindowIdentity ([NativeInput]::GetForegroundWindow())) } }
+        }
+    }
+    return , $list
+}
+
+# 'own' | 'command' | 'unknown' | 'ordinary', with a plain-words reason.
+function Get-InputWindowKind($w) {
+    if ($null -eq $w -or -not $w.pid) { return @{ kind = 'unknown'; why = 'no window is there' } }
+    if ($script:InputOwnPidSet.ContainsKey([int]$w.pid)) { return @{ kind = 'own'; why = 'it belongs to MYTHOS itself (pid ' + $w.pid + ')' } }
+    if ([string]$w.title -cmatch $script:InputOwnTitleRe) { return @{ kind = 'own'; why = 'it is titled "' + $w.title + '", which is MYTHOS''s own window' } }
+    if (-not $w.process) { return @{ kind = 'unknown'; why = 'the program that owns it (pid ' + $w.pid + ') cannot be named' } }
+    $cls = [string]$w.className
+    if ($cls -and $script:InputCommandClasses.ContainsKey($cls)) { return @{ kind = 'command'; why = $script:InputCommandClasses[$cls] } }
+    $p = ([string]$w.process).ToLowerInvariant()
+    if ($script:InputCommandProcesses.ContainsKey($p)) { return @{ kind = 'command'; why = $script:InputCommandProcesses[$p] } }
+    return @{ kind = 'ordinary'; why = '' }
+}
+
+function Test-InputApproved($c, $w) {
+    # Exactly "approved": PowerShell reads properties case-insensitively, and the
+    # JS stamp strips only that spelling, so an "Approved" must count for nothing.
+    $prop = $null
+    if ($c -and $c.PSObject) { $prop = $c.PSObject.Properties | Where-Object { $_.Name -ceq 'approved' } | Select-Object -First 1 }
+    foreach ($a in @($(if ($prop) { $prop.Value } else { @() }))) {
+        if ($null -eq $a) { continue }
+        $samePid = ([int]$a.pid -eq [int]$w.pid)
+        $sameStart = ([string]$a.start -eq [string]$w.start)
+        $aHwnd = 0L
+        [void][int64]::TryParse([string]$a.hwnd, [ref]$aHwnd)
+        $sameWindow = ($aHwnd -eq 0) -or ($aHwnd -eq [int64]$w.hwnd)
+        if ($samePid -and $sameStart -and $sameWindow) { return $true }
+    }
+    return $false
+}
+
+function Get-InputDescription($w) {
+    return ([string]$w.process + '.exe, "' + [string]$w.title + '"')
+}
+
+# $null when the command may run; otherwise the refusal, in plain words.
+function Test-InputAllowed($c) {
+    foreach ($entry in (Get-InputWindows $c)) {
+        $w = $entry.window
+        $k = Get-InputWindowKind $w
+        if ($k.kind -eq 'own') {
+            return ('Refused: ' + $entry.role + ' is MYTHOS''s own window - ' + $k.why + '. MYTHOS never types or clicks into itself; its prompts are the operator''s to answer.')
+        }
+        if ($k.kind -eq 'unknown') {
+            return ('Refused: nothing was sent, because ' + $entry.role + ' could not be identified - ' + $k.why + '.')
+        }
+        if ($k.kind -eq 'command' -and -not (Test-InputApproved $c $w)) {
+            return ('Refused: ' + $entry.role + ' is ' + (Get-InputDescription $w) + ' - ' + $k.why + '. Input there can run commands, so it needs the operator''s approval for this one call, for this exact window.')
+        }
+    }
+    return $null
+}
+
+# RE-JUDGED AT SENDINPUT (B2e review, 2026-09-30). The gate above judges a command
+# before its handler runs, but handlers take time and move focus themselves:
+# ui_type clicks into an edit box and types character by character, new_document
+# falls back to ctrl+n in whatever is in front. So every SendInput below first asks
+# Test-InputLandingAllowed where THIS keystroke or click lands, and sends nothing
+# when that window is MYTHOS's own, unidentifiable, or a command window this call
+# was not approved for. The dispatcher then reports the refusal. The window last
+# found allowed is remembered by handle for the rest of the command, so typing a
+# long text is one lookup, not one per character. Outside a gated command (a
+# media key) it allows. What remains is the instant between this check and the
+# SendInput call on the next line.
+$script:InputGateCmd = $null
+$script:InputLandingRefusal = $null
+$script:InputLandingOkHwnd = [IntPtr]::Zero
+
+function Test-InputLandingAllowed($mode, $x, $y) {
+    if ($null -eq $script:InputGateCmd) { return $true }
+    if ($script:InputLandingRefusal) { return $false }
+    try {
+        if ($mode -eq 'keys') {
+            $h = [NativeInput]::GetForegroundWindow()
+            if ($h -ne [IntPtr]::Zero -and $h -eq $script:InputLandingOkHwnd) { return $true }
+            $w = Get-InputWindowIdentity $h
+            $role = 'the window with the keyboard'
+        } else {
+            $w = Get-InputPointIdentity $x $y
+            $role = 'the window under the point'
+        }
+        $k = Get-InputWindowKind $w
+        $why = $null
+        if ($k.kind -eq 'own') { $why = 'Refused while sending: ' + $role + ' is MYTHOS''s own window - ' + $k.why + '. Nothing more was sent.' }
+        elseif ($k.kind -eq 'unknown') { $why = 'Refused while sending: ' + $role + ' could not be identified - ' + $k.why + '. Nothing more was sent.' }
+        elseif ($k.kind -eq 'command' -and -not (Test-InputApproved $script:InputGateCmd $w)) { $why = 'Refused while sending: ' + $role + ' is ' + (Get-InputDescription $w) + ' - ' + $k.why + ', which this call was not approved for. Nothing more was sent.' }
+        if ($why) { $script:InputLandingRefusal = $why; return $false }
+        if ($mode -eq 'keys') { $script:InputLandingOkHwnd = $h }
+        return $true
+    } catch {
+        $script:InputLandingRefusal = 'Refused while sending: the input check itself failed (' + $_.Exception.Message + '), so nothing more was sent.'
+        return $false
+    }
+}
+
+# Read-only twin of the gate for the leash's prepare step: what would receive
+# $target's input, and how each window is classified. Never acts.
+function Handle-InputTarget($target) {
+    if ($null -eq $target -or -not $target.cmd) { return 'input_target needs the command it should check.' }
+    if (-not ($script:InputGuardedCmds -contains [string]$target.cmd)) { return ('input_target: "' + $target.cmd + '" is not an input command.') }
+    $out = @()
+    foreach ($entry in (Get-InputWindows $target)) {
+        $w = $entry.window
+        $k = Get-InputWindowKind $w
+        $row = @{ role = $entry.role; kind = $k.kind; why = $k.why }
+        if ($w) { foreach ($key in @('hwnd', 'pid', 'start', 'process', 'className', 'title')) { $row[$key] = $w[$key] } }
+        $out += , $row
+    }
+    return @{ windows = $out }
+}
+
+# ---- Controls snapshot / numbered click (Slice 2, 2026-12-17) ----
+# PORTED FROM OpenSky (https://github.com/saadkamal/opensky), MIT License,
+# Copyright (c) 2026 Saad Kamal and Opensky contributors. Adapted from
+# app/controls/windows.js: the bounded UIA walk (600 ms, 512 nodes, depth 32,
+# at most 96 controls), the role allowlist, the hashed runtime-id identity, the
+# FromPoint hit-test before recording and before acting, and the strict
+# window/element revalidation at click time. MYTHOS runs a persistent
+# PowerShell daemon and reuses Handle-UiClick's existing UIA pattern ladder for
+# the invoke instead of OpenSky's spawn-per-request helper. Full notice:
+# mythos/THIRD_PARTY_NOTICES.md.
+$Script:CONTROL_SNAPSHOT_TTL_MS = 20000
+$Script:CONTROL_SNAPSHOT_TIME_BUDGET_MS = 600
+$Script:CONTROL_SNAPSHOT_NODE_BUDGET = 512
+$Script:CONTROL_SNAPSHOT_MAX_DEPTH = 32
+$Script:CONTROL_SNAPSHOT_MAX_CONTROLS = 96
+$Script:CONTROL_SNAPSHOT_MAX_NAME = 96
+$Script:ControlSnapshot = $null
+$Script:ControlSnapshotHash = [System.Security.Cryptography.SHA256]::Create()
+
+function Get-ControlSnapshotToken($Element, $ProcId) {
+    try {
+        $rid = $Element.GetRuntimeId()
+        if ($null -eq $rid -or $rid.Count -eq 0) { return $null }
+        $owner = $ProcId
+        if ($null -eq $owner) { $owner = [int]$Element.Current.ProcessId }
+        $payload = ([string]$owner) + ':' + ($rid -join '.')
+        $bytes = $Script:ControlSnapshotHash.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($payload))
+        return [System.BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+    } catch { return $null }
+}
+
+function Get-ControlSnapshotRoleName($Element, $UseCached) {
+    $t = ''
+    try {
+        if ($UseCached) { $t = [string]$Element.Cached.ControlType.ProgrammaticName }
+        else { $t = [string]$Element.Current.ControlType.ProgrammaticName }
+    } catch { return $null }
+    if ($t -eq 'ControlType.Button') {
+        $toggle = $false
+        try { $toggle = [bool]$Element.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::IsTogglePatternAvailableProperty) } catch { $toggle = $false }
+        if ($toggle) { return 'switch' }
+        return 'button'
+    }
+    if ($t -eq 'ControlType.Hyperlink') { return 'link' }
+    if ($t -eq 'ControlType.TabItem') { return 'tab' }
+    if ($t -eq 'ControlType.CheckBox') { return 'checkbox' }
+    if ($t -eq 'ControlType.RadioButton') { return 'radio' }
+    if ($t -eq 'ControlType.MenuItem') { return 'menuitem' }
+    return $null
+}
+
+function Find-ControlSnapshotHit($X, $Y, $Hwnd) {
+    try {
+        $hwndPtr = [IntPtr][int64]$Hwnd
+        if ($hwndPtr -eq [IntPtr]::Zero) { return $null }
+        $pt = New-Object InputGuardNative+POINT
+        $pt.X = [int]$X
+        $pt.Y = [int]$Y
+        $hitHwnd = [InputGuardNative]::WindowFromPoint($pt)
+        if ($hitHwnd -eq [IntPtr]::Zero) { return $null }
+        if ([InputGuardNative]::GetAncestor($hitHwnd, 2) -ne $hwndPtr) { return $null }
+        $ptW = New-Object System.Windows.Point(([double]$X), ([double]$Y))
+        $el = [System.Windows.Automation.AutomationElement]::FromPoint($ptW)
+        if ($null -eq $el) { return $null }
+        $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+        for ($i = 0; $i -lt 4 -and $null -ne $el; $i++) {
+            $t = [string]$el.Current.ControlType.ProgrammaticName
+            if ($t -ne 'ControlType.Text' -and $t -ne 'ControlType.Image') { return $el }
+            $el = $walker.GetParent($el)
+        }
+        return $null
+    } catch { return $null }
+}
+
+function New-ControlSnapshotCache {
+    $cache = New-Object System.Windows.Automation.CacheRequest
+    $A = [System.Windows.Automation.AutomationElement]
+    foreach ($p in @($A::ControlTypeProperty, $A::ProcessIdProperty, $A::IsPasswordProperty, $A::IsOffscreenProperty, $A::IsEnabledProperty, $A::BoundingRectangleProperty)) {
+        [void]$cache.Add($p)
+    }
+    return $cache
+}
+
+function Read-ControlSnapshotControl($Element, $Role, $State) {
+    try {
+        $rect = $Element.Cached.BoundingRectangle
+        if ($null -eq $rect -or $rect.IsEmpty -or $rect.Width -lt 1 -or $rect.Height -lt 1) { return $null }
+        $bounds = Get-RectBounds $rect
+        if ($bounds.width -lt 1 -or $bounds.height -lt 1) { return $null }
+        $cx = [int][Math]::Floor($rect.X + $rect.Width / 2)
+        $cy = [int][Math]::Floor($rect.Y + $rect.Height / 2)
+        $hit = Find-ControlSnapshotHit $cx $cy $State.hwnd
+        if ($null -eq $hit) { return $null }
+        if (-not [System.Windows.Automation.Automation]::Compare($Element, $hit)) { return $null }
+        $name = [string]$Element.Current.Name
+        if ([string]::IsNullOrWhiteSpace($name) -or $name.Length -gt $Script:CONTROL_SNAPSHOT_MAX_NAME) { return $null }
+        $procId = [int]$Element.Cached.ProcessId
+        $token = Get-ControlSnapshotToken $Element $procId
+        if (-not $token) { return $null }
+        return @{ index = 0; token = $token; role = $Role; name = $name; rect = $bounds; cx = $cx; cy = $cy }
+    } catch { return $null }
+}
+
+function Test-ControlSnapshotDone($State) {
+    if ($State.controls.Count -ge $Script:CONTROL_SNAPSHOT_MAX_CONTROLS) { $State.limitedBy = 'controls'; return $true }
+    if ($State.visited -ge $Script:CONTROL_SNAPSHOT_NODE_BUDGET) { $State.limitedBy = 'nodes'; return $true }
+    if ($State.clock.ElapsedMilliseconds -ge $Script:CONTROL_SNAPSHOT_TIME_BUDGET_MS) { $State.limitedBy = 'time'; return $true }
+    return $false
+}
+
+function Walk-ControlSnapshotNodes($Element, $Depth, $State) {
+    if ($Depth -ge $Script:CONTROL_SNAPSHOT_MAX_DEPTH) {
+        try {
+            $probe = $State.walker.GetFirstChild($Element, $State.cache)
+            if ($null -ne $probe) { $State.limitedBy = 'depth' }
+        } catch { }
+        return
+    }
+    if (Test-ControlSnapshotDone $State) { return }
+    $node = $null
+    try { $node = $State.walker.GetFirstChild($Element, $State.cache) } catch { return }
+    while ($null -ne $node) {
+        if (Test-ControlSnapshotDone $State) { return }
+        $State.visited = $State.visited + 1
+        $allowed = $false
+        try {
+            $info = $node.Cached
+            $t = [string]$info.ControlType.ProgrammaticName
+            $procId = [int]$info.ProcessId
+            # Slice 2 live probe on Calculator + Notepad: modern WinUI/XAML apps
+            # nest their whole content under a child ControlType.Window, and
+            # Chromium does the same for the web-content surface. Skipping the
+            # Window subtree (OpenSky's rule on a flat app window) returned 0-3
+            # controls; recurse through Window nodes, which RoleName still
+            # never records, while Edit/ComboBox/Spinner stay subtree stops.
+            $allowed = ($procId -gt 0) -and ($procId -ne $PID) -and (-not $State.ownPids.ContainsKey($procId)) -and
+                ([bool]$info.IsEnabled) -and (-not [bool]$info.IsPassword) -and (-not [bool]$info.IsOffscreen) -and
+                ($t -ne 'ControlType.Edit') -and ($t -ne 'ControlType.ComboBox') -and ($t -ne 'ControlType.Spinner')
+        } catch { $allowed = $false }
+        if ($allowed) {
+            $role = Get-ControlSnapshotRoleName $node $true
+            if ($null -ne $role) {
+                $row = Read-ControlSnapshotControl $node $role $State
+                if ($null -ne $row) {
+                    $row.index = $State.controls.Count + 1
+                    [void]$State.controls.Add($row)
+                }
+            }
+            Walk-ControlSnapshotNodes $node ($Depth + 1) $State
+        }
+        if (Test-ControlSnapshotDone $State) { return }
+        try { $node = $State.walker.GetNextSibling($node, $State.cache) } catch { return }
+    }
+}
+
+function Resolve-ControlSnapshotWindow($TargetPid, $Hwnd) {
+    $pidInt = 0
+    $hwndPtr = [IntPtr]::Zero
+    if ($null -ne $TargetPid -and [string]$TargetPid -ne '') {
+        if (-not [int]::TryParse([string]$TargetPid, [ref]$pidInt) -or $pidInt -le 0) {
+            return @{ error = 'controls_snapshot: pid must be a positive integer.' }
+        }
+    }
+    if ($null -ne $Hwnd -and [string]$Hwnd -ne '') {
+        $h = 0L
+        if (-not [int64]::TryParse([string]$Hwnd, [ref]$h) -or $h -le 0) {
+            return @{ error = 'controls_snapshot: hwnd must be a positive number.' }
+        }
+        $hwndPtr = [IntPtr]$h
+    }
+    $windowEl = $null
+    if ($pidInt -gt 0) {
+        $found = Find-UIAWindow $pidInt $Hwnd
+        if ($found.error) { return @{ error = ('controls_snapshot: ' + $found.error) } }
+        $windowEl = $found.element
+        if ($hwndPtr -eq [IntPtr]::Zero) {
+            $native = 0
+            try { $native = [int64]$windowEl.Current.NativeWindowHandle } catch { $native = 0 }
+            if ($native -le 0) { return @{ error = 'controls_snapshot: that window has no native handle.' } }
+            $hwndPtr = [IntPtr]$native
+        }
+    } else {
+        if ($hwndPtr -eq [IntPtr]::Zero) {
+            $hwndPtr = [NativeInput]::GetForegroundWindow()
+            if ($hwndPtr -eq [IntPtr]::Zero) {
+                return @{ error = 'controls_snapshot: no foreground window - open the window you want listed, or pass pid or hwnd.' }
+            }
+        }
+        $ownerPid = 0
+        [void][NativeInput]::GetWindowThreadProcessId($hwndPtr, [ref]$ownerPid)
+        if ($ownerPid -le 0) { return @{ error = 'controls_snapshot: the window could not be identified (no process owns it).' } }
+        $pidInt = [int]$ownerPid
+        $found = Find-UIAWindow $pidInt ([string][int64]$hwndPtr)
+        if ($found.error) { return @{ error = ('controls_snapshot: ' + $found.error) } }
+        $windowEl = $found.element
+    }
+    $identity = Get-InputWindowIdentity $hwndPtr
+    if ($null -eq $identity) { return @{ error = 'controls_snapshot: the window could not be identified.' } }
+    $kind = Get-InputWindowKind $identity
+    if ($kind.kind -eq 'own') {
+        return @{ error = ('controls_snapshot: ' + $kind.why + '. MYTHOS never lists or clicks its own window; its prompts are the operator''s to answer.') }
+    }
+    if ($kind.kind -eq 'unknown') {
+        return @{ error = ('controls_snapshot: the window could not be identified (' + $kind.why + ').') }
+    }
+    return @{
+        element = $windowEl
+        hwnd = $hwndPtr
+        hwndNum = [int64]$hwndPtr
+        uiaPid = $pidInt
+        pid = [int]$identity.pid
+        title = [string]$identity.title
+        process = [string]$identity.process
+    }
+}
+
+function Handle-ControlsSnapshot($TargetPid, $Hwnd) {
+    $win = Resolve-ControlSnapshotWindow $TargetPid $Hwnd
+    if ($win.error) { return $win.error }
+    $state = @{
+        walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+        cache = New-ControlSnapshotCache
+        hwnd = $win.hwnd
+        ownPids = $Script:InputOwnPidSet
+        visited = 0
+        controls = (New-Object System.Collections.ArrayList)
+        clock = [System.Diagnostics.Stopwatch]::StartNew()
+        limitedBy = $null
+    }
+    Walk-ControlSnapshotNodes $win.element 0 $state
+    # Chromium/Electron build their accessibility tree LAZILY on the first UIA
+    # query (the same reason Read-FocusedElementText retries once). Measured on
+    # Brave 2026-12-17: a cold first walk returned 19/52 nodes (time-limited or
+    # chrome only) in 450 ms; the next walk returned the page's controls in
+    # ~205 ms. Two cases need one extra pass (at most two passes total):
+    #  - the first pass finished cleanly with time left -> re-walk the now-warmed
+    #    tree inside the SAME 600 ms budget;
+    #  - the first pass hit the TIME limit (a lazy provider mid-build) -> retry
+    #    once with a fresh 600 ms budget, so an honest cold-Chromium snapshot is
+    #    not permanently truncated. Total wall clock is bounded at two budgets.
+    if ($null -eq $state.limitedBy -and $state.clock.ElapsedMilliseconds -lt ($Script:CONTROL_SNAPSHOT_TIME_BUDGET_MS - 80)) {
+        $state.visited = 0
+        $state.controls = (New-Object System.Collections.ArrayList)
+        Walk-ControlSnapshotNodes $win.element 0 $state
+    } elseif ($state.limitedBy -eq 'time') {
+        $state.clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $state.visited = 0
+        $state.controls = (New-Object System.Collections.ArrayList)
+        $state.limitedBy = $null
+        Walk-ControlSnapshotNodes $win.element 0 $state
+    }
+    $public = New-Object System.Collections.ArrayList
+    foreach ($row in $state.controls) {
+        [void]$public.Add(@{ index = $row.index; token = $row.token; role = $row.role; name = $row.name; rect = $row.rect })
+    }
+    $snapId = [guid]::NewGuid().ToString('N')
+    $snap = @{
+        id = $snapId
+        clock = [System.Diagnostics.Stopwatch]::StartNew()
+        ttlMs = $Script:CONTROL_SNAPSHOT_TTL_MS
+        window = @{ pid = $win.pid; uiaPid = $win.uiaPid; hwnd = $win.hwndNum; title = $win.title; process = $win.process }
+        controls = @($state.controls)
+    }
+    $Script:ControlSnapshot = $snap
+    return @{
+        snapshot = $snapId
+        window = @{ pid = $win.pid; hwnd = $win.hwndNum; title = $win.title }
+        controls = @($public)
+        count = $public.Count
+        visited = [int]$state.visited
+        truncated = [bool]($null -ne $state.limitedBy)
+        limitedBy = $state.limitedBy
+        ttlMs = $Script:CONTROL_SNAPSHOT_TTL_MS
+    }
+}
+
+function Test-ControlSnapshotWindowActive($Win) {
+    try {
+        if ($null -eq $Win) { return $false }
+        $hwnd = [IntPtr][int64]$Win.hwnd
+        if ($hwnd -eq [IntPtr]::Zero) { return $false }
+        if ([NativeInput]::GetForegroundWindow() -ne $hwnd) { return $false }
+        $owner = 0
+        [void][NativeInput]::GetWindowThreadProcessId($hwnd, [ref]$owner)
+        if ([int]$owner -ne [int]$Win.uiaPid) { return $false }
+        if (-not [InputGuardNative]::IsWindowVisible($hwnd)) { return $false }
+        if (-not [InputGuardNative]::IsWindowEnabled($hwnd)) { return $false }
+        if ([NativeInput]::IsIconic($hwnd)) { return $false }
+        return $true
+    } catch { return $false }
+}
+
+function Read-ControlSnapshotFresh($Element) {
+    try {
+        $role = Get-ControlSnapshotRoleName $Element $false
+        if ($null -eq $role) { return $null }
+        $rect = $Element.Current.BoundingRectangle
+        if ($null -eq $rect -or $rect.IsEmpty -or $rect.Width -lt 1 -or $rect.Height -lt 1) { return $null }
+        $bounds = Get-RectBounds $rect
+        if ($bounds.width -lt 1 -or $bounds.height -lt 1) { return $null }
+        $name = [string]$Element.Current.Name
+        if ([string]::IsNullOrWhiteSpace($name) -or $name.Length -gt $Script:CONTROL_SNAPSHOT_MAX_NAME) { return $null }
+        $procId = [int]$Element.Current.ProcessId
+        $token = Get-ControlSnapshotToken $Element $procId
+        if (-not $token) { return $null }
+        $enabled = $false
+        try { $enabled = [bool]$Element.Current.IsEnabled } catch { $enabled = $false }
+        return @{ token = $token; role = $role; name = $name; rect = $bounds; enabled = $enabled }
+    } catch { return $null }
+}
+
+function Handle-ControlsClick($SnapshotId, $Index, $Token, $TargetPid, $Hwnd) {
+    if ($null -eq $SnapshotId -or [string]$SnapshotId -eq '') {
+        return 'controls_click: snapshot is required - call desktop_controls first.'
+    }
+    $idx = 0
+    if (-not [int]::TryParse([string]$Index, [ref]$idx) -or $idx -lt 1) {
+        return 'index-out-of-range: controls_click index must be a positive integer from the desktop_controls list.'
+    }
+    if ($null -eq $Token -or ([string]$Token) -cnotmatch '^[a-f0-9]{64}$') {
+        return 'token-mismatch: controls_click needs the 64-character lowercase token for the control in this snapshot - call desktop_controls again.'
+    }
+    $snap = $Script:ControlSnapshot
+    if ($null -eq $snap -or [string]$snap.id -cne [string]$SnapshotId) {
+        return ('stale-snapshot: snapshot ' + [string]$SnapshotId + ' is no longer the current snapshot - a newer snapshot replaced it or it was already used. Call desktop_controls again.')
+    }
+    if ($snap.clock.ElapsedMilliseconds -ge $snap.ttlMs) {
+        $Script:ControlSnapshot = $null
+        return ('stale-snapshot: snapshot ' + [string]$SnapshotId + ' expired after ' + [string]$snap.ttlMs + ' ms. Call desktop_controls again.')
+    }
+    if ($idx -gt $snap.controls.Count) {
+        return ('index-out-of-range: control ' + $idx + ' is not in this snapshot (' + $snap.controls.Count + ' controls). Call desktop_controls again.')
+    }
+    $ctrl = $snap.controls[$idx - 1]
+    if ([string]$ctrl.token -cne [string]$Token) {
+        return ('token-mismatch: the token does not match control ' + $idx + ' in this snapshot - nothing was clicked. Call desktop_controls again.')
+    }
+    $window = $snap.window
+    if ($null -ne $TargetPid -and [string]$TargetPid -ne '' -and [int]$TargetPid -ne [int]$window.pid) {
+        return 'window-changed: controls_click was sent for a different pid than the snapshot window - nothing was clicked. Call desktop_controls again.'
+    }
+    if ($null -ne $Hwnd -and [string]$Hwnd -ne '' -and [int64]$Hwnd -ne [int64]$window.hwnd) {
+        return 'window-changed: controls_click was sent for a different window than the snapshot window - nothing was clicked. Call desktop_controls again.'
+    }
+    if (-not (Test-ControlSnapshotWindowActive $window)) {
+        return 'window-changed: the snapshot window is no longer the active foreground window (or it was closed or minimized). Bring it to the front and call desktop_controls again.'
+    }
+    $hit = Find-ControlSnapshotHit $ctrl.cx $ctrl.cy $window.hwnd
+    if ($null -eq $hit) {
+        return ('control-changed: control ' + $idx + ' ("' + $ctrl.name + '") is no longer at its snapshot position (the layout changed or it is covered). Call desktop_controls again.')
+    }
+    $fresh = Read-ControlSnapshotFresh $hit
+    if ($null -eq $fresh -or $fresh.token -cne $ctrl.token -or $fresh.role -cne $ctrl.role -or $fresh.name -cne $ctrl.name -or
+        [int]$fresh.rect.x -ne [int]$ctrl.rect.x -or [int]$fresh.rect.y -ne [int]$ctrl.rect.y -or
+        [int]$fresh.rect.width -ne [int]$ctrl.rect.width -or [int]$fresh.rect.height -ne [int]$ctrl.rect.height) {
+        return ('control-changed: the control at index ' + $idx + ' is not the same control any more - nothing was clicked. Call desktop_controls again.')
+    }
+    if (-not $fresh.enabled) {
+        return ('control-disabled: control ' + $idx + ' ("' + $ctrl.name + '") is now disabled - nothing was clicked.')
+    }
+    # Consume the snapshot BEFORE the invoke (OpenSky numbers.js clear(true) before
+    # acting): one numbered list cannot be clicked twice, and a later click must
+    # re-read the window.
+    $Script:ControlSnapshot = $null
+    $clicked = Handle-UiClick $window.uiaPid $null $null $null $window.hwnd $hit
+    if ($clicked -is [string]) { return $clicked }
+    $out = @{
+        clicked = $true
+        invoked = [bool]$clicked.invoked
+        mechanism = $clicked.mechanism
+        snapshot = [string]$SnapshotId
+        index = $idx
+        role = [string]$ctrl.role
+        name = [string]$ctrl.name
+        window = @{ pid = [int]$window.pid; hwnd = [int64]$window.hwnd; title = [string]$window.title }
+    }
+    if ($clicked.ContainsKey('oracle')) { $out.oracle = $clicked.oracle }
+    if ($clicked.ContainsKey('mechanismsTried')) { $out.mechanismsTried = $clicked.mechanismsTried }
+    if ($clicked.ContainsKey('matchedName')) { $out.matchedName = $clicked.matchedName }
+    return $out
+}
+
 # Read JSON lines from stdin, process, write JSON lines to stdout
 $reader = [Console]::In
 
@@ -5633,9 +6556,28 @@ while ($true) {
         Write-Response $false 'Missing "cmd" field.'
         continue
     }
+    # B2e review: a list here would skip the gate (-contains is false) while the
+    # switch below runs EVERY arm that matches, so the name must be one string.
+    if ($command -isnot [string]) {
+        Write-Response $false 'The "cmd" field must be one command name.'
+        continue
+    }
 
     $result = $null
     $err = $null
+
+    # B2e input gate ("Input gate" above): decided before any handler runs. An
+    # error inside the check refuses; it never lets the input through.
+    if ($script:InputGuardedCmds -contains $command) {
+        $inputRefusal = $null
+        try { $inputRefusal = Test-InputAllowed $cmd } catch { $inputRefusal = ('Refused: the input check itself failed (' + $_.Exception.Message + '), so nothing was sent.') }
+        if ($inputRefusal) { Write-Response $false $inputRefusal; continue }
+        $script:InputGateCmd = $cmd
+    } else {
+        $script:InputGateCmd = $null
+    }
+    $script:InputLandingRefusal = $null
+    $script:InputLandingOkHwnd = [IntPtr]::Zero
 
     switch ($command) {
         'ping' {
@@ -5663,8 +6605,17 @@ while ($true) {
             # the payload - the exact shape this bug is about.
             if ($result -is [string]) { $err = $result; $result = $null }
         }
+        'resolve_app' {
+            # B2a: read-only. Answers what a name resolves to; never starts anything.
+            $result = Resolve-LaunchTarget $cmd.name
+            if ($result -is [string]) { $err = $result; $result = $null }
+        }
+        'open_uri' {
+            $result = Handle-OpenUri $cmd.uri
+            if ($result -is [string]) { $err = $result; $result = $null }
+        }
         'launch_app' {
-            $result = Handle-LaunchApp $cmd.name
+            $result = Handle-LaunchApp $cmd.name $cmd.target
             # FIX 4: this case was missing the string-result-is-failure guard
             # every other handler below already has - a genuine "Failed to
             # launch..." string (including FIX 4's new honest failure) shipped
@@ -5771,6 +6722,12 @@ while ($true) {
             $result = Handle-DiagnoseType $cmd.text $cmd.pid
             if ($result -is [string]) { $err = $result; $result = $null }
         }
+        'input_target' {
+            # B2e: read-only - which windows would receive this input, and how each
+            # is classified. The leash builds its approval prompt from this.
+            $result = Handle-InputTarget $cmd.target
+            if ($result -is [string]) { $err = $result; $result = $null }
+        }
         'get_foreground_window' {
             $result = Handle-GetForegroundWindow
             if ($result -is [string]) { $err = $result; $result = $null }
@@ -5799,6 +6756,14 @@ while ($true) {
             $result = Handle-ClickAt $cmd.x $cmd.y
             # Same guard as ui_click above - Handle-ClickAt's own 'Click failed: ...'
             # string must reach the caller as ok:false, not a false success.
+            if ($result -is [string]) { $err = $result; $result = $null }
+        }
+        'controls_snapshot' {
+            $result = Handle-ControlsSnapshot $cmd.pid $cmd.hwnd
+            if ($result -is [string]) { $err = $result; $result = $null }
+        }
+        'controls_click' {
+            $result = Handle-ControlsClick $cmd.snapshot $cmd.index $cmd.token $cmd.pid $cmd.hwnd
             if ($result -is [string]) { $err = $result; $result = $null }
         }
         'media_status' {
@@ -5853,6 +6818,12 @@ while ($true) {
     # The per-arm copies are left in place: they run first and become no-ops, and
     # each one documents the incident that put it there.
     if ($null -eq $err -and $result -is [string]) { $err = $result; $result = $null }
+
+    # A keystroke or click refused at SendInput (Test-InputLandingAllowed) is the
+    # answer, whatever the handler made of the injected-event count.
+    if ($script:InputLandingRefusal) { $err = $script:InputLandingRefusal; $result = $null }
+    $script:InputGateCmd = $null
+    $script:InputLandingRefusal = $null
 
     if ($err) {
         Write-Response $false $err

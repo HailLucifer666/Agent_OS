@@ -201,6 +201,12 @@ describe('BUG-396 — the click oracle must give the screen time to repaint', ()
 // the wiring is checked there, rather than both by fiat.
 // ---------------------------------------------------------------------------
 
+// Slice 2 (2026-12-17): settleForChange now keeps polling under `expect` past
+// an unrelated change; the new tests below were mutation-checked by reverting
+// `if (!want) return ...changed` to the old unconditional early return, which
+// reds "expect keeps polling past an unrelated change" while the no-expect
+// adjacent case stays green.
+
 const { settleForChange, SETTLE_ATTEMPTS, SETTLE_BACKOFF_MS } =
   require('../src/core/effectors/see-and-click-settle.js');
 
@@ -280,6 +286,29 @@ describe('BUG-396 — settleForChange', () => {
       read: r.read, beforeText: 'BEFORE', expect: 'never on this screen', wait: r.wait,
     });
     assert.equal(out.kind, 'changed', 'a missing expectation must not be reported as confirmed');
+  });
+
+  // Slice 2 (2026-12-17) live probe: an unrelated repaint on the first re-read
+  // (a window title changing before the page's new text painted) used to end
+  // the loop as 'changed' and never look again — a false negative for the
+  // strong oracle. With expect the poll now keeps looking; a late arrival is
+  // still 'expected', and an exhausted budget is still a non-claim.
+  test('expect keeps polling past an unrelated change and catches a late arrival', async () => {
+    const r = reader([screen('AFTER: title changed'), screen('AFTER: title changed'), screen('AFTER: target text')]);
+    const out = await settleForChange({
+      read: r.read, beforeText: 'BEFORE', expect: 'target text', wait: r.wait,
+    });
+    assert.equal(out.kind, 'expected', 'a slow-painting expectation must still confirm');
+    assert.equal(out.attempts, 3);
+    assert.deepEqual(r.waits, [SETTLE_BACKOFF_MS, SETTLE_BACKOFF_MS]);
+  });
+
+  test('ADJACENT: without expect, a change still ends the loop on the first read', async () => {
+    const r = reader([screen('AFTER'), screen('AFTER')]);
+    const out = await settleForChange({ read: r.read, beforeText: 'BEFORE', wait: r.wait });
+    assert.equal(out.kind, 'changed');
+    assert.equal(out.attempts, 1);
+    assert.deepEqual(r.waits, [], 'no expect -> the cheap path stays cheap');
   });
 
   test('the budget is overridable, and a nonsense budget falls back to the default', async () => {

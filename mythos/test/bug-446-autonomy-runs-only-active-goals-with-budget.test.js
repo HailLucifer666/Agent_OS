@@ -253,7 +253,9 @@ describe('BUG-446 (2) — autonomous work runs only for an active goal with budg
     const { createCortex } = require('../src/core/cortex');
     const created = [];
     const leash = {
-      check: () => ({ allow: false, requireConfirm: true, tier: 3, reason: 'tier-3-requires-confirm' }),
+      // #200 (Wave 1.5B): tier-3/4 autonomous confirms are refused up front, so
+      // the confirm-minting branch this test pins runs at the answerable tier 2.
+      check: () => ({ allow: false, requireConfirm: true, tier: 2, reason: 'tier-2-requires-confirm' }),
       confirm: { create: (summary, payload) => { created.push(payload); return 'cf-o'; }, peek: () => null },
     };
     const memory = {

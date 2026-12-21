@@ -81,6 +81,10 @@ var ORACLES = [
   // property read is already paid for by the pattern call. The specific property
   // is named in `observed`, so one oracle covers the class without the allowlist
   // growing a row per UIA pattern.
+  // Slice 4 (2026-12-18, BUG-486): also a bounded re-read of the window's UIA
+  // SUBTREE signature after InvokePattern — an in-page Chromium/Electron DOM
+  // update leaves windows, window children and foreground untouched but changes
+  // the subtree, so this oracle no longer reports a working click as unconfirmed.
   'ui-pattern-state',
 ];
 
