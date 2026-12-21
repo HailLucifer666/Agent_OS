@@ -3,6 +3,7 @@
 // Browser effectors use the shared browser-agent adapter.
 
 const browserAgent = require('../../../adapters/browser-agent');
+const disconnectEvidence = require('../../../adapters/browser-agent/disconnect-evidence'); // BUG-477
 const { effectorFromTool } = require('./adapter');
 const evidenceModule = require('./evidence');
 const snapshotView = require('./snapshot-view');
@@ -975,7 +976,7 @@ async function browser_launch_debug(args) {
   // Adopting costs nothing when nothing is there: connect() against a refused
   // port fails in well under a poll interval (measured under BUG-140, which is
   // why waitForDebugPortReady polls this same call).
-  const adopted = await browserAgent.ensureOnline({ cdpUrl }).catch(() => false);
+  const adopted = await browserAgent.ensureOnline({ cdpUrl, quiet: true }).catch(() => false);
   if (adopted) {
     const found = await launchDep('identifyBrowserOnPort', identifyBrowserOnPort)(cdpUrl);
     // attachedBrowser is deliberately NOT set here. Its contract since BUG-106
@@ -1026,7 +1027,7 @@ async function browser_launch_debug(args) {
   // connected, so the ensureOnline() call below is a no-op (state is
   // already ONLINE); on ceiling timeout, fall through exactly as before and
   // let ensureOnline()'s own timeout/retry report the failure.
-  await waitForDebugPortReady(() => browserAgent.ensureOnline({ cdpUrl }).catch(() => false));
+  await waitForDebugPortReady(() => browserAgent.ensureOnline({ cdpUrl, quiet: true }).catch(() => false));
 
   const connected = await browserAgent.ensureOnline({ cdpUrl }).catch(() => false);
   if (!connected) return fail('Browser launched but CDP connect did not come online — it may still be starting; try again in a moment.');
@@ -1055,6 +1056,7 @@ async function browser_launch_debug(args) {
     return fail(`Launched ${chosen}, but the debug port is held by ${observed}, so browser control is attached to ${observed} and not to the window that just opened. `
       + `Close the ${observed} window, then call browser_launch_debug with browser:"${chosen}" again.`);
   }
+  if (!disconnectEvidence.connectionUsable(browserAgent)) return fail('Browser launched and connected, but the connection dropped before I could confirm it - it may still be starting; try again in a moment.');
   attachedBrowser = observed || chosen;
   const result = buildLaunchResult(attachedBrowser, status, profileDir, extensionDirs, target.source);
   // Honest about the identity's provenance rather than silently assuming it.
@@ -1561,7 +1563,7 @@ function registerFromBrowser(hub, ctx) {
   config = (ctx && ctx.config) || null;
   vaultFs = (ctx && ctx.fs) || null;
   const tools = require('./browser-driver-tools').withBrowserDriver(TOOLS, ctx);
-  for (const tool of tools) hub.register(effectorFromTool(tool));
+  for (const tool of disconnectEvidence.noteLastTool(tools, (name) => browserAgent.noteTool(name))) hub.register(effectorFromTool(tool));
   return tools.length;
 }
 
