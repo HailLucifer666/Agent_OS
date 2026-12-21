@@ -160,6 +160,12 @@ const DEFAULT_ALLOWLIST = [
   // model was never allowed to read, not a stale path and not lazy Chromium a11y.
   // Any click tool added here must ship with its corresponding read tool.
   'ui_elements','ui_click','ui_type','send_key','click_at','see_and_click',
+  // Slice 2 (2026-12-17) — the numbered-controls pair. desktop_click addresses
+  // a control from desktop_controls' list, so the read tool ships with it (the
+  // counterpart table below enforces the pair). desktop_controls is T0;
+  // desktop_click is T3 and operator-present-trusted like ui_click/click_at
+  // (autonomous stays confirm-gated at the default ceiling).
+  'desktop_controls','desktop_click',
   // The Chromium-capable read+click pair. Their own descriptions say to use them
   // "when pc-child ui_elements returns no usable named element (common for
   // Chromium/CEF/Electron apps like Spotify desktop, YouTube web, Electron
@@ -169,6 +175,38 @@ const DEFAULT_ALLOWLIST = [
   // -- its pc-child twin focus_window is reachable, and its three cua_*
   // siblings above already are, so its absence was drift, not a choice.
   'cua_list_windows','cua_get_window_state','cua_click','cua_bring_to_front',
+  // 2026-11-10 — the rest of the 0.12.6 surface, promoted on this list's own
+  // criterion rather than exempted, because every one of them has a reachable
+  // twin and the file's record says an absent sibling is drift until proven
+  // otherwise:
+  //   cua_health_report          <- system_status          (both T0, same question)
+  //   cua_get_accessibility_tree <- ui_elements            (both T0, the desktop-wide read)
+  //   cua_press_key              <- send_key               (both T2, PostMessage key delivery)
+  //   cua_type_text              <- ui_type                (both T3, text into a control)
+  //   cua_set_value              <- no twin; the ValuePattern form of ui_type,
+  //                                 added with it so "set that field" does not
+  //                                 reach the model as ui_type-only.
+  //   cua_list_apps              <- no twin either. Promoted rather than exempted
+  //                                 because the alternative is the asymmetry this
+  //                                 file keeps being bitten by: launch_app is
+  //                                 reachable, so "is it already running?" had no
+  //                                 answer. Its description carries the 3.8 s cost
+  //                                 warning and points at the 1.1 s alternative, so
+  //                                 the latency is the model's to avoid, not hidden.
+  // cua_list_apps's description NAMES cua_get_accessibility_tree, which is why the
+  // read trio had to land together: refusal-is-actionable (b) fails any prose that
+  // sends the model to a tool it cannot call.
+  'cua_list_apps','cua_health_report','cua_get_accessibility_tree',
+  'cua_press_key','cua_set_value','cua_type_text',
+  // Phase 3 (2026-12-17) — the cua pointer acts, allowlisted per the Slice 1
+  // plan (PLAN-2026-12-16 §Slice 1 lists all four in DEFAULT_ALLOWLIST).
+  // CONFIRMED by the operator 2026-12-19 ("allowed via voice"): cua_scroll sits
+  // alongside the withheld scroll_at on purpose; the pc-child twins
+  // right_click_at/drag are not on this default list, so cua_right_click/
+  // cua_drag are voice-reachable here and remain T3 (only cua_double_click is
+  // operator-present-trusted, matching cua_click). Their counterpart reads
+  // (cua_list_windows, cua_get_window_state) are above.
+  'cua_double_click','cua_right_click','cua_drag','cua_scroll',
   // whatsapp_send was missing while its sibling gmail_send was present, so MYTHOS
   // truthfully answered "I don't currently have a tool to send WhatsApp messages"
   // and then improvised with ui_type into whatever box had focus. app_reply is the
@@ -359,6 +397,10 @@ const VOICE_ALLOWLIST_EXEMPT = [
   // curated pointer surface; scrolling a results list by voice is precisely the
   // wandering behaviour the 2026-08-09 Spotify incident was about, so this stays
   // off the voice surface deliberately rather than by oversight.
+  // NOTE (2026-12-17; operator-confirmed 2026-12-19): cua_scroll IS on
+  // DEFAULT_ALLOWLIST (Slice 1 plan override, confirmed "allowed via voice")
+  // for the window-addressed cua surface, recorded above rather than silently
+  // reversing this entry.
   'scroll_at',
   // spotify_play already searches AND plays, and (since 2026-08-09) takes the
   // literal first result. A bare search returns text the model would then have
@@ -399,11 +441,19 @@ const ACT_TOOL_READ_COUNTERPARTS = {
   reminder_add: ['reminder_list'],
   reminder_cancel: ['reminder_list'],
   ui_click: ['ui_elements'],
+  desktop_click: ['desktop_controls'],
   ui_type: ['ui_elements'],
   click_at: ['ui_elements'],
   see_and_click: ['ui_elements'],
   cua_click: ['cua_list_windows', 'cua_get_window_state'],
   cua_bring_to_front: ['cua_list_windows', 'cua_get_window_state'],
+  cua_double_click: ['cua_list_windows', 'cua_get_window_state'],
+  cua_right_click: ['cua_list_windows', 'cua_get_window_state'],
+  cua_drag: ['cua_list_windows', 'cua_get_window_state'],
+  cua_scroll: ['cua_list_windows', 'cua_get_window_state'],
+  cua_set_value: ['cua_list_windows', 'cua_get_window_state'],
+  cua_press_key: ['cua_list_windows', 'cua_get_window_state'],
+  cua_type_text: ['cua_list_windows', 'cua_get_window_state'],
   set_volume: ['get_volume'],
   media_key: ['get_volume'],
   // 2026-08-14: write_file joined the allowlist so "save it as X" is expressible

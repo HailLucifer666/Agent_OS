@@ -86,6 +86,14 @@ function effectorFromTool(tool) {
     dangerWhen: tool.dangerWhen,           // read by leash.check() at gate time — not here
     prepare: tool.prepare,                 // B2a: async resolution, run by leash.prepare() before check()
     approvalFor: tool.approvalFor,         // B2a: resolved target -> { approval: 'none'|'required'|'refuse', detail }
+    // Wave 1C (2026-12-05): the producer's own deduplication contract. A tool
+    // that sets this promises to dedupe on ctx.operationId and return its
+    // recorded result for a duplicate key, which is the ONLY condition under
+    // which the engagement executor may resume an uncertain action. Surfaced
+    // here, at the single door tool registrations pass, so a producer declares
+    // it once and the executor resolves it per tool via effectors.get(tool) —
+    // never from a central list of tool names.
+    dedupesOperation: tool.dedupesOperation === true,
     describe: function() { return tool.description; },
     // BUG-017: expose the tool's real {name, description, params} so callers (the
     // effector hub's catalog(), in turn the voice agent) can build a tool catalog
@@ -94,7 +102,7 @@ function effectorFromTool(tool) {
     // definitions (screen_look, media_status, etc.) already declared
     // needs_result:true, but it never survived past this adapter, making it
     // dead metadata the voice loop could never actually enforce.
-    describeMeta: function() { return { name: tool.name, description: tool.description, params: tool.params, needs_result: !!tool.needs_result }; },
+    describeMeta: function() { return { name: tool.name, description: tool.description, params: tool.params, needs_result: !!tool.needs_result, desktop: !!tool.desktop }; },
     validate: function(params) {
       // Presence-only validation: every required key in tool.params (a key whose
       // description string does NOT contain "(optional)") must be present and non-empty.

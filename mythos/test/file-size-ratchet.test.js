@@ -83,13 +83,13 @@ const BASELINE = {
   // fitted under the ceiling instead of raising it. Recorded DOWN, per this
   // file's own rule — the ceiling only ever tightens.
   'mythos/src/core/effectors/from-browser.js': 1610,
-  'mythos/src/core/effectors/from-pc.js': 1390, // B2a (2026-09-29): launch_app moved to launch-app.js
+  'mythos/src/core/effectors/from-pc.js': 1203, // B2a (2026-09-29): launch_app moved to launch-app.js; 1390 -> 1203 (2026-12-21, #218): screen_look/screen_read_text moved to from-pc-screen.js
   'mythos/src/core/voice/live-tool-adapter.js': 1449,
   'mythos/src/core/effectors/from-dashboard.js': 1418,
   'mythos/src/main.js': 1373,
   'mythos/ui/public/js/voice/s2s-bridge.js': 1315,
   'mythos/test/immune.test.js': 1270,
-  'mythos/src/core/voice/live-session.js': 1204,
+  'mythos/src/core/voice/live-session.js': 1004, // 1204 -> 1004 (2026-12-21, #218): reasoning-lead stripping moved to live-reasoning-strip.js
   'mythos/ui/public/js/app.js': 1175,
   'mythos/test/brain.test.js': 1097,
   'mythos/ui/public/js/voice/voice-loop.js': 1075,
@@ -101,7 +101,6 @@ const BASELINE = {
   // over the 867 the bundle intended. Recorded at the truth rather than forcing
   // a 38-line refactor into a 10.8k-line security merge nobody reviewed.
   'mythos/src/core/effectors/from-computer.js': 905, // B2c: open_file moved to open-file.js; 2026-10-27 rebase: see note above
-  'mythos/scripts/spike-dsh-build.js': 967,
   'mythos/adapters/dsh-agent/index.js': 929,
   'mythos/src/core/effectors/web-search.js': 862,
   'mythos/scripts/verify-voice-session.js': 918,
@@ -112,7 +111,6 @@ const BASELINE = {
   'mythos/src/core/immune/healer.js': 813,
   'mythos/ui/public/js/neural-map/core-orb.js': 874,
   'mythos/src/core/config/schema.js': 870,
-  'mythos/src/core/engagements/executor.js': 864,
   'mythos/test/memory.test.js': 842,
   'mythos/src/core/goals/index.js': 827,
   'mythos/test/bug-272-verify-voice-session.test.js': 801,

@@ -50,6 +50,7 @@
 const pcChild = require('../../../adapters/pc-child');
 const inputApproval = require('../../../adapters/pc-child/input-approval');
 const implicitTarget = require('./implicit-target');
+const snapshotRegistry = require('./desktop-snapshot');
 const { verifyConsent } = require('../leash/consent');
 const { PREPARE_TIMEOUT } = require('../leash/prepared');
 
@@ -69,6 +70,11 @@ function pidOf(v) {
 // foreground when the input is sent, after that focus. Without a pid, the
 // input goes to whatever is in front, and that is what is judged.
 function toWindowOf(pid) { return pid ? { cmd: 'ui_click', pid } : { cmd: 'send_key', key: 'x' }; }
+// cua-driver tools are pid-addressed, never foreground-addressed: the window
+// that receives their input is the pid's window. No pid -> null, so the prompt
+// reports that it could not check even though cua-driver's own door refuses it
+// first; judging the foreground here is the B2e bug (see cua_click's note).
+function cuaWindowOf(a) { const pid = pidOf(a.pid); return pid ? { cmd: 'ui_click', pid } : null; }
 const SHAPES = {
   ui_type: (a) => toWindowOf(pidOf(a.pid) || implicitTarget.get()),
   send_key: (a) => toWindowOf(pidOf(a.pid)),
@@ -85,12 +91,38 @@ const SHAPES = {
   // nothing true to show the operator (B2e review, 2026-09-30: judging the
   // foreground let a click reach a background HUD). cua-driver's own door
   // (adapters/cua-driver/index.js) refuses the same call.
-  cua_click: (a) => (pidOf(a.pid) ? { cmd: 'ui_click', pid: pidOf(a.pid) } : null),
+  cua_click: cuaWindowOf,
+  // Phase 3 (2026-12-17) pointer acts: same pid-addressed window as cua_click,
+  // so the same shape — a missing pid yields null and the prompt says why
+  // rather than silently judging the foreground.
+  cua_double_click: cuaWindowOf,
+  cua_right_click: cuaWindowOf,
+  cua_drag: cuaWindowOf,
+  cua_scroll: cuaWindowOf,
+  // Same pid-addressed window for the three semantic acts: without a shape a
+  // command-window target was refused at cua-driver's door forever (no prepare
+  // can mint an approval scope), so the operator's yes had nowhere to go.
+  cua_set_value: cuaWindowOf,
+  cua_press_key: cuaWindowOf,
+  cua_type_text: cuaWindowOf,
+  // Slice 2 (2026-12-17): desktop_click addresses its target by a live
+  // snapshot id, not by pid. Resolve the snapshot to the window desktop_controls
+  // read (the registry is written by the desktop_controls effector); a missing
+  // or expired snapshot yields null so the prompt says it cannot check rather
+  // than judging the foreground.
+  desktop_click: (a) => {
+    // Same trim the desktop_click effector applies to the snapshot id, so a
+    // padded id is not refused at prepare with a misleading diagnosis.
+    const snap = snapshotRegistry.get(String((a && a.snapshot) || '').trim());
+    if (!snap || !snap.window) return null;
+    return { cmd: 'controls_click', pid: snap.window.pid, hwnd: snap.window.hwnd };
+  },
 };
-// Keystroke tools whose approved window must be brought forward before they run:
-// the operator's click on Approve leaves MYTHOS's own window in front, where the
-// gate would (rightly) refuse the keys.
-const FOCUS_FIRST = new Set(['send_key', 'ui_type']);
+// Tools whose approved window must be brought forward before they run: the
+// operator's click on Approve leaves MYTHOS's own window in front, where the
+// gate would (rightly) refuse the keys and controls_click would fail its
+// foreground re-validation with window-changed.
+const FOCUS_FIRST = new Set(['send_key', 'ui_type', 'desktop_click']);
 
 async function query(shape) {
   let res;
@@ -108,7 +140,14 @@ async function query(shape) {
 function prepareFor(toolName) {
   return function prepare(args) {
     const shape = SHAPES[toolName](args || {});
-    if (!shape) return Promise.resolve({ resolved: false, reason: toolName + ' needs the pid of the window it acts in, so that window can be checked' });
+    if (!shape) {
+      // desktop_click is addressed by a snapshot, not by pid — name the missing
+      // thing the model actually has to call instead of talking about a pid.
+      const reason = toolName === 'desktop_click'
+        ? 'desktop_click needs a live snapshot from desktop_controls, so the window it clicks can be checked — desktop_controls again gives a fresh snapshot'
+        : toolName + ' needs the pid of the window it acts in, so that window can be checked';
+      return Promise.resolve({ resolved: false, reason });
+    }
     return query(shape);
   };
 }
@@ -194,4 +233,4 @@ function guardIfInput(tool) {
   return guardTool(tool);
 }
 
-module.exports = { guardIfInput, approvalFor, prepareFor, SHAPES };
+module.exports = { guardIfInput, approvalFor, prepareFor, SHAPES, FOCUS_FIRST };

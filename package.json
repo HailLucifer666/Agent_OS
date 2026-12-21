@@ -10,12 +10,12 @@
     "release": "node scripts/release.js"
   },
   "dependencies": {
-    "@ghostery/adblocker-electron": "^2.20.1",
+    "@ghostery/adblocker-electron": "^2.20.3",
     "cross-fetch": "^4.0.0",
     "electron-updater": "^6.8.12"
   },
   "devDependencies": {
-    "electron": "^45.0.0",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0"
   },
   "build": {
@@ -37,6 +37,7 @@
       "!mythos/vault{,/**/*}",
       "!mythos/.venv{,/**/*}",
       "!mythos/.env",
+      "!mythos/**/*.env",
       "!mythos/services/edge-tts-server.py",
       "!mythos/ui/public/models{,/**/*}",
       "mythos/ui/public/models/gesture_recognizer.task",
@@ -97,5 +98,14 @@
         "releaseType": "release"
       }
     ]
+  },
+  "overrides": {
+    "tar": "8.1.10",
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    },
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
   }
 }

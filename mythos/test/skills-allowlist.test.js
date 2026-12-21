@@ -190,8 +190,17 @@ describe('skills allowlist — fresh-clone contract', function() {
       const loader = freshLoader();
       assert.ok(loader.externalSkillRoots().indexOf(installed) !== -1,
         'installed-plugin skills dir must be one of the searched roots');
-      assert.equal(loader.loadContent('pack-only-skill'), 'body',
-        'a skill in the installed-plugin layout must resolve');
+      // Issue #205: loader reads are allowlist-gated; this fixture name is not
+      // in the real allowlist, so supply one through the _ALLOWLIST_PATH seam.
+      const realRead = fs.readFileSync;
+      fs.readFileSync = function(p, enc) {
+        if (p === loader._ALLOWLIST_PATH) return 'pack-only-skill\n';
+        return realRead.apply(fs, arguments);
+      };
+      try {
+        assert.equal(loader.loadContent('pack-only-skill'), 'body',
+          'a skill in the installed-plugin layout must resolve');
+      } finally { fs.readFileSync = realRead; }
     } finally {
       for (const k of Object.keys(saved)) {
         if (saved[k] === undefined) delete process.env[k];

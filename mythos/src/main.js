@@ -53,6 +53,7 @@ const { createPiperChild } = require('./core/effectors/piper-child');
 const { createWebSearchChild } = require('./core/effectors/websearch-child');
 const { registerFromComputer, allowedRoots, setOpenPathProvider } = require('./core/effectors/from-computer');
 const { registerFromPc, KNOWN_DESKTOP_APPS } = require('./core/effectors/from-pc');
+const { registerFromDesktopPick } = require('./core/effectors/from-desktop-pick');
 const { registerFromCua } = require('./core/effectors/from-cua');
 const { registerFromAndroid } = require('./core/effectors/from-android');
 const { registerFromBrowser, browser_launch_debug } = require('./core/effectors/from-browser');
@@ -128,6 +129,8 @@ async function main() {
     process.exit(1);
   }
   const config = configResult.config;
+  // BUG-467 closure: the validated per-job model choices, read by route-policy.js.
+  require('./core/brain/model-choice').install(configResult.modelChoices);
 
   // Boot cinematic (TTY-only cosmetic — no-op on pipes and under tests)
   await require('./core/boot-banner').print({ name: config.MYTHOS_NAME, port: config.MYTHOS_PORT });
@@ -522,6 +525,10 @@ async function main() {
       // VISION_CALL_TIMEOUT_MS bounds it, and the logger is what emits the
       // `vision.call` provider/model/ms line that did not exist before 2026-08-10.
       pcToolsWiring = registerFromPc(hub, { brain: brain, fs: memory.fs, config: config, logger: logger });
+      // Slice 2 (2026-12-17): the OpenSky-derived numbered controls pair —
+      // desktop_controls (T0 read) and desktop_click (T3 act) over pc-child's
+      // bounded controls_snapshot / controls_click.
+      registerFromDesktopPick(hub);
       // CUA driver tools (cua_list_windows / cua_bring_to_front / cua_get_window_state
       // / cua_click) — the Chromium-capable click path that complements pc-child's
       // ui_click (which fails on apps exposing no named UIA leaf: Spotify, YouTube

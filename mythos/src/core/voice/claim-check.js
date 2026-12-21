@@ -110,7 +110,8 @@ const CLAIM_CATEGORIES = [
     //     failed in the window — the model may have typed into the messaging app
     //     after the API send failed, and guessing which it meant risks the one
     //     error this file must never make (telling MYTHOS to retract the truth).
-    backingTools: ['ui_type', 'send_key'],
+    // BUG-490 (2026-12-19): the value-write class (type/fill_form/set_value) puts text into the control by the same reason; derived guard test/bug-490-typing-voice-honesty.test.js.
+    backingTools: ['ui_type', 'cua_type_text', 'browser_type', 'browser_fill_form', 'cua_set_value', 'send_key'],
     // BUG-448: "sent the keystroke" is key-press's; B2b-2: "sent the play command" is dispatch's.
     re: new RegExp("\\b(?:i(?:'ve| have) |i )(sent|texted|emailed|messaged)\\b(?!\\s+(?:the |a |that )?(?:key(?:stroke|press)?s?|shortcut|hotkey|\\S{1,12} key)\\b|\\s+" + DISPATCH_OBJECT + ')', 'i'),
     // A3 (2026-08-14): the measured false claim was "Message sent to Alex, sir."
@@ -204,9 +205,10 @@ const CLAIM_CATEGORIES = [
     // BUGS.md). Matching the claimed target to the action's args is the next
     // step if that residual is measured to matter.
     name: 'clicking',
-    tools: ['browser_click', 'ui_click', 'click_at', 'right_click_at', 'see_and_click', 'cua_click'],
+    tools: ['browser_click', 'ui_click', 'click_at', 'right_click_at', 'see_and_click', 'cua_click',
+      'cua_double_click', 'cua_right_click', 'desktop_click'],
     backedByDispatch: true, // B2b-2, operator 2026-09-26: a DELIVERED click makes "I clicked" true (header)
-    re: /\b(?:i(?:'ve| have) |i )(clicked|tapped)\b/i,
+    re: /\b(?:i(?:'ve| have) |i )((?:(?:double|right)[- ])?(?:clicked|tapped))\b/i,
   },
   // B2b-2: "I've sent the play command to Spotify" is a claim that a CALL went out, not a
   // message; the replay found 13 true ones retracted as sends. Backed by what the call did.
@@ -221,7 +223,7 @@ const CLAIM_CATEGORIES = [
     // key backs it even unverified; "sent the message" stays `sending`'s. Tools derived
     // from every *key* tool in TIER_TABLE (test/claim-check-categories.test.js).
     name: 'key-press',
-    tools: ['browser_press_key', 'media_key'],
+    tools: ['browser_press_key', 'media_key', 'cua_press_key'],
     backingTools: ['send_key'],
     backedByDispatch: true,
     re: /\b(?:i(?:'ve| have) |i )(?:sent|pressed|hit)\s+(?:the |a |that )?(?:key(?:stroke|press)?|shortcut|hotkey|\S{1,12} key)\b/i,

@@ -3,6 +3,8 @@
 // Engagement store with atomic persistence and mutex protection
 // ENGAGEMENT-SPEC section 2.1 + fs-store patterns
 
+const { installPlanRevision } = require('./plan-revision');
+
 function createEngagementStore({ fs, config, bus }) {
   if (!fs) throw new Error('fs required');
   if (!config) throw new Error('config required');
@@ -38,12 +40,38 @@ function createEngagementStore({ fs, config, bus }) {
     }
   }
 
+  // Wave 1B (2026-12-04): every durable plan gets a server-minted revision at
+  // the one point where it becomes durable. Doing it here rather than at each
+  // author covers every writer — plan-builder, a transition, a repair rewrite —
+  // and cannot be forgotten by the next one. The comparison is against what is
+  // ALREADY on disk, so progress writes (stage index, receipts, an approval
+  // descriptor) carry the revision forward while any authored change mints a
+  // new one. See plan-revision.js for why this is an identity and not a hash.
   function write(record) {
     if (!record || !record.id) {
       throw new Error('Valid engagement record with id required');
     }
     var relPath = vaultPath() + '/' + record.id + '.json';
-    return fs.writeJSON(relPath, record);
+    var previous = null;
+    if (typeof fs.readJSON === 'function') {
+      try { previous = fs.readJSON(relPath, null); } catch (_) { previous = null; }
+    }
+    var persistedPlan = installPlanRevision(
+      withRequiredChecks(record.plan),
+      previous ? withRequiredChecks(previous.plan) : null
+    );
+    return fs.writeJSON(relPath, { ...record, plan: persistedPlan });
+  }
+
+  function withRequiredChecks(plan) {
+    if (!Array.isArray(plan?.stages)) return plan;
+    return {
+      ...plan,
+      stages: plan.stages.map(stage => stage && ({
+        ...stage,
+        verification: { ...stage.verification, required: stage.verification?.required !== false }
+      }))
+    };
   }
 
   // H9: validateEngagement() only ever ran from create() — read/get/list/
@@ -59,7 +87,7 @@ function createEngagementStore({ fs, config, bus }) {
     if (!record) return record;
     record.interview = record.interview || { questions: [] };
     record.spec = record.spec || { markdown: '', schema: {}, recommendations: [], selectedRecommendation: null };
-    record.plan = record.plan || { stages: [], currentStageIndex: 0 };
+    record.plan = withRequiredChecks(record.plan) || { stages: [], currentStageIndex: 0 };
     record.execution = record.execution || { stageResults: [], currentStageId: null, repairBudget: { used: 0, max: 3 } };
     record.completion = record.completion || { reportMarkdown: '', artifactRefs: [], verificationSummary: { passed: 0, failed: 0, repaired: 0 }, completedAt: null };
     return record;
@@ -118,13 +146,10 @@ function createEngagementStore({ fs, config, bus }) {
 
   // Save engagement record (update version and timestamp)
   async function save(id, patch) {
-    var record = read(id);
-    if (!record) {
-      throw new Error('Engagement not found: ' + id);
-    }
-
     var acquired = await acquireMutex(id);
     try {
+      var record = read(id);
+      if (!record) throw new Error('Engagement not found: ' + id);
       var now = Date.now();
       var updated = Object.assign({}, record, patch, {
         version: record.version + 1,

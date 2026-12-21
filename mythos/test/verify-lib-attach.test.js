@@ -162,8 +162,7 @@ describe('attachMythos', () => {
   });
 
   it('killTree does nothing when handed an attached handle\'s null child', async () => {
-    await lib.killTree(null); // must resolve, not throw
-    assert.ok(true);
+    await assert.doesNotReject(() => lib.killTree(null));
   });
 
   // BUG-413 (2026-09-09): this test used to pass only on machines WITHOUT a

@@ -26,10 +26,10 @@
 //   (b) `if (!handoff.opened)` -> `if (false)`              -> reds "a refusing opener is a FAILURE ..."
 //   (c) fallback call site back to openWebResult(newtab)   -> reds "the no-embeddable fallback ..."
 //   (d) always take the external route (drop the no-opener guard) -> reds the ADJACENT "NO opener keeps the renderer path"
-//   (e) drop the call-site `await` on openYoutubeNewtab    -> reds "a THROWING opener ..." (a thrown opener escaped open_web's try/catch)
+//   (e) drop the call-site `await` on openNewtab (was named openYoutubeNewtab before the helper was renamed) -> reds "a THROWING opener ..." (a thrown opener escaped open_web's try/catch)
 //   (f) drop the `await` on handToBrowser in the browser:true branch -> reds bug-272-open-external's "a thrown opener ..."
 //   (g) NO_EMBED web call site back to openWebResult(newtab) (2026-10-06 gate B) -> reds both "NO_EMBED web newtab" opener tests
-//   SURVIVOR (gate F): an `await` on handToBrowser INSIDE openYoutubeNewtab is redundant once the call
+//   SURVIVOR (gate F): an `await` on handToBrowser INSIDE openNewtab is redundant once the call
 //   site awaits the async function, so it was removed rather than kept as dead defence.
 //   Each applied once, diffed, restored from a copy and hash-verified.
 //
@@ -125,7 +125,30 @@ describe('BUG-468 — youtube newtab goes to the external opener', () => {
       const res = await open_web({ type: 'youtube', query: TITLE });
       assert.equal(res.ok, false);
       assert.match(String(res.error || res.result), /did not acknowledge the request/);
+      assert.match(String(res.error || res.result), /browser_navigate/, 'the refusal must carry a reachable next step');
       assert.equal(rendered.length, 0);
+    });
+
+    // Slice 4 (2026-12-18): "no newtab card without surface". Under Electron the
+    // opener IS the surface; with no opener the renderer is the surface, and its
+    // silence must stay unverified (never a fabricated success) while a refusal
+    // to render is a failure.
+    it('no opener + a silent renderer is unverified, never a claimed success', async () => {
+      const b2 = build({ YOUTUBE_MODE: 'newtab' });
+      b2.built.setWidgetRenderer(async () => null);
+      const res = await b2.open_web({ type: 'youtube', query: TITLE });
+      assert.equal(res.ok, true);
+      assert.equal(res.unverified, true);
+      assert.match(res.reason, /dashboard did not answer/);
+    });
+
+    it('electron mode: a renderer that reports it did not mount is a failure, not a card', async () => {
+      const b3 = build({ YOUTUBE_MODE: 'electron' });
+      b3.built.setWidgetRenderer(async () => ({ mounted: false, reason: 'media window refused the widget' }));
+      const res = await b3.open_web({ type: 'youtube', query: TITLE });
+      assert.equal(res.ok, false);
+      assert.match(String(res.error || res.result), /did not render this/);
+      assert.match(String(res.error || res.result), /media window refused the widget/);
     });
   });
 

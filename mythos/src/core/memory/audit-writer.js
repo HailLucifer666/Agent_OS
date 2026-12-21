@@ -59,7 +59,7 @@ function createAuditWriter({ fs, config, bus, logger }) {
   // test/audit-write-sync-contract.test.js, which pins this disposition so a
   // future async refactor fails a test instead of quietly disarming the gate.
   function write(entry) {
-    if (!entry.id) entry.id = 'aud-' + crypto.randomBytes(6).toString('hex');
+    if (!entry.id) entry.id = 'aud-' + crypto.randomUUID();
     if (!entry.ts) entry.ts = Date.now();
     if (!entry.actor) entry.actor = 'cortex';
 

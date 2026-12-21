@@ -1107,9 +1107,9 @@ function stopChild() {
 // desktop installer").
 //
 // House rules that hold regardless of host:
-//   - autoDownload stays false: a download that starts silently in the
-//     background is the "auto-install without logging" failure this exists to
-//     avoid; every step below is logged, and nothing calls quitAndInstall().
+//   - autoDownload is TRUE (operator reversal 2026-08-11 — see checkForUpdates):
+//     updates download in the background, every step logged; an install still
+//     needs the operator's click (autoInstallOnAppQuit stays false, modal).
 //   - Dev builds never check. electron-updater refuses to run unpackaged
 //     ("application is not packed and dev update config is not forced"), so
 //     gating on app.isPackaged turns that inevitable rejection into one
@@ -1372,8 +1372,8 @@ ipcMain.handle('mythos:install-update', async (event) => {
 });
 
 // WHY THIS DOWNLOADS AND INSTALLS NOW (operator, 2026-08-11), reversing the
-// "notify only, never auto-download" gate that CONTRIBUTING.md and
-// .github/workflows/release.yml still describe as the state of the world:
+// "notify only, never auto-download" gate that earlier docs described as the
+// state of the world (CONTRIBUTING.md now updated; release.yml already was):
 //
 // Every fix had to be shipped as a full manual installer run. The gate existed
 // because the build is unsigned, and the stated reasoning was that
@@ -2170,10 +2170,10 @@ if (!gotLock) {
           path: cachePath, read: fsPromises.readFile, write: fsPromises.writeFile,
         });
         // enableBlockingInSession() ALSO turns on cosmetic filtering, which
-        // needs session.registerPreloadScript() — added in Electron 35. This app
-        // pins ^32, and the library's peerDependency (">11") does not warn, so
-        // the whole call threw and boot logged "adblocker init failed —
-        // continuing WITHOUT blocking" (reported from a real launch 2026-07-31).
+        // needs session.registerPreloadScript() — added in Electron 35. The
+        // shell pinned ^32 when this incident was reported (2026-07-31, real
+        // launch); it runs the 45.x line now, where the primary branch below
+        // applies, and the library's peerDependency (">11") did not warn.
         //
         // The NETWORK filters are what actually stop YouTube pre-rolls, they
         // only need webRequest (present since forever), and the library gates the

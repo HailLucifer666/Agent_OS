@@ -14,15 +14,37 @@ const { effectorFromTool } = require('./adapter');
 const skillsLoader = require('../skills/loader');
 
 function buildTools() {
+  function availableNames() {
+    return skillsLoader.loadCatalog().map(function(s) { return s.name; });
+  }
   function useSkill({ name }) {
     if (!name || !String(name).trim()) {
       return { ok: false, result: 'A skill name is required. Call with one of the names from the SKILLS AVAILABLE list.' };
     }
     var skillName = String(name).trim();
+    // Issue #205 (2026-12-19): use_skill is T0, so its name argument is the
+    // model's — validate it as one path segment before it reaches the loader,
+    // and refuse anything the operator's allowlist does not offer. The loader
+    // enforces the same two rules itself; they are repeated here so the model
+    // gets a message that says WHICH rule refused it.
+    if (!skillsLoader.isSafeSkillName(skillName)) {
+      return {
+        ok: false,
+        result: 'Invalid skill name "' + skillName.slice(0, 80) + '": a skill name is a single directory name (letters, digits, hyphens).'
+      };
+    }
+    if (!skillsLoader.isAllowlisted(skillName)) {
+      var listed = availableNames();
+      return {
+        ok: false,
+        result: 'Skill "' + skillName + '" is not in the skills allowlist. Available skills: ' +
+          (listed.length ? listed.join(', ') : '(none — check skills.allowlist)')
+      };
+    }
     var content = skillsLoader.loadContent(skillName);
     if (!content) {
       // List what's actually available so the model can self-correct.
-      var available = skillsLoader.loadCatalog().map(function(s) { return s.name; });
+      var available = availableNames();
       return {
         ok: false,
         result: 'Skill "' + skillName + '" not found. Available skills: ' +

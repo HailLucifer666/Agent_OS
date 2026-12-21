@@ -14,6 +14,7 @@
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
 const DEFAULT_LEVEL = 'info';
+const { redactLogEntry } = require('./log-redact'); // issue #225: redaction before ANY write, stdout included
 
 const A = {
   reset: '\x1b[0m', bold: '\x1b[1m', dim: '\x1b[2m',
@@ -121,14 +122,19 @@ function createLogger(levelName) {
         entry[keys[i]] = fields[keys[i]];
       }
     }
-    const line = pretty ? prettyLine(entry) : JSON.stringify(entry) + '\n';
+    // Issue #225 (NEW-02): redact BEFORE the line leaves the process. The
+    // stdout/stderr write, every onLog listener, the WS relay and the replay
+    // buffer all get the same redacted entry (redaction used to guard only the
+    // client-bound relay copy, leaving stdout / container logs raw).
+    const safe = redactLogEntry(entry);
+    const line = pretty ? prettyLine(safe) : JSON.stringify(safe) + '\n';
     if (level === 'warn' || level === 'error') {
       err.write(line);
     } else {
       out.write(line);
     }
     for (let i = 0; i < logListeners.length; i++) {
-      try { logListeners[i](entry); } catch (_) { /* never let a listener crash logging */ }
+      try { logListeners[i](safe); } catch (_) { /* never let a listener crash logging */ }
     }
   }
 

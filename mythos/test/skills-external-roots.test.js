@@ -59,6 +59,19 @@ function writeSkill(root, name, files) {
   return dir;
 }
 
+// Issue #205: loader reads are allowlist-gated. Fixture skill names below are
+// not all in the real mythos/skills.allowlist, so a test that loads one
+// supplies a temporary allowlist through the loader's _ALLOWLIST_PATH seam
+// (same pattern as skills-allowlist.test.js).
+function withAllowlist(loader, names, fn) {
+  const realRead = fs.readFileSync;
+  fs.readFileSync = function(p, enc) {
+    if (p === loader._ALLOWLIST_PATH) return names.join('\n') + '\n';
+    return realRead.apply(fs, arguments);
+  };
+  try { return fn(); } finally { fs.readFileSync = realRead; }
+}
+
 describe('skills loader — external root resolution', function() {
   let tmp;
   const savedEnv = {};
@@ -182,7 +195,7 @@ describe('skills loader — external root resolution', function() {
     delete process.env.MYTHOS_SKILLS_DIR;
 
     const loader = freshLoader();
-    assert.equal(loader.loadContent('frontend-design'), 'nested body',
+    assert.equal(withAllowlist(loader, ['frontend-design'], () => loader.loadContent('frontend-design')), 'nested body',
       'both plugin layouts observed in the wild must resolve');
   });
 
@@ -199,7 +212,7 @@ describe('skills loader — external root resolution', function() {
     const loader = freshLoader();
     assert.ok(loader.externalSkillRoots().indexOf(zcode) !== -1,
       'the original ~/.zcode/skills root must remain searched');
-    assert.equal(loader.loadContent('legacy-skill'), 'zcode body');
+    assert.equal(withAllowlist(loader, ['legacy-skill'], () => loader.loadContent('legacy-skill')), 'zcode body');
   });
 
   it('a repo-vendored skill still wins over an external one (fresh-clone portability)', function() {
@@ -257,9 +270,11 @@ describe('skills loader — external root resolution', function() {
     });
 
     const loader = freshLoader();
-    assert.notEqual(loader.resolveSkillFile('layout-three', 'scripts/search.py'), '',
-      '<pack>/skills/<name> must be a searched root');
-    assert.match(loader.loadContent('layout-three'), /Guidance body here/);
+    withAllowlist(loader, ['layout-three'], () => {
+      assert.notEqual(loader.resolveSkillFile('layout-three', 'scripts/search.py'), '',
+        '<pack>/skills/<name> must be a searched root');
+      assert.match(loader.loadContent('layout-three'), /Guidance body here/);
+    });
   });
 
   // A skill cloned from GitHub has no hand-written SKILL-CORE.md in this repo.
@@ -276,7 +291,7 @@ describe('skills loader — external root resolution', function() {
     });
 
     const loader = freshLoader();
-    const essence = loader.loadEssence('from-github');
+    const essence = withAllowlist(loader, ['from-github'], () => loader.loadEssence('from-github'));
     assert.ok(essence, 'a cloned skill must still contribute an essence');
     assert.match(essence, /guidance line 1/);
     assert.doesNotMatch(essence, /^---$/m, 'frontmatter is metadata, not guidance');

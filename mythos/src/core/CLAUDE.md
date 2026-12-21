@@ -72,13 +72,15 @@ file adds the invariants specific to this layer.
   than blending into `within-autonomous-max` or `session-granted`.
 
   The containment is the call-site table — `check()` receives a
-  `connectionId` from exactly two places, both human-driven, and from nowhere
-  else:
+  `connectionId` from exactly three places, each one an operator's own live
+  connection, and from nowhere else (2026-11-01 audit: this table said
+  "exactly two" and had missed the desktop site since 2026-09-07):
 
   | Call site | Context passed | Human present? |
   |---|---|---|
   | `voice/voice-agent.js:495` | `{ connectionId }` | yes |
   | `voice/live-tool-adapter.js:271` | `{ connectionId, goalId: null }` | yes |
+  | `desktop/runtime.js:30` (executeTool) | `{ goalId: ctx.goalId, connectionId: ctx.connectionId }` | the operator connection whose session started the task — recorded when the steps began (`owners.set`); the steps are model-shaped tool calls replayed under that task, and BUG-446's consent branch binds the task's *start* to the operator's own words |
   | `cortex/index.js:278` | `{ goalId }` | no — autonomous loop |
   | `engagements/executor.js:272`, `:422` | `{ goalId: record.goalId }` | no — LLM-authored stages |
   | `sensors/reminder-sensor.js:37` | `{ goalId }` | no — fires unattended |
@@ -146,6 +148,20 @@ file adds the invariants specific to this layer.
   background summariser in `memory/index.js` (step 3b) writes `user-facts`
   only when `MEMORY_AUTO_USER_FACTS=true`: off by default since 2026-09-25,
   on the operator's decision (BUG-463). Do not turn it back on by default.
+- **Every durable record about the operator follows that rule (operator
+  decision, 2026-10-06).** Nothing goes into permanent memory unless the
+  operator asked for it or approved the exact text read back. `note_take` and
+  `write_note` take `remember`'s lock (a consent token, minted only by the
+  authority gate; the rule for a note is `judgeNoteWrite`). Identity
+  reflection's profile, style and preferences join step 3b behind the same
+  switch, `memory/auto-operator-facts.js`. The habit promoter stays on, but
+  promotes only 3+ plays on 2+ local days, read from Episodic. Step 3's
+  `consolidated-*` stays on and drops every line describing the operator
+  (`memory/operator-lines.js`). A new writer into Semantic memory,
+  the operator files or notes fails
+  `test/bug-464-background-writers-need-the-operator.test.js` (d1) until it is
+  classified. A spoken proposal cancelled by "no" gets no `[SYSTEM]` notice:
+  every injection is a new Live turn, and that one made MYTHOS speak unasked.
 
 - **Prepare, then check (B2a, 2026-09-29 audit).** A tool may declare
   `prepare(args)` (async resolution) and `approvalFor(target, args)`. Every call site
@@ -175,14 +191,17 @@ file adds the invariants specific to this layer.
   `leash.prepare(`. Do not add a check site without the prepare.
 - **Keyboard and mouse tools are prepared too (B2e, 2026-09-29 audit).**
   `effectors/input-target.js` gives ui_type, send_key, ui_click, click_at,
-  right_click_at, scroll_at, drag, see_and_click and cua_click a prepare() that
+  right_click_at, scroll_at, drag, see_and_click, cua_click, the cua pointer
+  acts (cua_double_click, cua_right_click, cua_drag, cua_scroll) and
+  desktop_click (resolved through the live desktop_controls snapshot registry)
+  a prepare() that
   asks pc-child which window the input would reach, at the one door every tool
   registration passes (`effectorFromTool`). MYTHOS's own window is refused; a
   command window (terminal, Run box, Explorer, an editor with a terminal) is a
   per-call approval that operator-present trust cannot skip. The ENFORCEMENT is
   in ps-automation.ps1 (see `adapters/CLAUDE.md`), which judges every pc-child
   input command before its handler AND every SendInput as it is sent, internal
-  flows included, and at cua-driver's own door for its clicks (a pid is
+  flows included, and at cua-driver's own door for its acts (a pid is
   required there); the approval reaches both only through
   `adapters/pc-child/input-approval.js`. After an approval, a keystroke tool first
   brings the approved window forward. `test/input-gate.test.js`.

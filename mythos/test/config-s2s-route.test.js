@@ -130,6 +130,16 @@ describe('GET /api/config/s2s (the flag surface the S2S bridge needs)', () => {
       assert.equal(res.body.screenShare.enabled, true);
       assert.equal(res.body.screenShare.fps, 1);
       assert.equal(res.body.screenShare.quality, 0.5);
+      assert.equal(res.body.screenShare.burstFps, 2, 'Slice 5: burst fps default');
+      assert.equal(res.body.screenShare.burstTailMs, 3000, 'Slice 5: burst tail default');
+    });
+  });
+
+  test('Slice 5: screen-share burst values are clamped to the schema bounds', async () => {
+    await withServer({ VOICE_S2S_ENABLED: true, LIVE_SCREEN_SHARE_ENABLED: true, LIVE_SCREEN_BURST_FPS: 99, LIVE_SCREEN_BURST_TAIL_MS: -5 }, async (port) => {
+      const res = await httpGet(port, '/api/config/s2s');
+      assert.equal(res.body.screenShare.burstFps, 4);
+      assert.equal(res.body.screenShare.burstTailMs, 0);
     });
   });
 

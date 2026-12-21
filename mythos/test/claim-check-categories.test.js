@@ -67,6 +67,27 @@ test('the searching category covers the web tools, not only code search', () => 
   }
 });
 
+test('the clicking category recognises double-, right-click and double-tap claims', () => {
+  for (const sentence of ['I double-clicked the file.', 'I right-clicked the desktop.', 'I double clicked the icon.', 'I double-tapped the row.']) {
+    const claims = detectUnbackedClaims(sentence, []);
+    assert.equal(claims.length, 1, sentence + ' must be flagged when no pointer act backed it');
+    assert.equal(claims[0].category, 'clicking');
+  }
+  // The real Live wire shape for an unverified delivered act is
+  // { ok:false, unverified:true, dispatchOk:true } (live-tool-adapter's
+  // evaluateOutcome; pinned in bug-441). The earlier ok:true fixture was more
+  // generous than the wire — delivered() accepts dispatchOk too, so this pins
+  // the actual shape.
+  assert.deepStrictEqual(
+    detectUnbackedClaims('I double-clicked the file.', [{ tool: 'cua_double_click', ok: false, unverified: true, dispatchOk: true }]), [],
+    'a delivered cua_double_click backs the claim');
+  assert.deepStrictEqual(
+    detectUnbackedClaims('I right-clicked the desktop.', [{ tool: 'cua_right_click', ok: false, unverified: true, dispatchOk: true }]), [],
+    'a delivered cua_right_click backs the claim');
+  // Accepted residual (pre-existing, category-wide backing): a plain click also
+  // backs these phrasings; matching the verb group to the tool is future scope.
+});
+
 test('BUG-441: every *click* tool in TIER_TABLE is owned by the clicking category, and nothing else is', () => {
   // 2026-09-16: an unverified browser_click was spoken as "I clicked the play
   // button" and no category owned the verb. The set is DERIVED here — a new

@@ -25,7 +25,7 @@ describe('Phase 3 (V7) run_command — safety helpers', () => {
     assert.ok(map.get('npm').has('--test'));   // normalized
     assert.ok(map.get('npm').has('install'));
     assert.ok(map.get('node').has('--version'));
-    assert.equal(map.get('git').size, 0);      // no colon = any args
+    assert.equal(map.get('git').size, 0);      // no colon = no args (bare entry, issue #201)
   });
 
   it('parseAllowlist: empty input → empty map (tool disabled, fail-closed)', () => {
@@ -153,7 +153,9 @@ describe('Phase 3 (V7) run_command — effector layer (no subprocess)', () => {
   });
 
   it('failing command (nonzero exit) → ok:false with exit code + stderr captured', async () => {
-    var r = makeRunner('node:--eval');   // allowlist --eval
+    // Issue #201: the eval'd code is a positional argument too, so the list
+    // must name it exactly — listing `--eval` alone no longer admits any code.
+    var r = makeRunner('node:--eval,process.exit(2)');
     // node --eval 'process.exit(2)' — nonzero exit, no metachar (no shell expansion)
     var out = await r.run_command({ command: 'node', args: ['--eval', 'process.exit(2)'] });
     assert.equal(out.ok, false);

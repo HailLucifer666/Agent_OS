@@ -9,6 +9,8 @@
 // — same name, unrelated concept. Do not conflate; chain.js's LANES is out of scope
 // for this phase (Anti-Drift Checklist item #13).
 
+var crypto = require('crypto'); // issue #222: collision-free entity ids (crypto.randomUUID)
+
 var FILE = 'Kanban.json';
 var LANES = ['backlog', 'building', 'review', 'done'];
 
@@ -37,7 +39,7 @@ function createKanbanEffector({ fs, bus }) {
     lane = lane || 'backlog';
     var board = load();
     var card = {
-      id: 'card-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      id: 'card-' + crypto.randomUUID(), // issue #222: Date.now()+Math.random collided for same-ms calls
       title: String(title).trim(),
       lane: LANES.indexOf(lane) !== -1 ? lane : 'backlog',
       created: new Date().toISOString()
@@ -68,7 +70,7 @@ function createKanbanEffector({ fs, bus }) {
     var board = load();
     var created = specs.map(function(spec) {
       return {
-        id: 'card-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        id: 'card-' + crypto.randomUUID(), // issue #222: Date.now()+Math.random collided for same-ms calls
         title: String(spec.title || '').trim().slice(0, 200),
         detail: String(spec.detail || '').trim().slice(0, 2000),
         lane: LANES.indexOf(lane) !== -1 ? lane : 'backlog',

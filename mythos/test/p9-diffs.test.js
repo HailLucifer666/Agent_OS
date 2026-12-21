@@ -103,7 +103,12 @@ describe('cortex confirm flow (P9 diff — spec Ambiguity #2 contract)', () => {
     };
     const createCalls = [];
     const leash = {
-      check: () => ({ allow: false, requireConfirm: true, tier: 3, reason: 'tier-3-requires-confirm' }),
+      // #200 (Wave 1.5B, 2026-12-20): an autonomous tier-3/4 confirm is now
+      // refused up front (the server cannot accept a 'system' confirm above
+      // tier 2 — see issue-200-autonomous-confirm-denial.test.js). The P9
+      // confirm-minting contract this block pins is the ANSWERABLE tier-2
+      // case, which still mints a 'system' confirm and resolves via 'system'.
+      check: () => ({ allow: false, requireConfirm: true, tier: 2, reason: 'tier-2-requires-confirm' }),
       confirm: {
         create: (summary, action, connectionId) => {
           createCalls.push({ summary, action, connectionId });
@@ -122,7 +127,7 @@ describe('cortex confirm flow (P9 diff — spec Ambiguity #2 contract)', () => {
     return { bus, cortex, emitted, createCalls };
   }
 
-  it('act() with a tier-3 requireConfirm decision registers via leash.confirm.create and embeds confirmId', async () => {
+  it('act() with a tier-2 requireConfirm decision registers via leash.confirm.create and embeds confirmId', async () => {
     // Real confirm registry (Lesson #4 — the registry seam, not a mock of it).
     const registry = createConfirmRegistry({ config: { LEASH_CONFIRM_TTL_MS: 30000 } });
     const { cortex, emitted, createCalls } = harness(registry);
@@ -134,11 +139,11 @@ describe('cortex confirm flow (P9 diff — spec Ambiguity #2 contract)', () => {
     assert.equal(createCalls.length, 1, 'leash.confirm.create must be called exactly once');
     assert.equal(createCalls[0].connectionId, 'system', "cortex-initiated confirms use the 'system' sentinel");
     assert.equal(createCalls[0].action.decision.tool, 'kill_session');
-    assert.equal(createCalls[0].action.tier, 3);
+    assert.equal(createCalls[0].action.tier, 2);
 
     assert.equal(emitted.length, 1, 'exactly one confirm-request emitted');
     assert.ok(emitted[0].confirmId, 'payload must carry the confirmId');
-    assert.equal(emitted[0].tier, 3);
+    assert.equal(emitted[0].tier, 2);
     // Human-readable "key: value" summary (not raw JSON) — see cortex/index.js's humanizeArgs.
     assert.match(emitted[0].summary, /^kill_session \(/);
 

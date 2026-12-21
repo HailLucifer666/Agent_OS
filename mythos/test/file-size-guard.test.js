@@ -27,7 +27,6 @@ const CEILING = 800;
 // its own do-not-split documentation in AUDIT-2026-08-22-FIX-PLAN.md Phase 6.
 const BASELINE = [
   'adapters/dsh-agent/index.js',
-  'scripts/spike-dsh-build.js',
   'scripts/verify-voice-session.js',
   'server/index.js', // split planned into server/routes/ per existing pattern
   'src/core/config/schema.js',

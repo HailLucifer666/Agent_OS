@@ -73,28 +73,62 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
       id: rec.id, kind: rec.kind, title: rec.title, body: rec.body,
       goalId: rec.goalId, projectId: rec.projectId, connectionId: rec.connectionId,
       status: rec.status, createdAt: rec.createdAt, resolvedAt: rec.resolvedAt || null,
-      ttlMs: rec.ttlMs,
+      ttlMs: rec.ttlMs, expiresAt: expiryOf(rec),
     };
   }
 
-  function create({ kind, title, body, goalId, projectId, connectionId, ttlMs, onApprove, onReject }) {
+  // ONE expiry value. Wave 1B follow-up (2026-12-04, review finding 10): the
+  // stage-approval descriptor is persisted with an absolute `expiresAt` before
+  // the checkpoint exists, while the registry used to derive its own from
+  // `createdAt + ttlMs` sampled a few ms later. A click in that window passed
+  // the registry and was then refused as stale by the commit — "same proof,
+  // same expiry" was approximate. When a caller supplies `expiresAt`, both
+  // sides compare exactly that number.
+  function expiryOf(rec) {
+    return rec.expiresAt != null ? rec.expiresAt : rec.createdAt + rec.ttlMs;
+  }
+
+  // Wave 1B (2026-12-04): `commit` and `onStale` are the stage-approval seam.
+  //
+  // A checkpoint whose approval must change durable domain state passes a
+  // `commit` that performs that change and reports one of:
+  //   { ok: true }                     -> the domain committed; settle approved
+  //   { ok: false, reason: 'stale' }   -> the request no longer matches the
+  //                                       current plan/stage; settle 'stale'
+  //                                       and let onStale re-prompt
+  //   { ok: false, reason: <other> }   -> nothing committed and the request is
+  //                                       still valid; restore it to pending so
+  //                                       the operator can retry
+  // Checkpoints without `commit` (Forge's plan/mid/final gates) keep their
+  // existing order exactly: settle, publish, then run the continuation.
+  function create({ id, kind, title, body, goalId, projectId, connectionId, ttlMs, expiresAt, onApprove, onReject, commit, commitReject, onStale }) {
     if (!kind) throw new Error('checkpoint kind required');
     const rec = {
-      id: 'checkpoint-' + crypto.randomUUID(), kind, title: title || kind, body: body || '',
+      id: id || 'checkpoint-' + crypto.randomUUID(), kind, title: title || kind, body: body || '',
       goalId: goalId != null ? goalId : null,
       projectId: projectId != null ? projectId : null,
       connectionId: connectionId || 'system',
       status: 'pending', createdAt: Date.now(), resolvedAt: null,
       ttlMs: ttlMs || TTL_MS,
+      expiresAt: expiresAt != null ? expiresAt : null,
       onApprove: typeof onApprove === 'function' ? onApprove : null,
       onReject: typeof onReject === 'function' ? onReject : null,
+      commit: typeof commit === 'function' ? commit : null,
+      commitReject: typeof commitReject === 'function' ? commitReject : null,
+      onStale: typeof onStale === 'function' ? onStale : null,
     };
     pending.set(rec.id, rec);
     bus.emit('checkpoint.created', publicView(rec));
     return publicView(rec);
   }
 
-  function isExpired(rec) { return Date.now() - rec.createdAt > rec.ttlMs; }
+  // Inclusive, matching the domain proof's `now >= pending.expiresAt`
+  // (engagements/index.js). 1B unified the expiry VALUE both sides compare and
+  // left the comparator off by one: at exactly `expiresAt` the registry said
+  // "still valid", the accept proceeded into `commit`, and the commit refused it
+  // as stale. No stranding resulted, but "both sides compare exactly that
+  // number" was only true of the number. Wave 1D, review finding 5.
+  function isExpired(rec) { return Date.now() >= expiryOf(rec); }
 
   function writeAudit(rec, decision) {
     return auditWriter.write({
@@ -119,13 +153,91 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
     if (rec.connectionId !== 'system' && rec.connectionId !== connectionId) {
       return { ok: false, reason: 'wrong-connection' };
     }
-    pending.delete(id);
+    // Expiry discovered HERE takes the SAME terminal path the sweep timer uses,
+    // continuation included. Wave 1D. It used to settle and return without
+    // scheduling one, and `repark()` — a stage prompt's only re-arm — is reached
+    // solely through `onStale`. So an accept that arrived a moment too late
+    // audited 'expired', removed the record from `pending`, and left the
+    // engagement parked on a dead descriptor that no later sweep could reach:
+    // stranded permanently.
+    //
+    // The terminal state stays 'expired', not 'stale': in this registry 'stale'
+    // already means "the plan revision moved between prompt and accept" and is
+    // what re-prompts against a NEW revision. Both are non-approvals — the
+    // requirement that an accept after expiry settles stale-not-approved holds
+    // in the sense that matters: ok is false, the commit never runs, nothing is
+    // granted, and onApprove is never called.
     if (isExpired(rec)) {
-      rec.status = 'expired'; rec.resolvedAt = Date.now();
-      writeAudit(rec, 'rejected'); finalize(rec);
-      bus.emit('checkpoint.resolved', { id: rec.id, status: 'expired', kind: rec.kind, projectId: rec.projectId });
-      return { ok: false, reason: 'expired' };
+      // The false arm is DEFENSIVE AND UNREACHABLE today: `rec` was just read
+      // from `pending` and nothing between that read and `expire`'s claim can
+      // await or re-enter, so this call is always the winner. It stays because
+      // the alternative — reporting 'expired' for a record someone else settled —
+      // would be a lie the moment a third caller appears. Review finding 8.
+      return expire(rec) ? { ok: false, reason: 'expired' } : { ok: false, reason: 'not-found' };
     }
+    // Claim synchronously, before the first await. Two accepts racing on one
+    // checkpoint must not both reach the commit below: the loser finds the record
+    // already gone at the `pending.get(id)` above. Nothing between that read and
+    // this line can await or re-enter, so the delete cannot fail — which is why
+    // it is a claim and not a check. Pinned by engagements/stage-approval.test.js
+    // "two accepts produce one committed transition and one runner start".
+    pending.delete(id);
+
+    // The approval is only real once the domain has committed it. The old order
+    // published 'approved' first and ran the continuation afterwards, so a
+    // continuation that could not save left this registry — and every HUD
+    // watching it — reporting an approval that never happened.
+    if (decision === 'approved' && rec.commit) {
+      let committed = null;
+      try {
+        committed = await rec.commit(rec);
+      } catch (err) {
+        committed = { ok: false, reason: 'commit-failed', error: err.message };
+      }
+      if (!committed || committed.ok !== true) {
+        const reason = (committed && committed.reason) || 'commit-failed';
+        if (reason === 'stale') {
+          // The plan, stage or pending proof changed between prompt and accept.
+          // Nothing was approved; settle honestly and let the owner re-prompt
+          // against the current plan.
+          rec.status = 'stale'; rec.resolvedAt = Date.now();
+          writeAudit(rec, 'rejected'); finalize(rec);
+          bus.emit('checkpoint.resolved', { id: rec.id, status: 'stale', kind: rec.kind, projectId: rec.projectId });
+          if (rec.onStale) {
+            try { await rec.onStale(rec); }
+            catch (err) { bus.emit('health.anomaly', { kind: 'checkpoint-stale-continuation-failed', id: rec.id, error: err.message }); }
+          }
+          return { ok: false, reason: 'stale' };
+        }
+        // Retryable: the domain wrote nothing, so the operator's next click
+        // must find the same request still pending.
+        if (!isExpired(rec)) pending.set(id, rec);
+        bus.emit('health.anomaly', {
+          kind: 'checkpoint-commit-refused', id: rec.id, checkpointKind: rec.kind,
+          reason: reason, error: (committed && committed.error) || null
+        });
+        return { ok: false, reason: reason };
+      }
+    }
+
+    // Review finding 4 (2026-12-20): the mirror of `commit` for a rejection
+    // that must change durable domain state. A refused transition must not be
+    // reported as a successful rejection: restore the prompt and return
+    // ok:false, exactly like a refused approval above.
+    if (decision === 'rejected' && rec.commitReject) {
+      let rejected = null;
+      try { rejected = await rec.commitReject(rec, feedback); }
+      catch (err) { rejected = { ok: false, reason: 'commit-failed', error: err.message }; }
+      if (!rejected || rejected.ok !== true) {
+        if (!isExpired(rec)) pending.set(id, rec);
+        bus.emit('health.anomaly', {
+          kind: 'checkpoint-commit-refused', id: rec.id, checkpointKind: rec.kind,
+          reason: (rejected && rejected.reason) || 'commit-failed', error: (rejected && rejected.error) || null
+        });
+        return { ok: false, reason: (rejected && rejected.reason) || 'commit-failed' };
+      }
+    }
+
     rec.status = decision; rec.resolvedAt = Date.now();
     rec.feedback = feedback ? String(feedback).slice(0, 2000) : null;
 
@@ -174,20 +286,126 @@ function createCheckpointRegistry({ config, bus, auditWriter, goals, fs }) {
     return all;
   }
 
+  // ONE sanitized anomaly per expiry failure — identity, kind and terminal
+  // state, and no body field and no feedback field. `error` is whatever the
+  // thrower put in its message; this function does not rewrite it.
+  //
+  // TWO KINDS, not one. A settle that could not audit or publish is not a
+  // continuation failure: 1B pinned `checkpoint-expiry-continuation-failed` for
+  // a continuation that rejects, the stage-approval tests assert that kind is
+  // ABSENT once the re-prompt completes, and the HUD anomaly log prints `kind`
+  // alone. Reporting a lost audit row under the continuation name would make
+  // both of those read as evidence about the wrong event. Wave 1D, review
+  // finding 2.
+  //
+  // This is also the registry's containment boundary: it is called FROM a catch
+  // block and from a timer, so it must not itself throw. `bus.emit` is wrapped
+  // because `publish()` runs middleware with no try/catch of its own — the very
+  // escape this function exists to report. Wave 1D.
+  function reportExpiryFailure(rec, phase, err) {
+    try {
+      bus.emit('health.anomaly', {
+        kind: phase === 'continuation'
+          ? 'checkpoint-expiry-continuation-failed'
+          : 'checkpoint-expiry-settle-failed',
+        checkpointId: rec.id, checkpointKind: rec.kind, state: 'expired',
+        phase: phase,
+        error: (err && err.message) || String(err),
+      });
+      // DELIBERATE: if the anomaly channel itself is what broke — a middleware
+      // that throws on `health.anomaly`, or on every event — then this failure
+      // is unrecorded anywhere. That is the trade: a process that survives an
+      // unrecordable failure beats one that exits on it, and there is no second
+      // channel this module owns that cannot fail the same way. Pinned as the
+      // only assertion the situation permits by "the containment boundary
+      // cannot itself throw" (a count, no anomaly).
+    } catch (_) { /* the boundary cannot throw out of a timer; the exit it would cause is the defect */ }
+  }
+
+  // ONE terminal expiry path. The sweep timer and an accept that discovers
+  // expiry both land here, so the two cannot drift apart again — they already
+  // had, and that is how the accept path lost its continuation (Wave 1D).
+  //
+  // The claim is the return value of `pending.delete()`: synchronous, before any
+  // await, so exactly one caller settles, audits and publishes this checkpoint
+  // and then schedules the continuation. A sweep therefore cannot expire a
+  // checkpoint an accept is mid-commit for, and a second sweep finds nothing.
+  //
+  // The settle block is quarantined because `auditWriter.write` and `bus.emit`
+  // reach code this registry does not own. `publish()` runs middleware with no
+  // try/catch, so one throwing middleware used to escape `sweep()` into the
+  // `setInterval` callback in src/main.js — crash-handlers.js exits the process
+  // on that, and every later expired checkpoint in the same sweep was left
+  // unsettled with the count lost.
+  //
+  // Quarantine is not atomicity, deliberately: the audit still runs before
+  // finalize (1B's order), so an `auditWriter.write` that throws leaves the
+  // record out of history as well. That is bounded and reported by the anomaly
+  // rather than silent, and widening this into a transactional settle is a
+  // different change.
+  function expire(rec) {
+    if (!pending.delete(rec.id)) return false;
+    rec.status = 'expired'; rec.resolvedAt = Date.now();
+    try {
+      writeAudit(rec, 'rejected'); finalize(rec);
+      bus.emit('checkpoint.resolved', { id: rec.id, status: 'expired', kind: rec.kind, projectId: rec.projectId });
+    } catch (err) {
+      reportExpiryFailure(rec, 'settle', err);
+    }
+    scheduleExpiryContinuation(rec);
+    return true;
+  }
+
   // sweep(): call on an interval (main.js wires CHECKPOINT_SWEEP_MS). Every
-  // checkpoint reaches a terminal, AUDITED state — none silently vanish.
+  // checkpoint reaches a terminal, AUDITED state — none silently vanish —
+  // unless the settle itself failed, in which case it is reported as an anomaly
+  // and may not reach history at all (see `expire`).
+  //
+  // Neither continuation is CALLED inline; both are scheduled through a
+  // microtask so a rejection can be contained:
+  //   - `onStale`/`onReject` may return a promise, and this runs from a timer.
+  //     `crash-handlers.js` turns an unhandled rejection into process exit(1),
+  //     and the old `try { rec.onReject(...) } catch {}` could not see one at
+  //     all. Reproduced 2026-12-04 (review finding 1): a stage approval
+  //     committed through the generic route leaves its checkpoint pending; on
+  //     expiry `rejectWithFeedback` is invalid from COMPLETED, the rejection
+  //     escaped, and the process would have exited. Both are now awaited
+  //     through a microtask and contained, per 1D's contract.
+  //   - a stage prompt that TIMES OUT is not a rejection. `rejectWithFeedback`
+  //     moves AWAITING_STAGE_APPROVAL to REPAIRING, and nothing ever starts a
+  //     runner from REPAIRING, so the engagement was stuck forever with the
+  //     expired descriptor still on it (review finding 5). A timeout re-prompts
+  //     the current plan instead; Forge's kinds keep their exact behaviour.
+  //
+  // The synchronous count is preserved: continuations are scheduled, not run,
+  // and each record is settled through `expire()` independently, so one failing
+  // settle cannot abandon the rest of the sweep or lose the count. Wave 1D.
   function sweep() {
     let expiredCount = 0;
     for (const rec of Array.from(pending.values())) {
       if (!isExpired(rec)) continue;
-      pending.delete(rec.id);
-      rec.status = 'expired'; rec.resolvedAt = Date.now();
-      writeAudit(rec, 'rejected'); finalize(rec);
-      bus.emit('checkpoint.resolved', { id: rec.id, status: 'expired', kind: rec.kind, projectId: rec.projectId });
-      if (rec.onReject) { try { rec.onReject(rec, 'expired'); } catch (_) {} }
-      expiredCount++;
+      if (expire(rec)) expiredCount++;
     }
     return expiredCount;
+  }
+
+  // Which continuation an expiry runs. Kept as one decision in one place: a
+  // stage prompt that times out is re-issued (onStale), every other kind keeps
+  // its historical onReject. A stage-approval checkpoint with no onStale gets
+  // no continuation at all rather than a rejection nobody can act on.
+  function expiryContinuation(rec) {
+    if (rec.kind === 'stage-approval') {
+      return rec.onStale ? () => rec.onStale(rec) : null;
+    }
+    return rec.onReject ? () => rec.onReject(rec, 'expired') : null;
+  }
+
+  function scheduleExpiryContinuation(rec) {
+    const continuation = expiryContinuation(rec);
+    if (!continuation) return;
+    void Promise.resolve()
+      .then(continuation)
+      .catch((err) => reportExpiryFailure(rec, 'continuation', err));
   }
 
   return { init, create, accept, reject, get, list, sweep };

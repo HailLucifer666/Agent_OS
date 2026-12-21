@@ -9,7 +9,12 @@ const { tempVaultDir, cleanupVaultDir } = require('./helpers');
 const executablePath = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']].filter(Boolean).map(root => path.join(root, 'Google/Chrome/Application/chrome.exe')).find(fs.existsSync);
 const card = (id, text) => `<ytd-video-renderer><a href="/watch?v=${id}" aria-label="thumbnail ${text}">thumbnail</a><a id="video-title" href="/watch?v=${id}">${text}</a></ytd-video-renderer>`;
 const styles = '<style>ytd-search,ytd-video-renderer,ytd-ad-slot-renderer{display:block} a{display:inline-block;padding:4px}</style>';
-test('actual DOM ordinal excludes unrelated anchors, sponsored cards, Shorts and duplicate video links', { skip: !executablePath }, async t => {
+test('actual DOM ordinal excludes unrelated anchors, sponsored cards, Shorts and duplicate video links', async t => {
+  if (!executablePath) {
+    if (process.env.CI) assert.fail('Chrome executable is required for browser-extension-dom tests on CI');
+    t.skip('Chrome executable not found on this machine');
+    return;
+  }
   const dir = tempVaultDir(); const browser = await chromium.launchPersistentContext(dir, { executablePath, headless: true, env: { ...process.env, TEMP: dir, TMP: dir } });
   t.after(async () => { await browser.close(); cleanupVaultDir(dir); });
   const page = await browser.newPage();
@@ -26,7 +31,12 @@ test('actual DOM ordinal excludes unrelated anchors, sponsored cards, Shorts and
   const ambiguous = await page.evaluate(snapshot, 'replacement');
   assert.equal(ambiguous.ambiguous, true); assert.deepEqual(ambiguous.items, []);
 });
-test('real CDP isolated-world click selects observed third; synthetic input is ignored and trusted input cancels', { skip: !executablePath }, async t => {
+test('real CDP isolated-world click selects observed third; synthetic input is ignored and trusted input cancels', async t => {
+  if (!executablePath) {
+    if (process.env.CI) assert.fail('Chrome executable is required for browser-extension-dom tests on CI');
+    t.skip('Chrome executable not found on this machine');
+    return;
+  }
   const dir = tempVaultDir(); const browser = await chromium.launchPersistentContext(dir, { executablePath, headless: true, env: { ...process.env, TEMP: dir, TMP: dir } });
   t.after(async () => { await browser.close(); cleanupVaultDir(dir); });
   const page = await browser.newPage();

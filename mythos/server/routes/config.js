@@ -15,6 +15,7 @@ const { novaGoalsStats } = require('./goals');
 const { SCHEMA } = require('../../src/core/config/schema');
 const { isSecretShaped } = require('../../src/core/config/settings-store');
 const { findModelFile } = require('../../src/core/setup/model-paths');
+const { clampBurstFps, clampBurstTailMs } = require('../../src/core/voice/live-screen-burst');
 
 // Client-facing error text goes through sanitizeRestError: a raw err.message
 // here disclosed absolute filesystem paths (ENOENT/EACCES carry them) over HTTP
@@ -107,6 +108,8 @@ function mountConfigRoutes(app, deps) {
         enabled: Boolean(config.LIVE_SCREEN_SHARE_ENABLED),
         fps: config.LIVE_SCREEN_FPS,
         quality: config.LIVE_SCREEN_JPEG_QUALITY,
+        burstFps: clampBurstFps(config.LIVE_SCREEN_BURST_FPS),
+        burstTailMs: clampBurstTailMs(config.LIVE_SCREEN_BURST_TAIL_MS),
       },
     });
   });
@@ -180,6 +183,22 @@ function mountConfigRoutes(app, deps) {
       writable: false,
       keys,
     });
+  });
+
+  // ---- /api/config/model-choice — BUG-467 closure (2026-10-06). Per job: the
+  // model the operator chose (or "free-only (no choice)"), the routes it may use
+  // and the routes refused, with reasons. The data source for the future
+  // Settings screen. READ-ONLY ON PURPOSE: there is no POST/PUT here, and there
+  // must not be one until it goes through the native "no key, setting or import
+  // change without a confirmation" path (PR #141, unmerged when this was
+  // written). A write route that skipped it would let any page that can reach
+  // this server authorise a bill. ----
+  app.get('/api/config/model-choice', (req, res) => {
+    try {
+      res.json(require('../../src/core/brain/model-choice').statusReport({ config }));
+    } catch (err) {
+      res.status(500).json({ error: sanitizeRestError(err) });
+    }
   });
 
   // ---- /api/stats — NEW (P9 HUD density source): one snapshot of how much the

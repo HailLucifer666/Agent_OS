@@ -58,10 +58,10 @@ function createEpisodicStore({ fs, config, bus, logger, scorer }) {
   }
 
   /**
-   * Generate a unique episode id:  ep-<16 random hex chars>
+   * Generate a unique episode id:  ep-<random UUID>
    */
   function generateId() {
-    return 'ep-' + crypto.randomBytes(8).toString('hex');
+    return 'ep-' + crypto.randomUUID();
   }
 
   // -- public API -------------------------------------------------------

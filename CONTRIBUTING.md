@@ -36,10 +36,13 @@ The default reporter is **spec, not TAP**. Do not grep for `^# tests` or
 looks like a clean run even when it isn't. The real summary lines look like:
 
 ```
-ℹ tests 2488
-ℹ pass 2487
+ℹ tests <count>
+ℹ pass <passed>
 ℹ fail 0
 ```
+
+(`node scripts/sync-test-count.js --check` prints the live figures — the
+counts move with every test change, so never hand-edit a number into a doc.)
 
 Before committing, also run:
 
@@ -85,10 +88,10 @@ Because
 **`latest.yml`** metadata and `.blockmap` that electron-updater polls, and
 embeds `app-update.yml` in the packaged app — so the update check is live by
 default: a packaged app polls GitHub Releases for this repo
-(`HailLucifer666/Agent_OS`) and logs the outcome. Auto-update never
-auto-installs; it only checks and logs (`electron/main.js`'s
-`checkForUpdates()`), so a stale version is *reported*, never silently
-replaced.
+(`HailLucifer666/Agent_OS`), downloads a newer release in the background
+(since 2026-08-11 — see item 3 below) and installs it only when the operator
+clicks (`electron/main.js`'s `checkForUpdates()`), so a stale version is
+never replaced without the operator's action.
 
 One thing is opt-in via an environment variable — **never** via a tracked file:
 

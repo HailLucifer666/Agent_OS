@@ -324,12 +324,13 @@ describe('every path prepares before it checks, and the click accept mints the t
     }
     return out;
   }
-  // The two deliberate exemptions, each with its reason. Anything else that calls
+  // The deliberate exemptions, each with its reason. Anything else that calls
   // leash.check() without preparing first fails here — and at runtime the leash
   // refuses an unprepared launch_app ('not-prepared'), so a miss is loud either way.
+  // The old executor.js:run_command exemption was removed on 2026-12-04 when that
+  // call moved to verification-checks.js and started preparing like every other site.
   const EXEMPT = {
     'src/core/voice/authority-gate.js': 'runApproved re-checks the SAME stored decision, which was prepared when the call was held',
-    'src/core/engagements/executor.js:run_command': 'the run_command stage builds a fixed run_command decision; that tool has no prepare()',
     'server/routes/media.js': 'the media widget route builds a fixed media_key decision; that tool has no prepare()',
   };
   // Found by this sweep on its first run, 2026-09-29: server/desktop-connection.js
@@ -364,7 +365,11 @@ describe('every path prepares before it checks, and the click accept mints the t
   // re-check there is plain "allowed or not" again.
   test('the click accept mints through authority-gate.js; the spoken-yes path has no approval branch', () => {
     const server = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
-    assert.match(server, /channel: 'confirm-accept'[^\n]*\n\s*consent: approvalConsentFor\(decision\) \}\)/);
+    // #162 merge: the click accept composes B2a's approvalConsentFor with the
+    // clicked-confirm consent for consent-gated saves — both minted in
+    // authority-gate.js and imported at the top, never inline.
+    assert.match(server, /channel: 'confirm-accept'[^\n]*\n\s*consent: approvalConsentFor\(decision\) \|\| consentForClickedConfirm\(decision, surface\) \}\);/);
+    assert.match(server, /const \{ approvalConsentFor, consentForClickedConfirm \} = require\('\.\.\/src\/core\/voice\/authority-gate'\)/);
     const gate = fs.readFileSync(path.join(ROOT, 'src', 'core', 'voice', 'authority-gate.js'), 'utf8');
     const run = gate.slice(gate.indexOf('function runApproved('), gate.indexOf('function onTurnComplete('));
     assert.match(run, /if \(!verdict \|\| !verdict\.allow\)/);

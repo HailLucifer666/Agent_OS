@@ -117,13 +117,20 @@ function createEngagementRepairing({ engagementId, stageId, attempt, error, bus 
   return event;
 }
 
-function createEngagementBlocked({ engagementId, reason, stageId, bus }) {
+function createEngagementBlocked({ engagementId, reason, stageId, committed, recordStatus, bus }) {
   const event = {
     engagementId: engagementId,
     reason: reason,
     stageId: stageId || undefined,
+    // Whether the persisted record held BLOCKED when this event was published.
+    // A committed transition and an already-BLOCKED record publish true; a
+    // refused or unreadable block publishes false, so no consumer reads a block
+    // the record does not have. Default true keeps every caller that only emits
+    // after a BLOCKED transition honest without forcing a flag through.
+    committed: committed !== false,
     timestamp: Date.now()
   };
+  if (recordStatus) event.recordStatus = recordStatus;
   if (bus) bus.emit('engagement.blocked', event);
   return event;
 }

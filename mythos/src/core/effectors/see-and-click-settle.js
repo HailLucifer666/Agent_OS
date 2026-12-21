@@ -39,7 +39,7 @@
 
 // Three post-click attempts. Raising this widens the false-positive window
 // described above — see the block comment before changing it.
-const { normalizeOcrText } = require('./ocr-text-match.js'); // BUG-471
+const { normalizeOcrText, expectProblem, baselineContainsExpect } = require('./ocr-text-match.js'); // BUG-471, BUG-488
 
 const SETTLE_ATTEMPTS = 3;
 const SETTLE_BACKOFF_MS = 500;
@@ -61,6 +61,8 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 //   'unreadable' — a re-read failed. Distinct from 'unchanged': "I could not
 //                  look" and "I looked and nothing moved" are different facts and
 //                  collapsing them hides which one happened.
+//   'baseline'   — `expect` was already in the BEFORE text; its presence
+//                  afterwards proves nothing (BUG-488). No after-read is spent.
 //   'expected'   — `expect` appeared. The strong oracle.
 //   'changed'    — the screen text differs. Weak: something moved, not
 //                  necessarily the thing that was clicked.
@@ -73,20 +75,44 @@ async function settleForChange(opts) {
     ? options.attempts : SETTLE_ATTEMPTS;
   const backoffMs = Number.isFinite(options.backoffMs) ? options.backoffMs : SETTLE_BACKOFF_MS;
   const wait = options.wait || sleep;
-  const want = options.expect ? normalizeOcrText(options.expect) : '';
+  // Reviewer finding (2026-12-17): an expect that the ASCII clean cannot
+  // compare safely (non-ASCII like "Café", or no letters/digits) must not be
+  // truncated into a fragment that includes-matches another word. Treat it as
+  // no oracle here; clickVerdict/expectMissNote reports it as not checkable.
+  const want = (options.expect && !expectProblem(options.expect)) ? normalizeOcrText(options.expect) : '';
+
+  // BUG-488 (2026-12-18): an expect already on screen BEFORE the action cannot
+  // prove the action caused it. Executed proof from the release gate: baseline
+  // 'Settings Save', unchanged screen, expect 'Save' -> kind:'expected' and a
+  // no-op click reported verified. Refuse before spending a single after-read;
+  // callers turn 'baseline' into the unverified reason.
+  if (want && baselineContainsExpect(beforeText, options.expect)) {
+    return { kind: 'baseline', after: null, attempts: 0 };
+  }
 
   let after = null;
+  // Slice 2 (2026-12-17) live probe: when `expect` was given, an unrelated
+  // repaint on the first re-read (a window title changing before the page's
+  // new text painted) returned 'changed' immediately and never looked again —
+  // a false negative for the strong oracle. With an `expect`, keep polling
+  // until the budget is spent; a change is remembered and returned at the end
+  // if the expected text never arrives. Without `expect`, a change still ends
+  // the loop on the first read (the cheap path BUG-396 pinned).
+  let sawChange = false;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     after = await read();
     if (!after || !after.ok) return { kind: 'unreadable', after: after, attempts: attempt };
     if (want && normalizeOcrText(after.text).includes(want)) {
       return { kind: 'expected', after: after, attempts: attempt };
     }
-    if (after.text !== beforeText) return { kind: 'changed', after: after, attempts: attempt };
+    if (after.text !== beforeText) {
+      sawChange = true;
+      if (!want) return { kind: 'changed', after: after, attempts: attempt };
+    }
     // No trailing wait after the final look — it would be latency nobody reads.
     if (attempt < attempts) await wait(backoffMs);
   }
-  return { kind: 'unchanged', after: after, attempts: attempts };
+  return { kind: sawChange ? 'changed' : 'unchanged', after: after, attempts: attempts };
 }
 
 module.exports = { settleForChange, SETTLE_ATTEMPTS, SETTLE_BACKOFF_MS };

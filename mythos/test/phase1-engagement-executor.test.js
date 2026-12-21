@@ -43,6 +43,7 @@ function memStore() {
     write: function (r) { records.set(r.id, JSON.parse(JSON.stringify(r))); },
     read: function (id) { const r = records.get(id); return r ? JSON.parse(JSON.stringify(r)) : null; },
     list: function () { return Array.from(records.keys()); },
+    acquireMutex: async function () { return function release() {}; },
     remove: function (id) { records.delete(id); },
     _size: function () { return records.size; }
   };
@@ -111,7 +112,7 @@ function harness(opts) {
     config: { ENGAGEMENT_MAX_REPAIRS: opts.maxRepairs || 2, ENGAGEMENT_STAGE_TIMEOUT_MS: 5000 },
     dispatchAction: dispatch,
     leash: leash,
-    brain: null,            // offline → build/research stages use fallback path
+    brain: { think: async ({ source }) => source.includes(':verify:') ? { content: 'Yes' } : null },
     checkpoints: checkpoints,
     store: engagement,      // engagement.transition / findById
     engagementStore: store,
@@ -144,7 +145,7 @@ function seedEngagement(engagement, stages, opts) {
 function actionStage(id, actions, extra) {
   return Object.assign({
     id: id, name: id, kind: 'action', type: 'action',
-    actions: actions, verification: { type: 'research', claims: [] },
+    actions: actions, verification: { type: 'research', claims: ['The fixture ran'] },
     requiresApproval: false
   }, extra || {});
 }
@@ -281,12 +282,24 @@ describe('phase1/engagement-executor', () => {
       const req = h.bus._of('engagement.approval_requested');
       assert.ok(req.length >= 1, 'approval_requested emitted');
 
-      // accepting the checkpoint resumes execution → COMPLETED
-      // (manually move to EXECUTING first since the loop checks status)
-      h.store.write(Object.assign({}, parked, { status: 'EXECUTING' }));
-      await cp.onApprove({ projectId: exec.id });
-      const final = h.store.read(exec.id);
-      assert.equal(final.status, 'COMPLETED', 'resumed after approval');
+      // Wave 1B (2026-12-04): this test used to write EXECUTING into the store
+      // by hand and then call the continuation — the fixture supplied the
+      // transition production never performed, which is why the defect (accept
+      // did nothing and the registry still published 'approved') stayed green.
+      // The resume path is now driven end-to-end through the REAL registry in
+      // test/engagements/stage-approval.test.js. What belongs here is the park
+      // contract: the durable proof exists and the checkpoint owns the commit.
+      assert.equal(parked.execution.pendingStageApproval.checkpointId, cp.id,
+        'the parked record carries the durable proof the registry will commit');
+      assert.equal(parked.execution.pendingStageApproval.stageId, 'gated');
+      assert.equal(typeof cp.commit, 'function',
+        'the checkpoint commits against the engagement before it settles');
+      // Assert the mechanism, not just the status: if the loop kept going after
+      // parking, the gated action would have run before anyone approved it and
+      // the state machine would then reject the completion — leaving the record
+      // looking correctly parked. (Found by mutation E1, 2026-12-04.)
+      assert.equal(h.dispatch._calls.length, 0,
+        'no gated action may execute before the approval');
     });
   });
 

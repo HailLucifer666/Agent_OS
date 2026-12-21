@@ -1,6 +1,6 @@
 # Docker build context exclusions — Docker does NOT read .gitignore, so this
 # mirrors it for local `docker build`s (Render builds from a git clone and is
-# already protected). Without it, COPY . . (Dockerfile:18) would bake
+# already protected). Without it, the Dockerfile's COPY . . would bake
 # mythos/.env (live secrets), vault/ (personal data) and the host's
 # node_modules (shadowing the fresh `npm ci` layer) into the image. The
 # Dockerfile's "NOT baked into the image" promise for MYTHOS_AUTH_TOKEN is
@@ -14,6 +14,7 @@
 # secrets
 .env
 .env.*
+*.env
 
 # dependencies — npm ci runs before COPY . .
 node_modules/
@@ -21,6 +22,13 @@ node_modules/
 # local data — real user vault content, never publish
 vault/
 vault_test_audit_*/
+
+# local Python tooling — .env.example's BYO edge-tts setup creates a venv here.
+# A local docker build must never bake an LGPLv3 edge-tts install or bytecode
+# into the image (release-gate MEDIUM-1, 2026-12-21).
+.venv/
+__pycache__/
+*.pyc
 
 # knowledge-graph build artifact (regenerable via scripts/graphify.js)
 .graph-data.json
@@ -53,6 +61,14 @@ scripts/e2e/artifacts/
 # session/tooling junk
 .browser-agent.pid
 .tmp-*
+
+# local caches, logs and planning docs — never runtime-read (NEW-01 / #224:
+# .cache/ once held 155 MB of local probe logs; COPY . . baked them into layers)
+.cache/
+**/*.log
+ci.log
+ROADMAP.md
+Mythos Fable Roadmap.txt
 
 # Packaging policy: electron/package-policy.js dockerIgnorePatterns(), the same
 # credential and scratch rules the installer uses. Keep this the LAST block and

@@ -94,6 +94,15 @@ test('property 1: a timed-out input-injecting command kills the child and restar
   latest();
 });
 
+test('property 1b: a timed-out controls_click (UIA invoke) also kills the child', async () => {
+  const children = [];
+  await bringOnline((...a) => { const c = makeFakeChild.apply(null, a); children.push(c); return c; });
+  const pending = pcChild.sendCommand({ cmd: 'controls_click', snapshot: 'x', index: 1, token: 'a'.repeat(64) });
+  await assert.rejects(pending, /child restarted so it cannot execute late/);
+  assert.ok(children[0].__wasKilled(), 'a wedged UIA invoke must not land after the caller was told it timed out');
+  await waitFor(() => children.length >= 2 && pcChild.getStatus().state === 'ONLINE');
+});
+
 test('property 2: a looker command times out exactly as before, without any kill', async () => {
   let latest = await bringOnline(() => makeFakeChild());
   const pending = pcChild.sendCommand({ cmd: 'list_windows' });

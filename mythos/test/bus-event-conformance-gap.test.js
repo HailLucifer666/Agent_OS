@@ -57,6 +57,7 @@ const TELEMETRY_BASELINE = [
   'cortex.confirm-suppressed', 'cortex.proposed', 'engagement.deleted',
   'engagement.store.init', 'engagement.saved', 'engagement.removed',
   'goal.tier-granted', 'lifecycle.shutdown.step-failed',
+  'goal.operation-uncertain', // Wave 1.5A (2026-12-20): uncertain dispatch paused the goal (goal.updated + anomaly carry the operator surface)
   'memory.checkpoint.saved', 'memory.merged', 'memory.decay',
   'perception.file', 'voice.live.reasoning-filtered', 'voice.live.state',
   'voice.live.toolcancel', 'engagement.immune.hooks.registered',

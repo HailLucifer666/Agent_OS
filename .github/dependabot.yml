@@ -5,6 +5,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
 
   # mythos/package.json — the app itself. Two separate package.json files
   # in this repo, so two separate entries are required — Dependabot does not
@@ -13,3 +15,13 @@ updates:
     directory: "/mythos"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
+
+  # Workflow actions are pinned by commit SHA; keep those pins updated too.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7

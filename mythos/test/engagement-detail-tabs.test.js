@@ -119,3 +119,15 @@ describe('the unreachable engagement component tree is gone', () => {
       'the local duplicate must be gone, not shadowing the import');
   });
 });
+
+describe('verification check cards', () => {
+  it('carry an accessible name after the Wave 1A markup change', () => {
+    // 1c0ffa04 replaced the card's `status-${status}` class with the persisted
+    // outcome and, in the same edit, dropped the card's accessible name. The
+    // label is restored; this pins it (reviewer finding 7, 2026-12-04).
+    const source = fs.readFileSync(VIEW, 'utf8');
+    assert.match(source,
+      /class="engag-check-card status-\$\{escapeAttr\(check\.outcome\)\}" aria-label="Verification check: /,
+      'the verification card must keep an accessible name');
+  });
+});

@@ -44,7 +44,7 @@ const COMMAND_TIMEOUT_MS = 15000; // 15s per command
 // crash budget (MAX_RESTART_ATTEMPTS=2): otherwise two wedged ui_types would
 // permanently offline desktop automation, trading a double-typing bug for a
 // dead surface. Looker commands keep today's behaviour plus a visible bell.
-const INPUT_INJECTING_CMDS = new Set(['ui_type', 'ui_click', 'click_at', 'right_click_at', 'send_key', 'drag']);
+const INPUT_INJECTING_CMDS = new Set(['ui_type', 'ui_click', 'click_at', 'right_click_at', 'send_key', 'drag', 'controls_click']);
 const MAX_TIMEOUT_RESTARTS = 3;
 // B3b (2026-09-29 audit): every command that types, clicks, scrolls, drags or
 // invokes UI. While Electron shows a key/settings confirmation dialog it sets

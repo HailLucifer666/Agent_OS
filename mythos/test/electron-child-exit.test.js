@@ -88,15 +88,17 @@ describe('awaitChildExit', () => {
   it('a kill that throws still resolves — an update must not hang', async () => {
     const child = fakeChild();
     child.kill = () => { throw new Error('ESRCH'); };
-    await awaitChildExit(child, 10);
-    // Reaching here at all is the assertion; a rejection or a hang fails the test.
-    assert.ok(true);
+    await assert.doesNotReject(() => awaitChildExit(child, 10));
   });
 
   it('resolves immediately when there is no child', async () => {
-    await awaitChildExit(null, 30000);
-    await awaitChildExit(undefined, 30000);
-    assert.ok(true, 'nothing to wait for is not an error, and must not wait out the deadline');
+    const started = process.hrtime.bigint();
+    await assert.doesNotReject(async () => {
+      await awaitChildExit(null, 30000);
+      await awaitChildExit(undefined, 30000);
+    });
+    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+    assert.ok(elapsedMs < 1000, 'nothing to wait for is not an error, and must not wait out the deadline');
   });
 
   it('resolves immediately for a child that has already exited', async () => {
@@ -121,7 +123,6 @@ describe('awaitChildExit', () => {
     const waiting = awaitChildExit(child, 50);
     child.die(0);
     child.emit('exit', 0, null); // a second, spurious exit
-    await waiting; // a double resolve would still settle once — this pins no throw
-    assert.ok(true);
+    await assert.doesNotReject(async () => { await waiting; });
   });
 });

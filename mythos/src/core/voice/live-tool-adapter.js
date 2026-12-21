@@ -71,7 +71,7 @@ const {
 
 // B3 (2026-08-12 diagnosis, G4): reuse voice-agent.js's own NEGATIVE_RE rather
 // than keep a second, driftable copy of the same regex in this module.
-const { NEGATIVE_RE } = require('./voice-agent');
+const { NEGATIVE_RE } = require('./voice-agent'); const untrustedContent = require('./untrusted-content'); const logRedact = require('../log-redact'); // issues #225/#226: origin-label every Live tool response; args hashed in logs
 
 
 function createLiveToolAdapter(deps) {
@@ -132,6 +132,7 @@ function createLiveToolAdapter(deps) {
     dsh_task: true,
     cua_click: true,
     cua_get_window_state: true,
+    cua_double_click: true, cua_right_click: true, cua_drag: true, cua_scroll: true,
     // BUG-120 — 2026-08-05: browser_switch was awaited inside the turn, and it
     // is anything but fast: it disconnects the attached browser, closes it,
     // relaunches another with a debug port and re-attaches. The turn ended long
@@ -190,7 +191,7 @@ function createLiveToolAdapter(deps) {
   const DEADLINE_EXCEEDED = Symbol('tool-ack-deadline-exceeded');
   // BUG-457: past the deadline the reply is HELD for the rest of this budget, then today's path. A cancellation (the operator spoke) ends the hold early — see held-reply.js.
   const HOLD_BUDGET_MS = Math.max(0, (Number.isFinite(toolResultHoldMaxMs) ? toolResultHoldMaxMs : TOOL_RESULT_HOLD_MAX_MS) - TOOL_ACK_DEADLINE_MS);
-  const heldReplies = createHeldReplies(); if (bus && typeof bus.subscribe === 'function') bus.subscribe('voice.live.toolcancel', (e) => heldReplies.cancel(e && e.payload && e.payload.ids)); const slowRoute = createSlowToolRoute({ holdWindowMs: HOLD_BUDGET_MS > 0 ? TOOL_ACK_DEADLINE_MS + HOLD_BUDGET_MS : 0, now: deps.now || Date.now }); // BUG-457 R2: window = this deadline + this budget; same clock as startedAt
+  const heldReplies = createHeldReplies(); const unsubscribeToolCancel = (bus && typeof bus.subscribe === 'function') ? bus.subscribe('voice.live.toolcancel', (e) => heldReplies.cancel(e && e.payload && e.payload.ids)) : null; const slowRoute = createSlowToolRoute({ holdWindowMs: HOLD_BUDGET_MS > 0 ? TOOL_ACK_DEADLINE_MS + HOLD_BUDGET_MS : 0, now: deps.now || Date.now }); // BUG-457 R2: window = this deadline + this budget; same clock as startedAt
 
   // Settle to {outcome} | {error} | DEADLINE_EXCEEDED. The timer is cleared on
   // the fast path so a resolved dispatch never holds the event loop open for
@@ -307,11 +308,9 @@ function createLiveToolAdapter(deps) {
   // legitimate, but they were not part of the decision and typing has a
   // real duplicate-text failure mode a click does not.
   const REPEATABLE_CLICK_TOOLS = {
-    ui_click: true,
-    click_at: true,
-    see_and_click: true,
-    cua_click: true,
-    browser_click: true,
+    ui_click: true, click_at: true, see_and_click: true, cua_click: true, browser_click: true,
+    // Phase 3 (2026-12-17): cua pointer acts are repeatable like clicks; all return unverified, so exempt from badSignatures too.
+    cua_double_click: true, cua_right_click: true, cua_drag: true, cua_scroll: true,
   };
   const executedSignatures = new Set(); const routeMemory = require('./browser-route-guard').createRouteMemory({ browserOnline: deps.browserOnline }); // BUG-435: a route is remembered at the dispatch site, not here, and the named-browser refusal needs to know whether the debug browser is ALREADY attached — undefined here means the guard reads the real adapter itself. The guard's header says why both matter.
 
@@ -640,7 +639,7 @@ function createLiveToolAdapter(deps) {
       // status string, since both mean the same thing to the model: nothing
       // ran a second time.
       if (isDuplicateSignature(myGeneration, call.name, call.args || {})) {
-        logger.info('live.duplicate-tool-call-signature', { tool: call.name, args: call.args || {} });
+        logger.info('live.duplicate-tool-call-signature', { tool: call.name, argsHash: logRedact.hashArgs(call.args || {}) }); // issue #225: args hashed, never logged raw
         responses.push({ id: call.id, name: call.name, response: {
           status: 'duplicate-suppressed',
           message: 'You already issued this exact call earlier in this turn. It was NOT run a second ' +
@@ -691,7 +690,7 @@ function createLiveToolAdapter(deps) {
         responses.push({ id: call.id, name: call.name, response: verdict.remedy ? { status: 'denied', reason: verdict.reason, remedy: verdict.remedy } : { status: 'denied', reason: verdict.reason } }); // B2a: a prepared refusal names its next tool in reason AND remedy
         continue;
       }
-      const held = authorityGate.hold(call, decision, verdict, { spoken: userTextSoFar, typed: typedTextSoFar }); // BUG-461/464
+      stampProvenanceIfUnbacked(decision); const held = authorityGate.hold(call, decision, verdict, { spoken: userTextSoFar, typed: typedTextSoFar }); // BUG-461/464. Stamp FIRST (2026-10-06): write_note's consent binds its exact args
       if (held.response) { commitAction(held.row); responses.push({ id: call.id, name: call.name, response: held.response }); continue; }
 
       // WAVE 3 — tools that take longer than a Live turn get an explicit
@@ -705,9 +704,9 @@ function createLiveToolAdapter(deps) {
       // existed. Awaiting harder cannot fix it — the turn boundary is the model's,
       // not ours. So say "started", and deliver the real outcome afterwards through
       // the same [SYSTEM] sendText channel resolveLiveConfirm already uses.
-      // BUG-300: one call site, ahead of both dispatch paths below, so a note can
-      // never reach the effector unstamped by going down the slow branch.
-      stampProvenanceIfUnbacked(decision); routeMemory.note(call.name, call.args || {}); const startedAt = (deps.now || Date.now)();
+      // BUG-300: stamped once, above the authority gate and so ahead of both dispatch
+      // paths below: a note can never reach the effector unstamped via the slow branch.
+      routeMemory.note(call.name, call.args || {}); const startedAt = (deps.now || Date.now)();
 
       if (SLOW_TOOLS[call.name] && slowRoute.acksAtOnce(call.name)) { // BUG-457 R2: only after a measured overrun of the hold window, or with the hold off
         commitAction(pendingAck(call.name, call.id, describeAction(call.name, call.args)));
@@ -734,7 +733,7 @@ function createLiveToolAdapter(deps) {
           logger.info('live.tool-ack-deadline', { tool: call.name, callId: call.id, deadlineMs: TOOL_ACK_DEADLINE_MS });
           toolWait(call.id, true); // BUG-456: the chime covers the silent hold
           const started = { id: call.id, name: call.name, response: { status: 'started', message: STARTED_MESSAGE } };
-          const kept = HOLD_BUDGET_MS > 0 ? await heldReplies.hold(call.id, pending, HOLD_BUDGET_MS, { onRelease: () => { responses.push(started); sendToolResponse(responses.splice(0)); } }) : { kind: 'hold-max', heldMs: 0 };
+          const kept = HOLD_BUDGET_MS > 0 ? await heldReplies.hold(call.id, pending, HOLD_BUDGET_MS, { onRelease: () => { responses.push(started); sendToolResponse(untrustedContent.labelLiveResponses(responses.splice(0))); } }) : { kind: 'hold-max', heldMs: 0 };
           if (HOLD_BUDGET_MS > 0) logger.info('live.tool-held', { tool: call.name, callId: call.id, heldMs: kept.heldMs, end: kept.kind }); // BUG-457
           if (kept.kind === 'outcome' || kept.kind === 'error') { settled = kept; heldAnswered.push({ name: call.name, id: call.id, args: call.args, kept, startedAt }); toolWait(call.id, false); } // a real toolResponse follows below, not an injection
           else {
@@ -833,7 +832,7 @@ function createLiveToolAdapter(deps) {
       }
     }
     for (const row of responses) if (row.name === 'web_search' && recentActionLedger.searchStormDetected()) row.response.message = (row.response.message ? row.response.message + ' ' : '') + 'four searches in two minutes and nothing read — web_fetch one result or tell the operator you cannot find it';
-    if (responses.length && sendToolResponse(responses) === false) for (const a of heldAnswered) reportLateOutcome(a.name, a.kept.kind === 'error' ? { ok: false, result: sanitize(a.kept.error) } : a.kept.outcome, a.id, a.startedAt, a.args); // BUG-457: a rotation refused the held reply (pinned door); deliver it today's way, never lose it
+    if (responses.length && sendToolResponse(untrustedContent.labelLiveResponses(responses)) === false) for (const a of heldAnswered) reportLateOutcome(a.name, a.kept.kind === 'error' ? { ok: false, result: sanitize(a.kept.error) } : a.kept.outcome, a.id, a.startedAt, a.args); // BUG-457: a rotation refused the held reply (pinned door); deliver it today's way, never lose it
   }
 
   // WAVE 3 — deliver a slow tool's real outcome after its turn has ended.
@@ -901,7 +900,7 @@ function createLiveToolAdapter(deps) {
       evidence: evidenceFor(toolName, ev.result) };
     liveTurnActions.push(lateEntry);
     recentActionLedger.record(lateEntry);
-    sendSystemNotice(verdict, instruction, { site: 'late-outcome', tool: toolName, remedy: ev.remedy, receiptKey: traceId || null,
+    sendSystemNotice(untrustedContent.markResultInNotice(verdict, toolName), instruction, { site: 'late-outcome', tool: toolName, remedy: ev.remedy, receiptKey: traceId || null,
       speech: require('./action-outcome-summary').lateOutcomeSpeech(toolName, { ...ev, rawError: sanitizeResultError(ev.rawError) }, (deps.now || Date.now)() - startedAt),
       claim: ev.abortedInFlight ? 'aborted-in-flight'
         : (!ev.dispatchOk ? 'failed' : (ev.unverified ? (ev.confirmedStep ? 'unverified-partial' : 'unverified') : 'ok')) });
@@ -1052,7 +1051,7 @@ function createLiveToolAdapter(deps) {
     // sendSystemNotice's guard and its wire format. Two doors meant the injection
     // log could only ever cover one of them — and an incomplete log of what starts
     // a turn is worse than none, because the gaps read as "nothing happened".
-    sendSystemNotice(verdict, instruction, { site: 'confirm-resolved', tool: pending.name, receiptKey: 'confirm:' + confirmId,
+    sendSystemNotice(untrustedContent.markResultInNotice(verdict, pending.name), instruction, { site: 'confirm-resolved', tool: pending.name, receiptKey: 'confirm:' + confirmId,
       claim: accepted ? (unverified ? 'unverified' : (ok ? 'ok' : 'failed')) : 'rejected' });
   }
 
@@ -1084,7 +1083,7 @@ function createLiveToolAdapter(deps) {
     if (livePendingConfirms.size === 0) return;
     if (!NEGATIVE_RE.test(String(text || ''))) return;
 
-    const cancelledNames = [];
+    const cancelledNames = [], clickNames = [];
     for (const [id, entry] of livePendingConfirms) {
       // Security-review fix parity (line ~429): mirror the connectionId
       // fallback used at confirm.create() time, or a reject issued with an
@@ -1097,17 +1096,17 @@ function createLiveToolAdapter(deps) {
       };
       liveTurnActions.push(cancelledEntry);
       recentActionLedger.record(cancelledEntry);
-      cancelledNames.push(entry.name);
+      cancelledNames.push(entry.name); if (!entry.spoken) clickNames.push(entry.name);
     }
     livePendingConfirms.clear();
 
-    const names = cancelledNames.join(', ');
-    // BUG-273 D3: third door, closed. One notice for the whole batch of cancels,
-    // as before — this path already coalesced, which is precisely the shape the
-    // late-outcome path lacks.
+    // BUG-464 (ii), 2026-10-06: a SPOKEN proposal (authority-gate.js) gets no notice. Every injection is a new Live turn, so on 09-25 02:14:29 the cancel
+    // became an unprompted "I've cancelled adding that preference to memory"; the model was already told it runs on nothing but a yes. Ledger rows above stay.
+    if (!clickNames.length) return; const names = clickNames.join(', ');
+    // BUG-273 D3: one notice for the whole batch of cancels — the coalescing the late-outcome path lacks.
     sendSystemNotice(
       `The operator said no. Cancelled: ${names}.`,
-      `Do NOT run ${cancelledNames.length === 1 ? 'that action' : 'those actions'} — `
+      `Do NOT run ${clickNames.length === 1 ? 'that action' : 'those actions'} — `
       + 'tell the operator plainly what was cancelled.',
       { site: 'confirm-rejected-by-voice', tool: names, claim: 'cancelled' },
     );
@@ -1157,8 +1156,7 @@ function createLiveToolAdapter(deps) {
   // No classifier, nothing language-specific, no threshold to tune. That is the
   // whole reason it is safe to ship ahead of the measurement.
   const PROVENANCE_STAMPED_TOOLS = { write_note: true };
-  const UNBACKED_NOTE_STAMP = '\n\n[Recorded from conversation — not verified by any tool '
-    + 'during this exchange.]';
+  const { UNBACKED_NOTE_STAMP } = require('./note-stamp'); // shared with authority-gate's read-back (2026-10-07)
 
   // A persistence call is not evidence for the next persistence call: without the
   // exclusion, two notes in one turn would leave the second looking checked purely
@@ -1439,6 +1437,7 @@ function createLiveToolAdapter(deps) {
   return {
     handleLiveToolCalls,
     releaseHeldReplies: () => heldReplies.releaseAll(), // BUG-457: server calls this before any typed text goes out
+    destroy: () => { if (typeof unsubscribeToolCancel === 'function') unsubscribeToolCancel(); }, // #209: drop this connection's toolcancel subscription on socket close (idempotent)
     resolveLiveConfirm,
     onLiveTurnComplete, onUnheard: (entry) => authorityGate.onUnheard(entry), // S1/F05: the HUD's cut report un-presents a read-back
     // test-only introspection — never used by production wiring

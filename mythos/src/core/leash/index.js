@@ -170,6 +170,9 @@ function createLeash(deps) {
   var SESSION_GRANTABLE = {
     ui_click: 1, ui_type: 1,
     click_at: 1, send_key: 1, focus_window: 1,
+    // Slice 2 (2026-12-17): desktop_click is the numbered-controls twin of
+    // ui_click/click_at — same local click class, session-grantable like them.
+    desktop_click: 1,
     browser_click: 1, browser_type: 1, browser_fill_form: 1
   };
   // OPERATOR-PRESENT TRUST (2026-08-06, operator decision — safety-relevant,
@@ -185,13 +188,17 @@ function createLeash(deps) {
   // BUG-119 already accepted for the browser tools, applied one step further.
   //
   // The mechanism, and why it is contained. check() receives a connectionId from
-  // exactly two call sites, both with a human at the other end:
+  // exactly three call sites, each an operator's own live connection:
   //
   //   voice/voice-agent.js:495        { connectionId }                human
   //   voice/live-tool-adapter.js:271  { connectionId, goalId: null }  human
+  //   desktop/runtime.js:30           { goalId, connectionId }        the operator connection whose session started the desktop task (BUG-446's consent branch binds its start to the operator's words)
   //   cortex/index.js:278             { goalId }                      autonomous
   //   engagements/executor.js:272/422 { goalId: record.goalId }       LLM-authored
   //   sensors/reminder-sensor.js:37   { goalId }                      unattended
+  //
+  // (2026-11-01 audit: this table said "exactly two" and had missed the
+  // desktop site since 2026-09-07.)
   //
   // So gating on operator-presence gives the human zero prompts for local,
   // reversible actions they asked for out loud, and gives cortex, the engagement
@@ -213,6 +220,17 @@ function createLeash(deps) {
     browser_select_option: 1, browser_press_key: 1, browser_upload_file: 1,
     ui_click: 1, ui_type: 1, click_at: 1,
     see_and_click: 1, cua_click: 1,
+    // Phase 3 (2026-12-17): a double-click is in the click_at/cua_click class.
+    // cua_right_click and cua_drag are deliberately NOT here — they mirror
+    // right_click_at and drag, which were always confirm-gated; cua_scroll is
+    // T2 and auto-allows before this branch is reached.
+    cua_double_click: 1,
+    // Slice 2 (2026-12-17): clicking a numbered control from a fresh
+    // desktop_controls snapshot is the ui_click/click_at class — local,
+    // reversible, addressed to one control in one named window. Operator
+    // present only; the autonomous loop (no connectionId) still confirms at the
+    // default AUTONOMOUS_MAX_TIER=2, as it does for ui_click/click_at.
+    desktop_click: 1,
     close_window: 1
   };
 

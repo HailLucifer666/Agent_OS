@@ -50,7 +50,7 @@ const EXECUTION_SURFACE_EXECUTABLES = Object.freeze(new Set([
   'cmd', 'powershell', 'powershell_ise', 'pwsh', 'wt', 'windowsterminal', 'conhost', 'openconsole',
   'bash', 'sh', 'wsl', 'wslhost', 'ubuntu', 'debian', 'kali', 'python', 'pythonw', 'python3', 'py', 'pyw',
   'node', 'deno', 'bun', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32', 'msiexec', 'mmc',
-  'control', 'regedit', 'reg', 'sc', 'schtasks', 'certutil', 'bitsadmin', 'java', 'javaw', 'ruby',
+  'control', 'regedit', 'reg', 'sc', 'schtasks', 'certutil', 'bitsadmin', 'java', 'javaw', 'ruby', // scheduler-scan-exempt: this blocklist FORBIDS schtasks (launch_app refuses it) — it schedules nothing (2026-11-01 merge: fix160's (2d) guard met main's B2a denylist)
   'perl', 'php', 'git-bash', 'git-cmd', 'mintty', 'msbuild', 'installutil', 'forfiles', 'cmstp',
   'wmic', 'netsh', 'diskpart', 'bcdedit', 'vssadmin', 'msdt', 'hh',
 ]));

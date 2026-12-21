@@ -274,13 +274,17 @@ export function createWakeWord({ threshold, onWake, onStatus }) {
   }
 
   async function loadOrt() {
-    // ADAPT: '/vendor/onnxruntime/ort.min.mjs' matches the ESM bundle name
-    // shipped by the installed onnxruntime-web version (verified against
-    // node_modules/onnxruntime-web/dist at build time — this filename varies
-    // across versions, so re-check dist/ after any onnxruntime-web upgrade).
-    const mod = await import('/vendor/onnxruntime/ort.min.mjs');
+    // Version-keyed mount (#176): the version comes from /vendor-versions so
+    // bundle + wasm turn over atomically with an onnxruntime-web bump and the
+    // browser can never mix a cached old bundle with new wasm. ADAPT: the ESM
+    // bundle filename is ort.min.mjs for the installed version — re-check
+    // node_modules/onnxruntime-web/dist after any upgrade.
+    const versions = await (await fetch('/vendor-versions')).json();
+    if (!versions || !versions.onnxruntime) throw new Error('onnxruntime vendor mount unavailable');
+    const base = `/vendor/onnxruntime@${versions.onnxruntime}/`;
+    const mod = await import(`${base}ort.min.mjs`);
     ort = mod;
-    ort.env.wasm.wasmPaths = '/vendor/onnxruntime/';
+    ort.env.wasm.wasmPaths = base;
     return ort;
   }
 
