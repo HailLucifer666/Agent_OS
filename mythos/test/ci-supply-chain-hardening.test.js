@@ -69,13 +69,19 @@ describe('CI triggers and runner environment (#214)', () => {
       'push:main must stay disabled so a merged PR is not billed twice');
   });
 
-  test('both ci.yml jobs reject an 8.3 short TEMP/TMP before running tests', () => {
+  test('both ci.yml jobs pin TEMP/TMP to a long-form path before running tests', () => {
     const text = read(CI);
-    const guardName = 'Verify TEMP/TMP are long-form (Windows 8.3 short paths break libuv watchers)';
-    assert.equal((text.match(new RegExp(guardName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length, 2,
-      'the unit and e2e jobs must both carry the long-form TEMP guard');
-    assert.equal((text.match(/if \(\$value -match '~'\)/g) || []).length, 2,
-      'the guard must actually reject a short (~1) path');
+    const stepName = 'Pin TEMP/TMP to long-form paths (Windows 8.3 short paths break libuv watchers)';
+    assert.equal((text.match(new RegExp(stepName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length, 2,
+      'the unit and e2e jobs must both pin a long-form TEMP/TMP');
+    assert.equal((text.match(/if \(\$dir -match '~'\)/g) || []).length, 2,
+      'the pin must still reject a short (~1) resolved path');
+    assert.equal((text.match(/realpathSync\.native/g) || []).length, 2,
+      'the pin must canonicalize the directory natively so an 8.3 name resolves to its long form');
+    assert.equal((text.match(/"TEMP=\$dir" \| Out-File/g) || []).length, 2,
+      'the pin must export TEMP to subsequent steps');
+    assert.equal((text.match(/"TMP=\$dir" \| Out-File/g) || []).length, 2,
+      'the pin must export TMP to subsequent steps');
   });
 });
 

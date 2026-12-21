@@ -47,17 +47,27 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22 }
-      - name: Verify TEMP/TMP are long-form (Windows 8.3 short paths break libuv watchers)
+      # GitHub's windows-latest runner exposes TEMP/TMP in Windows 8.3 short
+      # form (a short profile segment), which trips the libuv vault-watcher
+      # abort. Rejecting it failed every CI run (measured 2026-12-21, run
+      # 50823766026) — pin a canonical long-form project-local dir instead and
+      # export it to later steps.
+      - name: Pin TEMP/TMP to long-form paths (Windows 8.3 short paths break libuv watchers)
         shell: pwsh
         run: |
-          foreach ($name in @('TEMP', 'TMP')) {
-            $value = [Environment]::GetEnvironmentVariable($name)
-            Write-Host "$name=$value"
-            if ($value -match '~') {
-              Write-Host "::error::$name uses an 8.3 short path ($value); the vault watcher aborts under it"
-              exit 1
-            }
+          $dir = node -e "const fs=require('fs'),path=require('path');const d=path.resolve('.cache','ci-temp');fs.mkdirSync(d,{recursive:true});process.stdout.write(fs.realpathSync.native(d))"
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($dir)) {
+            Write-Host '::error:: could not create a canonical temp directory'
+            exit 1
           }
+          if ($dir -match '~') {
+            Write-Host "::error:: resolved temp path still uses an 8.3 short path ($dir)"
+            exit 1
+          }
+          Write-Host "TEMP=$dir"
+          Write-Host "TMP=$dir"
+          "TEMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       # Root deps too, not just mythos/: test/electron-builder-files-allowlist
       # requires app-builder-lib, a ROOT devDependency (electron-builder) —
       # with only mythos/node_modules present every build.files test fails on
@@ -128,17 +138,27 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22 }
-      - name: Verify TEMP/TMP are long-form (Windows 8.3 short paths break libuv watchers)
+      # GitHub's windows-latest runner exposes TEMP/TMP in Windows 8.3 short
+      # form (a short profile segment), which trips the libuv vault-watcher
+      # abort. Rejecting it failed every CI run (measured 2026-12-21, run
+      # 50823766026) — pin a canonical long-form project-local dir instead and
+      # export it to later steps.
+      - name: Pin TEMP/TMP to long-form paths (Windows 8.3 short paths break libuv watchers)
         shell: pwsh
         run: |
-          foreach ($name in @('TEMP', 'TMP')) {
-            $value = [Environment]::GetEnvironmentVariable($name)
-            Write-Host "$name=$value"
-            if ($value -match '~') {
-              Write-Host "::error::$name uses an 8.3 short path ($value); the vault watcher aborts under it"
-              exit 1
-            }
+          $dir = node -e "const fs=require('fs'),path=require('path');const d=path.resolve('.cache','ci-temp');fs.mkdirSync(d,{recursive:true});process.stdout.write(fs.realpathSync.native(d))"
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($dir)) {
+            Write-Host '::error:: could not create a canonical temp directory'
+            exit 1
           }
+          if ($dir -match '~') {
+            Write-Host "::error:: resolved temp path still uses an 8.3 short path ($dir)"
+            exit 1
+          }
+          Write-Host "TEMP=$dir"
+          Write-Host "TMP=$dir"
+          "TEMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       # Root deps provide electron for the shell phase; mythos deps provide the server.
       - run: npm ci
       - run: npm ci
