@@ -14,7 +14,9 @@
 //   ui/public/js + ui/public/css                                  489 KB
 // After: the ORT bundle (~5.9 MB at the time; ort.min.mjs 372 KB at 1.31.1)
 // ships gzipped and is immutable-cached behind its version key, app.js is
-// 25 KB -> 8.8 KB, and a reload revalidates to a 304 instead of re-sending.
+// 58,486 B -> 20,452 B gzipped (35.0%, measured 2026-12-21; this comment said
+// "25 KB -> 8.8 KB" long after the HUD grew), and a reload revalidates to a
+// 304 instead of re-sending.
 //
 // Two properties are load-bearing and easy to break later, which is why they are
 // asserted rather than left to a comment:

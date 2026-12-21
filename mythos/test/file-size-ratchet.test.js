@@ -83,13 +83,13 @@ const BASELINE = {
   // fitted under the ceiling instead of raising it. Recorded DOWN, per this
   // file's own rule — the ceiling only ever tightens.
   'mythos/src/core/effectors/from-browser.js': 1610,
-  'mythos/src/core/effectors/from-pc.js': 1390, // B2a (2026-09-29): launch_app moved to launch-app.js
+  'mythos/src/core/effectors/from-pc.js': 1203, // B2a (2026-09-29): launch_app moved to launch-app.js; 1390 -> 1203 (2026-12-21, #218): screen_look/screen_read_text moved to from-pc-screen.js
   'mythos/src/core/voice/live-tool-adapter.js': 1449,
   'mythos/src/core/effectors/from-dashboard.js': 1418,
   'mythos/src/main.js': 1373,
   'mythos/ui/public/js/voice/s2s-bridge.js': 1315,
   'mythos/test/immune.test.js': 1270,
-  'mythos/src/core/voice/live-session.js': 1204,
+  'mythos/src/core/voice/live-session.js': 1004, // 1204 -> 1004 (2026-12-21, #218): reasoning-lead stripping moved to live-reasoning-strip.js
   'mythos/ui/public/js/app.js': 1175,
   'mythos/test/brain.test.js': 1097,
   'mythos/ui/public/js/voice/voice-loop.js': 1075,

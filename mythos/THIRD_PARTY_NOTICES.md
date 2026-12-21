@@ -18,16 +18,19 @@ cd mythos && node scripts/audit-licences.js --check
 
 `scripts/audit-licences.js` reads the non-dev entries of both `package-lock.json`
 files (the root tree and `mythos/`), because electron-builder prunes
-devDependencies and then packs what is left off disk. Of **265** production
-packages, **225** are plainly permissive (MIT, ISC, Apache-2.0, BSD, ISC, and the
-usual long tail), **25** are `@img/sharp-*` prebuilts for other platforms that are
-not installed and therefore cannot be in a Windows artifact, and the following
-**15** carry an obligation. Anything added to the tree that is neither permissive nor
-listed here fails `--check`.
+devDependencies and then packs what is left off disk. Of **247** production
+packages, **206** are plainly permissive (MIT, ISC, Apache-2.0, BSD, ISC, and the
+usual long tail), **27** are absent-optional `@img/sharp-*` prebuilts for other
+platforms that are not installed and therefore cannot be in a Windows artifact,
+**12** are the `@ghostery/*`/`@remusao/*` MPL-2.0 group recorded below, and **2**
+carry an individual recorded obligation (`@img/sharp-win32-x64` and `jszip`) —
+**14** with an obligation in total. Anything added to the tree that is neither
+permissive nor listed here fails `--check`.
 
-Measured 2026-08-19. As everywhere else in this file, these are readings of what
-upstream states, **not legal conclusions** — the licensing review before a paid
-release is a separate, tracked gate (merged-order steps 6.5 / 6.6).
+Measured 2026-12-21 (the 2026-08-19 reading was 265 / 225 / 25 / 15). As
+everywhere else in this file, these are readings of what upstream states, **not
+legal conclusions** — the licensing review before a paid release is a separate,
+tracked gate (merged-order steps 6.5 / 6.6).
 
 ### `@img/sharp-win32-x64` — Apache-2.0 **AND LGPL-3.0-or-later**
 

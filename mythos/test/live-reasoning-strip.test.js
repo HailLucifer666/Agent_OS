@@ -4,6 +4,20 @@
 // The model narrated its own deliberation and the text was spoken AND persisted
 // to vault/Conversation/session.json as the assistant reply.
 
+// #218: the stripper now lives in live-reasoning-strip.js (extracted from
+// live-session.js to get it under its file-size-ratchet ceiling); the tests
+// below the #218 marker pin the re-export surface and the leaf boundary.
+// Mutation probes (run 2026-12-21, files restored sha256-exact):
+//   P1 in live-session.js the re-export replaced with a wrapper
+//      (stripReasoningLead = (x) => _strip.stripReasoningLead(x)) =>
+//      "live-session re-exports the extracted stripper..." fails. (A first
+//      probe wrapped the leaf export itself and SURVIVED — both requires
+//      resolve the same module instance, so the equality was vacuous for
+//      that shape; recorded and discarded.)
+//   P2 the peel bound (if (!remainder.trim()) break;) removed => the peel
+//      and never-empty tests fail.
+//   P3 a require('./live-session') marker added to the leaf => "no
+//      dependency back on live-session" fails.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { stripReasoningLead } = require('../src/core/voice/live-session');
@@ -80,4 +94,29 @@ test('stripReasoningLead never returns empty/whitespace for non-empty input', ()
   for (const input of inputs) {
     assert.notEqual(stripReasoningLead(input).trim(), '', 'must never empty out: ' + JSON.stringify(input));
   }
+});
+
+// #218 extraction: the reasoning-leak stripper moved to its own state-free
+// module (live-reasoning-strip.js) so live-session.js could drop below its
+// file-size-ratchet ceiling. The public surface on live-session.js is
+// unchanged, and the leaf module must not require live-session back.
+const leaf = require('../src/core/voice/live-reasoning-strip');
+const session = require('../src/core/voice/live-session');
+
+test('live-session re-exports the extracted stripper and its label regex (surface unchanged)', () => {
+  assert.equal(session.stripReasoningLead, leaf.stripReasoningLead);
+  assert.equal(session._internal.REASONING_LABEL_RE, leaf.REASONING_LABEL_RE);
+});
+
+test('the extracted stripper module has no dependency back on live-session', () => {
+  const src = require('node:fs').readFileSync(
+    require('node:path').join(__dirname, '..', 'src', 'core', 'voice', 'live-reasoning-strip.js'), 'utf8');
+  // Tolerant of quote style and whitespace so a single-vs-double-quote require
+  // cannot slip past the tripwire (reviewer finding, 2026-12-21).
+  assert.doesNotMatch(src, /require\s*\(\s*['"]\.\/live-session(?:\.js)?['"]\s*\)/);
+});
+
+test('peelContinuationSentences keeps the last remaining sentence even without you', () => {
+  assert.equal(leaf.peelContinuationSentences('1. Preheat oven. 2. Mix ingredients.'), '2. Mix ingredients.');
+  assert.equal(leaf.peelContinuationSentences('I am not sure what you mean, sir.'), 'I am not sure what you mean, sir.');
 });
