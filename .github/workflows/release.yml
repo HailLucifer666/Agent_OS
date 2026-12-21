@@ -72,7 +72,7 @@ jobs:
           ref: ${{ github.event.inputs.tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
       - name: Verify TEMP/TMP are long-form (Windows 8.3 short paths break libuv watchers)
         shell: pwsh
@@ -132,7 +132,7 @@ jobs:
           # to hold no upload rights. Nothing here pushes, so nothing needs it.
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
 
       # Two installs on purpose: the shell (electron, electron-builder) and the
