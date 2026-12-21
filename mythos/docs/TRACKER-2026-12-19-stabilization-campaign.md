@@ -1,9 +1,9 @@
 # MYTHOS — Local work recovery and stabilization tracker
 
-**Status:** ACTIVE — Phases 0–6 complete, Release Readiness Gate PASS WITH NOTES (2026-12-21), and `stabilization/phase-6-hardening` pushed to `origin` @ `9c3d0947` (push-only; `main` untouched); Phase 7 in progress (`work/phase-7-maintain`); Phase 8 pending
+**Status:** ACTIVE — Phases 0–7 complete locally, Release Readiness Gate PASS WITH NOTES (2026-12-21), and `stabilization/phase-6-hardening` pushed to `origin` @ `9c3d0947` (push-only; `main` untouched); Phase 7 COMPLETE locally on `stabilization/phase-7-maintain` (merge `c25ab6c4` of `work/phase-7-maintain` @ `f2e81435`, docs synced; NOT pushed; #223 deletions HELD); Phase 8 pending
 **Started:** 2026-12-19
 **Source:** 2026-12-19 local recovery and issue-resolution plan (read-only planning session)
-**Integration branch:** `stabilization/phase-6-hardening`
+**Integration branch:** `stabilization/phase-7-maintain`
 **Worktree:** `.worktrees/stabilization`
 
 > Concurrent-session note (updated 2026-12-20): the release-gate session on
@@ -19,13 +19,13 @@
 
 | Field | Value |
 |---|---|
-| Current phase | Phase 0–6 COMPLETE, gated (PASS WITH NOTES) and pushed to `origin` (`stabilization/phase-6-hardening` @ `9c3d0947`); Phase 7 maintainability IN PROGRESS (`work/phase-7-maintain`: #230/#217 done, #218/#223 pending); Phase 8 attended qualification pending |
-| Current branch | `stabilization/phase-6-hardening` @ `9c3d0947` (tracked by `origin/stabilization/phase-6-hardening`; Phase 5 merge `9410e794`, docs `482ea5f5`, Phase 6 merge `2e528af7`, tracker `47137e19`, gate fixes `9c3d0947`) |
-| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1fd3fbeb`; Phase 3 `stabilization/phase-3-engagement` @ `5e32c9db`; Phase 4 `stabilization/phase-4-cua` @ `41c8ef85`; Phase 5 `stabilization/phase-5-runtime` @ `482ea5f5`; Phase 6 `stabilization/phase-6-hardening` @ `9c3d0947` (pushed to origin) |
+| Current phase | Phase 0–7 COMPLETE locally (Phase 7: `stabilization/phase-7-maintain` merge `c25ab6c4` of `work/phase-7-maintain` @ `f2e81435` + docs sync; NOT pushed; #223 deletions HELD for operator decision); Phase 8 attended qualification pending |
+| Current branch | `stabilization/phase-7-maintain` @ `c25ab6c4` + docs/tracker commit (local only; Phase 6 baseline `9c3d0947` pushed at `origin/stabilization/phase-6-hardening`; Phase 7 merge `c25ab6c4`) |
+| Integration baseline | Phase 0 `stabilization/phase-0-recovery` @ `393e27a9`; Phase 1 `stabilization/phase-1-verification-gates` @ `42fbf529`; Phase 2 `stabilization/phase-2-security-authority` @ `1fd3fbeb`; Phase 3 `stabilization/phase-3-engagement` @ `5e32c9db`; Phase 4 `stabilization/phase-4-cua` @ `41c8ef85`; Phase 5 `stabilization/phase-5-runtime` @ `482ea5f5`; Phase 6 `stabilization/phase-6-hardening` @ `9c3d0947` (pushed to origin); Phase 7 `stabilization/phase-7-maintain` @ `c25ab6c4` (local, not pushed) |
 | GitHub `main` | `2b89c0ea` (published baseline) |
 | Local `main` | `b92a6633` (8 commits ahead of GitHub `main`, clean after recovery) |
 | Preserved merge | `recovery/fix160-merge` = `718c2d7d` (parents `b92a6633`, `42acc92d`) |
-| Next action | Phase 7 — merge `work/phase-7-maintain` (#230 #217 done; #218 #223 pending) into `stabilization/phase-7-*`, then Phase 8 attended qualification; operator decisions still open (licensing gate, credential rotation, PRs, #215 certificate) |
+| Next action | Phase 7 complete locally: push `stabilization/phase-7-maintain` (operator go-ahead required), then Phase 8 attended qualification; operator decisions still open (licensing gate, credential rotation, PRs, #215 certificate, #223 deletions) |
 
 ### Progress log
 
@@ -82,7 +82,9 @@
 | 2026-12-20 | 6 | Phase 6 integrated into `stabilization/phase-6-hardening`: merge `2e528af7` (work/phase-6-hardening @ `ec969eb3`) + docs sync in merge commit | conflicts only README/ROADMAP/index (generated counts) resolved then `docs:write`; `npm ci` both roots against merged manifests + Electron 45.7.0 binary; merged full TAP **9810 / 9808 / 0 / 2** (`.worktrees/stabilization/.cache/phase56-full1.tap`); docs gates exit 0; live boot on merged tree `/health {"ok":true,"authRequired":false}`; merged preflight `2e528af7-20261221-014313.md` FAIL 0 / CHECK 167 all answered / PASS 8 | DONE |
 | 2026-12-21 | Gate | Release Readiness Gate on `47137e19` (6 independent read-only auditors; report `.worktrees/stabilization/.cache/release-gate-2026-12-21/readiness-2026-12-21.md`): release-code-audit returned BLOCK — `verify-wakeword.js` parse break from #176, `vault-backup`/`health-monitor` `.env`/Electron vault targeting HIGH, `--interval` overflow MEDIUM; cicd MEDIUM-1 `.dockerignore` `.venv`/bytecode + LOW-1 `release.yml` test-job write; security LOWs. All fixed in `9c3d0947` (+223/−19, 15 files) with tests: brace restore + scripts-syntax `node --check` sweep (red-first), `loadDotEnv` in both scripts + resolved vaultRoot printed + runbook, `--interval` bounded `(0,2147483]`, reserved-name/trailing-dot manifest path rejection, stray-arg 64, `.env.example` 5 vars, `.dockerignore`, `release.yml` permissions. Full TAP **9818 / 9816 / 0 / 2** (`.worktrees/stabilization/.cache/phase56-full2.tap`); five docs gates exit 0; preflight `9c3d0947-20261221-040927.md` FAIL 0 / CHECK 174 all answered / PASS 8; scoped re-audit (code-audit + cicd) **PASS WITH NOTES**, zero 🔴/🟠/🟡 remaining; live boot `/health {"ok":true,"authRequired":false}` | DONE |
 | 2026-12-21 | Push | `stabilization/phase-6-hardening` pushed to `origin` (push-only, operator-authorised): `origin/stabilization/phase-6-hardening` = `9c3d0947` (new branch, 178 commits ahead of `origin/main` `2b89c0ea`); no tags, no deploy, no merge to `main`; rollback = delete remote branch or revert | `git ls-remote --heads origin stabilization/phase-6-hardening` → `9c3d0947…`; local `main` untouched | DONE |
-| 2026-12-21 | 7 | Phase 7 worker started `.worktrees/phase-7-maintain` @ `47137e19`: #230 complete (`d5aea20d`: 5 real gaps, 36 new tests, 12 probes RED; 7 not real mapped), #217 complete (`b196d652`: AGENTS/CLAUDE/CONTRIBUTING/BUGS/SECURITY/THIRD_PARTY_NOTICES/README Deploy/.githooks fixes); #218 extraction and #223 cleanup pending | worker branch not yet merged; #223 deletions await post-push confirmation; rebase onto pushed tip `9c3d0947` | IN PROGRESS |
+| 2026-12-21 | 7 | Phase 7 worker started `.worktrees/phase-7-maintain` @ `47137e19`: #230 complete (`d5aea20d`: 5 real gaps, 37 new tests, 12 probes RED; 7 not real mapped), #217 complete (`b196d652`: AGENTS/CLAUDE/CONTRIBUTING/BUGS/SECURITY/THIRD_PARTY_NOTICES/README Deploy/.githooks fixes); #218 extraction and #223 cleanup pending | worker branch not yet merged; #223 deletions await post-push confirmation; rebase onto pushed tip `9c3d0947` | IN PROGRESS |
+| 2026-12-21 | 7 | Phase 7 worker completed `work/phase-7-maintain` @ `f2e81435`: #218 extractions (`6c0fb9c2` merged `25890d6d`; `65ec0b9f` merged `ac0e8587`; from-pc.js 1389→1203, live-session.js 1144→1004, ratchets lowered), #230 (`464ece30` merged `d5aea20d`: 5 real gaps, 37 new tests — 40 at final head with 3 review tests; 7 not-real mapped, 12 probes RED), #217 (`bf2beb83` merged `b196d652`), stabilization/phase-6-hardening merged at `4c86d7ec` (post-gate tracker `9c7b20d5`); independent read-only review of `4c86d7ec` → 3 IMPORTANT + 3 ADVISORY + 1 NIT all fixed in `58a076b4` (merge `f2e81435`), 4 review probes RED (R1–R4, restored sha256-exact); #223 read-only inventory delivered, deletions HELD | full TAP 9877 / 9875 / 0 / 2 exit 0 (`.worktrees/phase-7-maintain/.cache/phase7/final2.tap`); preflight `f2e81435-20261221-050912.md` FAIL 0 / CHECK 34 all answered / PASS 8 (27/27 P2 sabotage KILLED, `.cache/phase7/p2-sweep-f2e8-results.json`); docs gates 4 pass pre-sync (`sync-test-count --check` stale by design before `docs:write`); boot proof `/health {"ok":true,"authRequired":false}` ready_ms 1582 | DONE |
+| 2026-12-21 | 7 | Phase 7 integrated into `stabilization/phase-7-maintain`: merge `c25ab6c4` (work/phase-7-maintain @ `f2e81435`) + docs/tracker commit on top; `docs:write` sync (README/ROADMAP/index 9877/9875/0/2; 201 effectors, 140 voice-reachable); tracker close-out | merge tree identical to `f2e81435`; docs+tracker commit on top of `c25ab6c4` (pre-commit hook full suite 0 failures, baseline 0); docs gates exit 0 after sync; preflight report `f2e81435-20261221-050912.md` FAIL 0 / 34 answered; NOT pushed (operator go-ahead required); #223 deletions HELD | DONE (local) |
 
 ---
 
@@ -502,14 +504,14 @@ Each dependency update must pass the affected real workflow, particularly voice,
 ## Phase 7 — Maintainability and documentation
 
 **Priority: P2 | Team: Devteam Harden**
-**Status: PENDING**
+**Status: COMPLETE locally (not pushed) — #218 #230 #217 DONE; #223 inventory delivered, deletions HELD**
 
 | Issue | Required work | Status |
 |---|---|---|
-| [#218](https://github.com/HailLucifer666/Agent_OS/issues/218) | Reduce oversized modules through responsibility-based extraction and existing size guards. | PENDING |
-| [#230](https://github.com/HailLucifer666/Agent_OS/issues/230) | Verify the 12 suspected coverage gaps and add behavioral tests where missing. | PENDING |
-| [#217](https://github.com/HailLucifer666/Agent_OS/issues/217) | Reconcile documentation, test counts, BUGS register and security contact. | PENDING |
-| [#223](https://github.com/HailLucifer666/Agent_OS/issues/223) | Recover useful work and clean obsolete worktrees, logs and experiments. | PENDING |
+| [#218](https://github.com/HailLucifer666/Agent_OS/issues/218) | Reduce oversized modules through responsibility-based extraction and existing size guards. | DONE — `from-pc-screen.js` (from-pc.js 1389→1203, ratchet lowered 1390→1203) + `live-reasoning-strip.js` (live-session.js 1144→1004, ratchet lowered); 2 extractions, characterization tests first, review ordering fix + test |
+| [#230](https://github.com/HailLucifer666/Agent_OS/issues/230) | Verify the 12 suspected coverage gaps and add behavioral tests where missing. | DONE — 5 real gaps covered: 4 new test files, 37 tests at `d5aea20d` (boot-banner 6, design-search 12, run-skill-tool 12, forge-prompts 7) + 3 boot-banner TTY child tests added by review = 40 at final head; 7 mapped as not-real (exercised via consumers); 12 probes RED |
+| [#217](https://github.com/HailLucifer666/Agent_OS/issues/217) | Reconcile documentation, test counts, BUGS register and security contact. | DONE — AGENTS/CLAUDE/CONTRIBUTING/BUGS/SECURITY/THIRD_PARTY_NOTICES/README Deploy/.githooks; generated counts synced by integrator `docs:write` (9877/9875/0/2) |
+| [#223](https://github.com/HailLucifer666/Agent_OS/issues/223) | Recover useful work and clean obsolete worktrees, logs and experiments. | INVENTORY DELIVERED (read-only) — deletions HELD pending operator confirmation |
 
 The oversized files need incremental decomposition through focused PRs, with tests protecting their current behavior.
 
