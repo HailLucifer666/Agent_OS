@@ -238,6 +238,23 @@ Some areas of the codebase have their own `CLAUDE.md` with rules specific to
 that directory (PowerShell/WinRT adapters, the HUD, the core bus/leash).
 Read the one next to whatever you're changing in addition to the root one.
 
+## Working-tree and worktree cleanup
+
+Long-lived checkouts and experiment worktrees accumulate gitignored caches
+(`node_modules/`, `.cache/`, `.venv/`, build output) and local worktree
+metadata. Before a backup or any disk-sensitive operation, and at the end of a
+campaign of branches:
+
+- run `git worktree list` and `git worktree prune`; remove merged worktrees with
+  `git worktree remove <path>` (delete their untracked logs first rather than
+  forcing);
+- keep `.worktrees/landing` (the local-main worktree) and any worktree that
+  still holds unmerged or uncommitted work;
+- do not run an indiscriminate `git clean`; delete named leftovers only after
+  checking whether their content is tracked elsewhere;
+- keep audit and gap reports tracked under `mythos/docs/` rather than at the
+  repo root.
+
 ## Pull requests
 
 - Keep changes surgical — match existing style, don't reformat adjacent code.
