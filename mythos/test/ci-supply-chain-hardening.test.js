@@ -78,6 +78,8 @@ describe('CI triggers and runner environment (#214)', () => {
       'the pin must still reject a short (~1) resolved path');
     assert.equal((text.match(/realpathSync\.native/g) || []).length, 2,
       'the pin must canonicalize the directory natively so an 8.3 name resolves to its long form');
+    assert.equal((text.match(/GITHUB_WORKSPACE/g) || []).length, 2,
+      'the temp dir must resolve from the workspace root — the test job cwd is mythos/ and a temp there is inside the app dir (vault-ephemeral F4)');
     assert.equal((text.match(/"TEMP=\$dir" \| Out-File/g) || []).length, 2,
       'the pin must export TEMP to subsequent steps');
     assert.equal((text.match(/"TMP=\$dir" \| Out-File/g) || []).length, 2,

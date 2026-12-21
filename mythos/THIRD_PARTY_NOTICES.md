@@ -21,11 +21,14 @@ files (the root tree and `mythos/`), because electron-builder prunes
 devDependencies and then packs what is left off disk. Of **247** production
 packages, **206** are plainly permissive (MIT, ISC, Apache-2.0, BSD, ISC, and the
 usual long tail), **27** are absent-optional `@img/sharp-*` prebuilts for other
-platforms that are not installed and therefore cannot be in a Windows artifact,
-**12** are the `@ghostery/*`/`@remusao/*` MPL-2.0 group recorded below, and **2**
-carry an individual recorded obligation (`@img/sharp-win32-x64` and `jszip`) —
-**14** with an obligation in total. Anything added to the tree that is neither
-permissive nor listed here fails `--check`.
+platforms that are not installed on a Windows x64 dev tree and therefore cannot be
+in its artifact (one of them, `@img/sharp-wasm32`, is installed by the clean-room
+CI npm and is recorded below — with it on disk the tally is 26 absent-optional and
+3 individually recorded), **12** are the `@ghostery/*`/`@remusao/*` MPL-2.0 group
+recorded below, and **2** carry an individual recorded obligation
+(`@img/sharp-win32-x64` and `jszip`) — **14** with an obligation in total on a dev
+tree (**15** with `@img/sharp-wasm32` present). Anything added to the tree that is
+neither permissive nor listed here fails `--check`.
 
 Measured 2026-12-21 (the 2026-08-19 reading was 265 / 225 / 25 / 15). As
 everywhere else in this file, these are readings of what upstream states, **not
@@ -61,6 +64,25 @@ and nothing recorded it until this audit.
 recipient's ability to replace the library. It is a dynamically loaded `.node`
 addon, so no MYTHOS source is implicated. Whether that is sufficient for a sold
 product is a lawyer's call, not a session's.
+
+### `@img/sharp-wasm32` — Apache-2.0 **AND LGPL-3.0-or-later AND MIT**
+
+- **Project:** https://github.com/lovell/sharp (WASM prebuilt of `sharp-libvips`)
+- **Licence:** the package declares `Apache-2.0 AND LGPL-3.0-or-later AND MIT`; it
+  is the platform-agnostic WASM build of the libvips family recorded for
+  `@img/sharp-win32-x64` above.
+
+**When it is on disk.** The lockfile marks it `optional` with no `os`/`cpu`
+fields. A Windows x64 dev install (npm 11) leaves it absent — it was one of the
+27 absent-optional entries counted above until 2026-12-21 — while the clean-room
+CI install (GitHub `windows-latest`, Node 22 / npm 10, run 50829461271) put it on
+disk and the licence audit failed on it as unrecorded. electron-builder packs
+what is on disk, so a tree that installs it packs it; that is why it carries an
+exception rather than relying on the absent-optional path.
+
+**The obligation:** the same reading as the `@img/sharp-win32-x64` entry —
+notice plus the recipient's ability to replace the library. Whether that is
+sufficient for a sold product is a lawyer's call, not a session's.
 
 ### `jszip` — `(MIT OR GPL-3.0-or-later)`
 

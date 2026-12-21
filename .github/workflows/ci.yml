@@ -50,12 +50,14 @@ jobs:
       # GitHub's windows-latest runner exposes TEMP/TMP in Windows 8.3 short
       # form (a short profile segment), which trips the libuv vault-watcher
       # abort. Rejecting it failed every CI run (measured 2026-12-21, run
-      # 50823766026) — pin a canonical long-form project-local dir instead and
-      # export it to later steps.
+      # 50823766026) — pin a canonical long-form dir instead and export it to
+      # later steps. It must live at the repo root, NOT the job cwd: the test
+      # job runs in mythos/, and a temp under the app dir made tmpdir-created
+      # vaults read as in-app (vault-ephemeral F4, run 50829461271).
       - name: Pin TEMP/TMP to long-form paths (Windows 8.3 short paths break libuv watchers)
         shell: pwsh
         run: |
-          $dir = node -e "const fs=require('fs'),path=require('path');const d=path.resolve('.cache','ci-temp');fs.mkdirSync(d,{recursive:true});process.stdout.write(fs.realpathSync.native(d))"
+          $dir = node -e "const fs=require('fs'),path=require('path');const base=process.env.GITHUB_WORKSPACE||process.cwd();const d=path.resolve(base,'.cache','ci-temp');fs.mkdirSync(d,{recursive:true});process.stdout.write(fs.realpathSync.native(d))"
           if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($dir)) {
             Write-Host '::error:: could not create a canonical temp directory'
             exit 1
@@ -141,12 +143,14 @@ jobs:
       # GitHub's windows-latest runner exposes TEMP/TMP in Windows 8.3 short
       # form (a short profile segment), which trips the libuv vault-watcher
       # abort. Rejecting it failed every CI run (measured 2026-12-21, run
-      # 50823766026) — pin a canonical long-form project-local dir instead and
-      # export it to later steps.
+      # 50823766026) — pin a canonical long-form dir instead and export it to
+      # later steps. It must live at the repo root, NOT the job cwd: the test
+      # job runs in mythos/, and a temp under the app dir made tmpdir-created
+      # vaults read as in-app (vault-ephemeral F4, run 50829461271).
       - name: Pin TEMP/TMP to long-form paths (Windows 8.3 short paths break libuv watchers)
         shell: pwsh
         run: |
-          $dir = node -e "const fs=require('fs'),path=require('path');const d=path.resolve('.cache','ci-temp');fs.mkdirSync(d,{recursive:true});process.stdout.write(fs.realpathSync.native(d))"
+          $dir = node -e "const fs=require('fs'),path=require('path');const base=process.env.GITHUB_WORKSPACE||process.cwd();const d=path.resolve(base,'.cache','ci-temp');fs.mkdirSync(d,{recursive:true});process.stdout.write(fs.realpathSync.native(d))"
           if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($dir)) {
             Write-Host '::error:: could not create a canonical temp directory'
             exit 1

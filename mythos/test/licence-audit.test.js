@@ -49,6 +49,16 @@ test('the EXCEPTIONS map is load-bearing: dropping an entry surfaces that packag
     const reduced = { ...EXCEPTIONS };
     delete reduced[dropped];
     const failures = failuresOf(audit({ exceptions: reduced }));
+    const inTree = audit().packages.get(dropped);
+    if (inTree && inTree.verdict === 'absent-optional') {
+      // A conditionally installed optional dep (e.g. @img/sharp-wasm32: installed
+      // by the clean-room CI npm, absent on a Windows x64 dev npm 11 tree) has
+      // nothing for this tree to flag when its exception is dropped. The entry
+      // still earns its place only if its licence expression is non-permissive.
+      assert.equal(classifyExpression(EXCEPTIONS[dropped].licence).verdict, 'flagged',
+        `"${dropped}" is absent-optional here; it needs an exception only if its licence is non-permissive`);
+      continue;
+    }
     assert.ok(
       failures.some((f) => f.name === dropped),
       `removing "${dropped}" from EXCEPTIONS produced no finding for it — the map is not being consulted`,
