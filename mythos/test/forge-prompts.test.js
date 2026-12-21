@@ -68,6 +68,13 @@ test('extractJsonObject falls back to a brace scan when raw prose embeds the obj
     'a top-level array is found too');
   assert.equal(prompts.extractJsonObject('{"unterminated": 1'), null,
     'an unbalanced object degrades to null, never throws');
+  // Phase 7 gate note (2026-12-21): the probe's object has a brace in a string.
+  assert.deepEqual(prompts.extractJsonObject('plan: {"name":"a } b","other":1} thanks'),
+    { name: 'a } b', other: 1 }, 'a brace inside a JSON string does not end the object');
+  assert.deepEqual(prompts.extractJsonObject('prefix ["a]b","c"] suffix'), ['a]b', 'c'],
+    'a closing bracket inside a JSON string does not end the array');
+  assert.deepEqual(prompts.extractJsonObject('plan: {"note":"say \\"}\\"","ok":true} thanks'),
+    { note: 'say "}"', ok: true }, 'an escaped quote inside a JSON string is skipped correctly');
 });
 
 test('isUnsafePath rejects absolute, drive-letter, traversal and non-string paths', () => {

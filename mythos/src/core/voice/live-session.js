@@ -548,7 +548,7 @@ function createLiveSession(deps) {
         // that played is the unstripped speech.
         echoFilter.noteSpoken(sc.outputTranscription.text);
         // BUG-170: strip a leaked reasoning label only while this turn's reply
-        // is still empty — see stripReasoningLead's note above.
+        // is still empty — see stripReasoningLead's note in live-reasoning-strip.js.
         const rawOutputText = sc.outputTranscription.text;
         const cleanedText = assistantText ? rawOutputText : stripReasoningLead(rawOutputText);
         if (!assistantText && cleanedText !== rawOutputText) noteReasoningStripped('outputTranscription', rawOutputText);

@@ -196,7 +196,7 @@ test('screen_look passes a grounded description with the literal OCR sample', as
 });
 
 test('screen_look rejects a description sharing no words with the OCR text', async () => {
-  const ocr = 'Slack\nAlex Rivera\nyesterday\nHuddle\nThreads\nMentions';
+  const ocr = 'Slack\nExample Person\nyesterday\nHuddle\nThreads\nMentions';
   const brain = { think: async () => ({ content: 'When you type text in Notepad, it immediately appears in the document area of the window.', offline: false }) };
   const tools = makeTools({ delegate: lookDelegate(ocr), runtime: lookRuntime(brain) });
   const res = await tools.screen_look({ query: 'what is on screen?' });

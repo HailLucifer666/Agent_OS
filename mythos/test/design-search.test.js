@@ -113,6 +113,10 @@ test('a missing data file degrades to an empty list', () => {
 
 test('searchDomain refuses an unknown domain without touching the CSVs', () => {
   assert.deepEqual(loader.searchDomain('phase7-no-such-domain', 'anything'), []);
+  assert.deepEqual(loader.searchDomain('constructor', 'anything'), [],
+    'an inherited Object.prototype key is not a domain');
+  assert.deepEqual(loader.searchDomain('toString', 'anything'), []);
+  assert.deepEqual(loader.searchDomain('__proto__', 'anything'), []);
   // Deliberately NOT asserting searchDomain('product', ...) -> []: DATA_DIR is
   // the untracked mythos/vault/Design/data, which is populated on a developer
   // machine and absent in a fresh clone, so that assertion would be a

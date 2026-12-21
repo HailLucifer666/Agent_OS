@@ -81,8 +81,8 @@ var DOMAIN_CONFIG = {
 };
 
 function searchDomain(domain, query, maxResults) {
+  if (!Object.prototype.hasOwnProperty.call(DOMAIN_CONFIG, domain)) return [];
   var cfg = DOMAIN_CONFIG[domain];
-  if (!cfg) return [];
   var records = loadCsv(cfg.file);
   if (!records.length) return [];
   var bm25 = require('./bm25').createBM25Index(records, cfg.searchCols);
