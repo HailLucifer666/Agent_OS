@@ -151,4 +151,23 @@ function createSuppressedCounter() {
   };
 }
 
-module.exports = { track, probePort, classifyDisconnect, reportUnexpectedDisconnect, createSuppressedCounter, PORT_PROBE_TIMEOUT_MS, WINDOW_CLOSE_WINDOW_MS };
+// BUG-477: the last-tool note wraps each tool's fn BEFORE effectorFromTool (the caller's
+// next step), so the adapter stays the one failure seam (BUG-378). Object.create keeps
+// the tool's live `params` getter (BUG-462) instead of copying a snapshot of it; a note
+// failure is swallowed and never reported as the tool failing.
+function noteLastTool(tools, note) {
+  return (tools || []).map((tool) => (typeof tool.fn !== 'function' ? tool : Object.create(tool, { fn: { value: function (p, c) {
+    try { note(tool.name); } catch (_) { /* evidence only: never let it break a tool */ }
+    return tool.fn.call(this, p, c);
+  } } })));
+}
+
+// BUG-477: ok must mean "usable NOW", not "was connected a PowerShell round trip ago".
+// identifyBrowserOnPort is async and the connection can drop while it runs; before this
+// guard a launch could report ok with the adapter OFFLINE. Attack: attachedBrowser is
+// not recorded for a connection that is already gone.
+function connectionUsable(agent) {
+  return agent.getStatus().state === 'ONLINE';
+}
+
+module.exports = { track, probePort, classifyDisconnect, reportUnexpectedDisconnect, createSuppressedCounter, noteLastTool, connectionUsable, PORT_PROBE_TIMEOUT_MS, WINDOW_CLOSE_WINDOW_MS };

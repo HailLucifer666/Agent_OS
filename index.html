@@ -347,7 +347,7 @@
   "generatedBy": "mythos/scripts/build-capability-map.js",
   "vitals": {
     "tests": {
-      "value": 9877,
+      "value": 9896,
       "label": "tests",
       "tone": "ok",
       "source": "ROADMAP.md SYNC:TEST-COUNT",
@@ -465,7 +465,7 @@
       "tools": [
         "think_deeply"
       ],
-      "ok": 6,
+      "ok": 7,
       "f": 0,
       "note": "LIVE 2026-09-25: fallback worked: NIM on cooldown, then Groq on the third attempt. It was overused: called for \"you said good evening\", and the operator's \"don't use think_deeply\" preference is outside the Live facts tail (BUG-472). Deep reasoning. Both 'failures' are the new rate-limit refusing correctly after it was reached ten times in one conversation.",
       "ev": "\"Deep reasoning was used 8s ago and is rate-limited for another 53s. Nothing is wrong. Answer this yourself now.\"  (BUG-287, shipped 2026-08-20 23:27, observed working in the final session)"
@@ -545,7 +545,7 @@
       "tools": [
         "recall_memory"
       ],
-      "ok": 2,
+      "ok": 3,
       "f": 0,
       "note": "Retrieval into the prompt. Never failed.",
       "ev": "45 ok / 0 fail"
@@ -626,7 +626,7 @@
       ],
       "note": "LIVE 2026-09-25: log_incident recorded the operator's report of the false tab-close retraction on the first call. Logging is perfect. The backlog it produces is not being drained.",
       "ev": "log_incident 155 ok / 0 fail  --  but 72 incidents are OPEN",
-      "ok": 25,
+      "ok": 30,
       "f": 0
     },
     {
@@ -649,8 +649,8 @@
       "tools": [
         "screen_look"
       ],
-      "ok": 7,
-      "f": 0,
+      "ok": 11,
+      "f": 2,
       "note": "LIVE 2026-09-25: found the requested video every time, in 3.5 to 4.6 s. All 6 results still arrived as injected text (it is on SLOW_TOOLS) and cut MYTHOS mid-sentence (BUG-457 residual). Vision over the screen. GREEN WITH CAVEAT: every recorded failure is historical and 26 consecutive calls have succeeded. The caveat is the free-tier daily cap.",
       "ev": "RE-MEASURED 2026-08-27 (Track D-3) against the live vault: 52 ok / 11 fail, not 49/11 -- and ALL ELEVEN FAILURES FALL BETWEEN 2026-08-06 AND 2026-08-18. Newest failure 2026-08-18T11:38:48; newest success 2026-08-24T20:12:01. Since 2026-08-19 there have been 26 look calls (screen_look + camera_look) across five separate days with 26 ok and 0 fail. Cause of the historical failures and why they stopped: B1 (2026-08-14) fixed two things -- an attempt hitting its own per-attempt timeout now feeds the cooldown decision (it previously matched none of the 429/5xx/network arms), and per-(provider,model) breakers escalate with x2 backoff so an all-day outage is skipped for minutes rather than re-paid every few minutes. The vision lane head is now google/gemini-3.5-flash-lite with NIM demoted to position 3; the 8s-per-look precedent the work order cites was NIM at position 0. Caveat, per the no-spend decision: google free tier caps at 10/day, so a heavy day still falls through to mistral."
     },
@@ -661,7 +661,7 @@
       "tools": [
         "screen_read_text"
       ],
-      "ok": 3,
+      "ok": 4,
       "f": 0,
       "note": "OCR of the screen. Used to verify page loads the browser could not confirm.",
       "ev": "21 ok / 1 fail"
@@ -673,7 +673,7 @@
       "tools": [
         "capture_screenshot"
       ],
-      "ok": 1,
+      "ok": 2,
       "f": 2,
       "note": "Never failed.",
       "ev": "18 ok / 0 fail"
@@ -685,8 +685,8 @@
       "tools": [
         "see_and_click"
       ],
-      "ok": 0,
-      "f": 0,
+      "ok": 1,
+      "f": 2,
       "note": "LIVE 2026-09-25: could not find \"Tyga, Ariana Grande – Zoom Zoom\" seconds after screen_look read it. An en dash in the vision answer is the likely text mismatch (BUG-471). Find a named thing on screen and click it. Cannot locate elements; the text it reads back is fragmented.",
       "ev": "1 ok / 5 fail over the last three days.\n\"I cannot see 'Video call' on screen. What I can read: MYTHOS | File Edit View | Window | WhatsApp | VOICE | unavailable | 21:12 ...\""
     },
@@ -786,7 +786,7 @@
       "tools": [
         "list_windows"
       ],
-      "ok": 10,
+      "ok": 14,
       "f": 0,
       "note": "Window enumeration. The recovery step every other desktop tool points at.",
       "ev": "88 ok / 1 fail"
@@ -810,7 +810,7 @@
       "tools": [
         "focus_window"
       ],
-      "ok": 4,
+      "ok": 8,
       "f": 4,
       "note": "DISPOSITION CLOSED 2026-08-28, and it stays warn on purpose: the escalation ladder is exhausted, Windows refuses deliberately, and no fourth rung may be added. Every failure now names a recovery.",
       "ev": "DISPOSITION 2026-08-28 (Track C-2, BUG-385). THE PREVIOUS NOTE HERE WAS WRONG ABOUT ITS OWN EVIDENCE. It read \"Five of six failures are stale PIDs it created itself. One is a genuine OS refusal.\" Re-derived from the union of both vault roots, the six failures are THREE classes, not two: 3 stale pid (\"Cannot focus PID 18832: ... That pid no longer exists, so nothing was focused. Call list_windows again\"), 2 no-main-window (\"Process 4420 has no main window.\"), 1 foreground-lock (\"...blocked by the OS foreground-lock; tried thread-attach, lock-timeout override and minimize/restore\"). Two corrections: the count is 3/2/1, and \"stale PIDs it created itself\" is false for at least one — the model asked to focus PID 1, which focus_window never handed out. THE DISPOSITION: the ladder (thread-attach, then a foreground-lock-timeout override that is restored in a finally so it never leaks a machine-wide setting, then minimize/restore) is exhausted. Root CLAUDE.md records that the question of whether the denial reproduces in real voice-driven use was CLOSED on 2026-08-17 and the answer is yes; the alternatives are unreliable or user-hostile. A test now asserts the ladder has EXACTLY three rungs, that the refusal names all three, and that the saved timeout is restored inside a finally. ONE REAL GAP FIXED: of the three failure classes, no-main-window was the only one that told the caller nothing to do next, so the model retries the same pid. It now names list_windows, for the same reason the stale-pid failure does — list_windows enumerates WINDOWED processes, so a pid missing from it settles the question. STAYS WARN because it genuinely fails sometimes, for a reason nobody can fix; the failures are honest, not absent."
@@ -866,7 +866,7 @@
         "close_window"
       ],
       "ok": 4,
-      "f": 0,
+      "f": 1,
       "note": "Closes windows including hosted dialogs after the 08-20 fix.",
       "ev": "26 ok / 1 fail. The one failure names the confirmation prompt holding it open."
     },
@@ -958,7 +958,7 @@
       "tools": [
         "web_search"
       ],
-      "ok": 21,
+      "ok": 22,
       "f": 1,
       "note": "Still warn on main, but for a different reason than in this audit. It is no longer 'only Wikipedia': exa-mcp answers again, and a second keyless provider plus an escalating per-provider cooldown are now merged to main. The remaining risk is quota, not deadness - two free tiers of ~150 and ~100 calls a day, both vendor claims since neither endpoint publishes a rate-limit header.",
       "ev": "Measured 2026-08-26 through the shipping module: exa-mcp median 1634ms, you-mcp median 2621ms, 3 of 3 queries each answered. ddg-html is alive again too - 4 of 5 queries in ~1s, and its miss failed in 73ms rather than a 10s timeout - so it is intermittent, not dead as recorded here. Fix is MERGED to main as of 2026-08-26 (PR #26, merge 2c0a4e9). (BUG-361, BUG-365)"
@@ -971,7 +971,7 @@
         "open_web"
       ],
       "ok": 57,
-      "f": 3,
+      "f": 4,
       "note": "Renders search, weather, flight and YouTube cards. 17 distinct failure strings, now all typed with a machine-readable code. Five YouTube URL shapes were unreadable and now parse.",
       "ev": "RE-MEASURED 2026-08-27 (BUG-381 / Track D-4) against the live vault: 135 ok / 25 fail, not 131/19 -- the map was stale AND under-counted the failures. 17 distinct failure strings, not twelve. Grouped by real cause: 9 correct refusals of a malformed call (no url / no type / no query), 10 where upstream genuinely returned nothing, 3 \"could not extract a YouTube video ID\", 3 provider fetch failures. So D-4's named cause is the SMALLEST of the four, but it was real: the extractor regex knew four YouTube URL shapes and missed five. Measured -- MISS on youtube.com/live/ID (a livestream, and the failing queries included \"CNN live news\", \"CNN news dashboard\" and \"today's news\"), MISS on watch?app=desktop&v=ID and watch?feature=share&v=ID (v had to be the FIRST query param, which a share sheet and a mobile redirect both break), MISS on youtube-nocookie.com/embed/ and on the legacy /v/ path. All five now read, extracted to util/youtube-id.js with a host guard so an unrelated URL containing an 11-char path segment cannot yield a fake id. Second half of D-4 also done: all 22 failure sites in the open_web handler now carry a typed `code` (bad-request / no-results / unplayable-results / provider-error, one per measured cause group) beside the unchanged prose, so a caller can finally branch. STILL WARN, not green: the extractor is unit-verified over the real URL shapes but no live search has been driven through it, and 84% (135/160) is not a green number even when most of the remainder is correct refusal."
     },
@@ -1012,8 +1012,8 @@
         "browser_launch_debug",
         "browser_switch"
       ],
-      "ok": 7,
-      "f": 7,
+      "ok": 10,
+      "f": 8,
       "note": "LIVE 2026-09-25: browser_launch_debug, browser_navigate (YouTube) and browser_tabs close worked. browser_snapshot refused with \"A desktop-owned task is required for extension browser control\" while the debug browser was attached over CDP. Golden path BROKEN 2026-09-23 (BUG-445): only the FIRST result on a page can be selected. Launch, navigate and \"play the first video\" work; \"play the third video\" cannot.",
       "ev": "MEASURED 2026-09-23 (attended run). truncateForModel() cuts every tool result to 4,000 chars before the Live model sees it; a YouTube snapshot is ~8,650 and the header spends ~3,400, so across four snapshots only video 1 (at ~3,300) was inside the cut and videos 2-6 sat at 4,100-7,900. The model guessed references (f5e1557 against the real f5e1558; f5e1537 and f5e1718 never existed), played the wrong video, and 5 of 13 browser_click calls failed. Same class as BUG-397 on the desktop path. Earlier note (2026-08-27 D-6): browser_launch_debug is sound; on 2026-09-23 the model launched it itself when the port was unreachable."
     },
@@ -1180,7 +1180,7 @@
         "get_app_volume",
         "set_app_mute"
       ],
-      "ok": 267,
+      "ok": 273,
       "f": 0,
       "note": "set_volume, get_volume and media_key. Not one failure in 154 calls.",
       "ev": "set_volume 68/0, get_volume 37/0, media_key 49/0, media_status 28/1"
@@ -1298,7 +1298,7 @@
         "commitment_list",
         "commitment_dismiss"
       ],
-      "ok": 19,
+      "ok": 25,
       "f": 1,
       "note": "LIVE 2026-09-25: the HUD showed \"14 ACTIVE\" and the greeting said \"fourteen goals humming\", while the goal system held 0 active and 14 paused. stats() counts every unticked goal as active (BUG-470). Read, create, propose and toggle work at the data layer, but EXECUTION does not respect status or budget: on 2026-09-23 paused, over-budget commitment goals from 2026-09-11 acted at boot, including a tier-2 launch_app (BUG-446).",
       "ev": "MEASURED 2026-09-23 (attended run): boot logged active=0 paused=9, then 9 cortex tool calls across 5 goals in 31 s with the HUD PIN-locked, e.g. goal-f3daf200 (\"find a live chess tournament for you right now\", created 2026-09-11, paused, 36,566 of 20,000 tokens) ran open_web and launch_app brave. Earlier: list_goals 60/0, propose_goal 37/1, create_goal 8/0; BUG-290 fixed 2026-08-21, not live-verified."
@@ -1314,7 +1314,7 @@
         "reminder_approve_action",
         "calendar_upcoming"
       ],
-      "ok": 5,
+      "ok": 7,
       "f": 0,
       "note": "reminder_add, timer_add. CLOSED 2026-08-27: BUG-289 added sub-minute phrasing on 2026-08-21 and the newest failure is 2026-08-20.",
       "ev": "DISPOSITION 2026-08-27 (Track D-6), measured against the live vault. D-6 asked for \"sub-minute phrasing; same parser family as timer_add, likely closes with it\" — and it did close with it. BUG-289 (2026-08-21) fixed both halves of that parser: a seconds unit was added (none existed), and the count became \\d+(?:\\.\\d+)? so timer_add{minutes:0.5} building \"in 0.5 minutes\" could be read back. Vault evidence: reminder_add 4 ok / 2 fail and timer_add 2 ok / 2 fail, and the NEWEST failure for either is 2026-08-20 — the day before the fix. Three of the four failures carry the pre-fix message \"Could not parse that time. Try ISO date, in 20 minutes, tomorrow 9am, or HH:MM\", which does not mention seconds; the current message names seconds first, deliberately, because that was the case that used to be impossible. Zero failures since."
@@ -1365,7 +1365,7 @@
       ],
       "note": "OPEN after 2026-08-27 triage. Needs >=5 real boots before anything is touched; a harness cannot supply them.",
       "ev": "TRIAGED 2026-08-27 (Track D-6), NOT FIXED. D-6 is explicit about why: \"Add a first-line ready handshake with a timestamp; sample >=5 boots before touching the timeout — one run is not a mechanism.\" That instruction is the blocker. The observation is two live boots minutes apart on the same commit, one OFFLINE on a startup handshake that timed out and one fine, which is a sample of two and cannot distinguish a race from a slow machine. Changing the timeout on that evidence would be exactly the \"one run is not a mechanism\" mistake the work order warns against. Needs the operator to boot the driver >=5 times; then the handshake timestamp is worth adding, because it would say WHERE the time went. 2026-11-10: the tool surface grew from 4 to 10 (driver 0.12.6's read-only trio, the two ValuePattern writes and PostMessage press_key) — that is wiring, not evidence, and it does not move this node off OPEN.",
-      "ok": 7,
+      "ok": 10,
       "f": 0
     },
     {
@@ -1522,7 +1522,7 @@
       ],
       "note": "read_status, read_system_specs, system_status, job_status. 2 of 4 verified 2026-08-28: read_status and job_status reach through to the build engine, which a harness cannot supply.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. read_system_specs PASSES on a real oracle: its answer must agree with node's own os.cpus()/platform. That is the point of the tool — BUG-273 records that it exists so the model reads real numbers instead of screenshotting a dashboard to read them off it — so \"it returned something\" would have been the wrong check. system_status also passes (2.2 KB of real payload). read_status and job_status are n/a, not failing: both call buildRunner.listJobs(), and createBuildRunner requires the build engine or a brain lane, neither of which a harness may conjure under the no-spend decision. With it absent they report a failure rather than throwing, which is the honest degradation. Worth recording so nobody re-derives it: the first version of the harness passed buildRunner:null and wrote the resulting message up as a product problem — main.js constructs buildRunner unconditionally and a brain always exists, so null never reaches these in production.",
-      "ok": 25,
+      "ok": 27,
       "f": 0
     },
     {
@@ -1625,7 +1625,7 @@
       ],
       "note": "LIVE 2026-09-25: get_time answered \"2:12 AM\" correctly, and get_weather fed the greeting. The same session still said \"this evening\" at 2 AM once, from the model, not the tool. Historical get_time/get_weather/get_directions checks passed. Latest weather failure was a timeout; location ambiguity remains a separate content gate.",
       "ev": "Exercised 2026-08-28 by scripts/verify-unknown-nodes.js (BUG-386, Track F) — 21 pass / 7 n/a / 11 disp / 0 FAIL. This node reached the acceptance contract, so it is the strongest of the four promotions. get_time is not merely \"ok:true\": the answer must carry THIS process's current year, and passing timezone:\"Asia/Tokyo\" must actually change it — a tool returning a plausible date is precisely what a self-report cannot rule out, and the mutation that returned a fixed 1999 date was caught. get_weather and get_directions answered over their free lanes (346 and 143 bytes); their CONTENT is not verified against a second source and the harness says so rather than implying it did. The run is worth something only because the harness is PROVEN able to fail: eight mutations were made to real product code, each making a tool return ok while doing nothing, and all eight were caught. Two survived a first pass and were real holes in the oracles — set_persona_level asked only whether the levels blob contained the number it had set (a default already held it), and okf_export counted files rather than reading the concept back. Campaign 2026-09-07: latest recorded weather failure was an upstream timeout, preceded by successful calls. A fresh Bangalore query returned Bangalore Town, Sindh, Pakistan; this is not proof of the intended city. No capability downgrade was inferred from a single failure, and content accuracy remains unverified.",
-      "ok": 6,
+      "ok": 10,
       "f": 3
     },
     {
@@ -6332,14 +6332,15 @@
       {
         "n": 477,
         "shape": "entry",
-        "state": "open",
-        "title": "the browser agent drops straight after a successful navigate, and browser_launch_debug says ok after its own connection was refused four times (filed 2026-10-06)",
-        "detail": {},
-        "excerpt": "**Status:** 🐞 OPEN — filed 2026-10-06 from the attended runs of 2026-10-05 and 2026-10-06 (build 2141da0c plus 03317c3b). Times are UTC. **Evidence.** `browser-agent disconnected unexpectedly` at 2026-10-05 15:53:49 and 2026-10-06 09:33:41; both came right after a `browser_navigate` that returned ok. On 2026-10-05 15:45:37 `browser_launch_debug` logged four `connect failed ... ECONNREFUSED` lines on port 9222 inside one second and then reported ok; the browser tools worked afterwards. At every boot the same refusal repeats about every 30 s. **Mechanism, not yet measured.** The connect is attempted before the debug browser is listening, and the disconnect may be the operator closing that window, which the log cannot tell apart from a crash. **Related.** BUG-431 (CDP drops, fixed in code), BUG-435, BUG-445. **Attribution:** attended runs 2026-10-05 and 2026-10-06.",
+        "state": "fixed",
+        "title": "the browser agent drops straight after a successful navigate, and browser_launch_debug says ok after its own connection was refused four times (filed 2026-10-06; FIXED 2026-12-22)",
+        "detail": {
+          "cause": "The connect is attempted before the debug browser is listening, and the disconnect may be the operator closing that window, which the log cannot tell apart from a crash."
+        },
         "campaign": {
-          "disposition": "currently reproduced",
-          "evidence": "[FILED 2026-10-06 from the attended runs] Two unexpected disconnects after a successful navigate; one launch reported ok after four refused connects. Remaining evidence: whether the window was closed by the operator.",
-          "source": "mythos/src/core/effectors/from-browser.js"
+          "disposition": "blocked",
+          "evidence": "[FIXED 2026-12-22, PR #154] browser_launch_debug cold-start and adoption probes now call ensureOnline({quiet:true}); the next connect line carries suppressedFailures and the last error, and the final connect stays loud; ok is returned only after a re-check that getStatus().state is ONLINE (a drop during the async identifyBrowserOnPort round trip can no longer return ok). New adapters/browser-agent/disconnect-evidence.js records the debug port state, open/closed pages, crashes, the last tool (wrapped before effectorFromTool so the BUG-378 single failure seam holds), connected time and an inferred cause labelled as an inference; a stale replaced handle's late disconnected no longer sets a healthy connection OFFLINE. Tests: test/bug-477-browser-agent-log-evidence.test.js, test/bug-477-launch-ok-means-usable.test.js, test/bug-477-registered-tools-note-the-last-tool.test.js (19 tests, 17 red-first probes). Attended check owed: a cold launch and closing the debug window by hand were NOT verified live.",
+          "source": "mythos/adapters/browser-agent/disconnect-evidence.js; mythos/adapters/browser-agent/index.js; mythos/src/core/effectors/from-browser.js"
         }
       },
       {
@@ -6544,8 +6545,8 @@
     ],
     "counts": {
       "verified": 97,
-      "fixed": 191,
-      "open": 38,
+      "fixed": 192,
+      "open": 37,
       "coded": 10,
       "diagnosed": 1,
       "duplicate": 2,
@@ -6588,7 +6589,6 @@
       472,
       473,
       476,
-      477,
       478,
       484
     ],
